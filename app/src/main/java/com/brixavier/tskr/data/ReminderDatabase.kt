@@ -316,9 +316,22 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
 /**
  * The SQLite Room Database for persisting Reminders and Occurrences.
  */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminder_occurrences ADD COLUMN nominalRecurrenceDate TEXT")
+        db.execSQL("ALTER TABLE reminder_occurrences ADD COLUMN legacyRecurrenceCutoff TEXT")
+        db.execSQL("""
+            UPDATE reminder_occurrences
+            SET nominalRecurrenceDate = CASE WHEN snoozeCount = 0 AND snoozedUntilMs IS NULL THEN date END,
+                legacyRecurrenceCutoff = CASE WHEN snoozeCount > 0 OR snoozedUntilMs IS NOT NULL THEN date END
+            WHERE COALESCE(templateId, id) IN (SELECT id FROM reminders WHERE recurrenceType != 'NONE')
+        """.trimIndent())
+    }
+}
+
 @Database(
     entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class, ActivitySession::class],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class ReminderDatabase : RoomDatabase() {
@@ -336,7 +349,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "reminder_database"
                 )
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .build()
                 INSTANCE = instance
                 instance

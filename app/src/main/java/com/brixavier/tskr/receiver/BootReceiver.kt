@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.brixavier.tskr.data.ReminderDatabase
-import com.brixavier.tskr.model.ReminderOccurrence
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +48,8 @@ class BootReceiver : BroadcastReceiver() {
 
                     // 3. Fallback: Restore legacy active V1 reminders if any
                     val activeReminders = database.reminderDao().getUpcomingReminders()
-                    activeReminders.forEach { reminder ->
+                    val occurrenceOwners = pendingOccurrences.mapTo(mutableSetOf()) { it.templateId ?: it.id }
+                    activeReminders.filterNot { it.id in occurrenceOwners }.forEach { reminder ->
                         scheduler.scheduleAlarms(reminder)
                     }
                 } catch (e: Exception) {

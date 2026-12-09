@@ -29,9 +29,6 @@ import androidx.glance.appwidget.updateAll
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import java.text.SimpleDateFormat
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Collections
 import java.util.Date
@@ -409,6 +406,7 @@ class ReminderBloc(
             title = title,
             priority = priority,
             date = date,
+            nominalRecurrenceDate = date.takeIf { newReminder.isRecurring() },
             time = time,
             status = ReminderOccurrence.STATUS_PENDING,
             subTasksRaw = resetChecklistFromTemplate(subTasksRaw),
@@ -501,23 +499,10 @@ class ReminderBloc(
 
     private suspend fun handleSnoozeReminder(occurrenceId: String) {
         withContext(Dispatchers.IO) {
-            val occurrence = reminderDao.getOccurrenceById(occurrenceId) ?: return@withContext
-            if (!occurrence.isPending()) return@withContext
-
-            val snoozeTime = LocalDateTime.now().plusMinutes(5)
-            val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
-            val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-            val snoozeEpochMs = snoozeTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-            val snoozedOccurrence = occurrence.copy(
-                date = snoozeTime.format(dateFormatter),
-                time = snoozeTime.format(timeFormatter),
-                snoozedUntilMs = snoozeEpochMs,
-                snoozeCount = occurrence.snoozeCount + 1
-            )
-
-            reminderDao.updateOccurrence(snoozedOccurrence)
-            reminderScheduler.scheduleOccurrenceAlarms(snoozedOccurrence)
+            val now = System.currentTimeMillis()
+            val updated = reminderDao.snoozeOccurrenceNotification(occurrenceId, now + 5 * 60_000L, now) ?: return@withContext
+            reminderScheduler.scheduleOccurrenceAlarms(updated)
+            cancelNotification(occurrenceId)
 
             emitNotification(
                 message = "Snoozed for 5 minutes.",
@@ -526,6 +511,15 @@ class ReminderBloc(
             updateWidget()
         }
     }
+
+    suspend fun rescheduleOccurrence(id: String, date: java.time.LocalDate, time: java.time.LocalTime): Boolean =
+        withContext(Dispatchers.IO) {
+            val moved = reminderDao.rescheduleOccurrence(id, date, time) ?: return@withContext false
+            cancelNotification(id)
+            reminderScheduler.scheduleOccurrenceAlarms(moved)
+            updateWidget()
+            true
+        }
 
     private suspend fun handleToggleChecklistItem(occurrenceId: String, stepIndex: Int, isChecked: Boolean) {
         withContext(Dispatchers.IO) {
@@ -540,8 +534,7 @@ class ReminderBloc(
                 }
                 steps[stepIndex] = if (isChecked) "[x] $text" else "[ ] $text"
                 val updatedSubTasks = steps.joinToString("|")
-                val updatedOcc = occurrence.copy(subTasksRaw = updatedSubTasks)
-                reminderDao.updateOccurrence(updatedOcc)
+                reminderDao.updateOccurrenceChecklist(occurrenceId, updatedSubTasks)
             }
         }
     }

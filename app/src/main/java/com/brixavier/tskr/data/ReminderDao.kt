@@ -95,6 +95,33 @@ interface ReminderDao {
         }
     }
 
+    @Query("UPDATE reminder_occurrences SET subTasksRaw = :checklist WHERE id = :id")
+    suspend fun updateOccurrenceChecklist(id: String, checklist: String)
+
+    @Transaction
+    suspend fun snoozeOccurrenceNotification(id: String, deadlineMs: Long, nowMs: Long): ReminderOccurrence? {
+        if (deadlineMs <= nowMs) return null
+        val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
+        val snoozed = occurrence.copy(snoozedUntilMs = deadlineMs, snoozeCount = occurrence.snoozeCount + 1)
+        writeOccurrence(snoozed)
+        return snoozed
+    }
+
+    @Query("""
+        UPDATE reminder_occurrences SET snoozedUntilMs = NULL
+        WHERE id = :id AND status = 'PENDING' AND snoozedUntilMs = :deadlineMs
+    """)
+    suspend fun consumeOccurrenceSnooze(id: String, deadlineMs: Long): Int
+
+    @Transaction
+    suspend fun rescheduleOccurrence(id: String, date: LocalDate, time: java.time.LocalTime): ReminderOccurrence? {
+        val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
+        require(time.second == 0 && time.nano == 0) { "Occurrence schedule has minute precision" }
+        val moved = occurrence.copy(date = date.toString(), time = time.toString(), snoozedUntilMs = null)
+        writeOccurrence(moved)
+        return moved
+    }
+
     @Query("SELECT * FROM reminder_occurrences WHERE id = :id LIMIT 1")
     suspend fun getOccurrenceById(id: String): ReminderOccurrence?
 
@@ -438,7 +465,8 @@ interface ReminderDao {
         // 2. Mark target occurrence as COMPLETED
         val completedOcc = occurrence.copy(
             status = ReminderOccurrence.STATUS_COMPLETED,
-            completedAtMs = completedAtMs
+            completedAtMs = completedAtMs,
+            snoozedUntilMs = null
         )
         updateOccurrence(completedOcc)
 
@@ -465,7 +493,7 @@ interface ReminderDao {
         val nextDueDateStr = RecurrenceEngine.calculateNextDueDate(
             baseDateStr = template.date,
             rule = template.toRecurrenceRule(),
-            afterDateStr = occurrence.date
+            afterDateStr = occurrence.nominalRecurrenceDate ?: occurrence.legacyRecurrenceCutoff ?: occurrence.date
         ) ?: return null
 
         // 7. Reset checklist from master template definition
@@ -478,6 +506,7 @@ interface ReminderDao {
             title = template.title,
             priority = template.priority,
             date = nextDueDateStr,
+            nominalRecurrenceDate = nextDueDateStr,
             time = template.time,
             status = ReminderOccurrence.STATUS_PENDING,
             completedAtMs = null,
@@ -531,6 +560,7 @@ interface ReminderDao {
                 title = template.title,
                 priority = template.priority,
                 date = template.date,
+                nominalRecurrenceDate = template.date.takeIf { template.isRecurring() },
                 time = template.time,
                 status = ReminderOccurrence.STATUS_PENDING,
                 subTasksRaw = resetChecklistFromTemplate(template.subTasksRaw),
@@ -632,7 +662,10 @@ interface ReminderDao {
      * Guarantees atomic database mutation without orphaned occurrences or stale schedules.
      */
     @Transaction
-    suspend fun updateReminderTransaction(reminder: Reminder): ReminderOccurrence? {
+    suspend fun updateReminderTransaction(reminder: Reminder, today: LocalDate = LocalDate.now()): ReminderOccurrence? {
+        val previous = getReminderById(reminder.id)
+        val scheduleChanged = previous == null || previous.date != reminder.date || previous.time != reminder.time ||
+            previous.toRecurrenceRule() != reminder.toRecurrenceRule()
         // 1. Assign task to plan and update master template in Room
         assignTaskToPlanTransaction(reminder.id, reminder.planId)
         update(reminder)
@@ -649,6 +682,7 @@ interface ReminderDao {
                 title = reminder.title,
                 priority = reminder.priority,
                 date = reminder.date,
+                nominalRecurrenceDate = reminder.date.takeIf { reminder.isRecurring() },
                 time = reminder.time,
                 status = ReminderOccurrence.STATUS_PENDING,
                 subTasksRaw = resetChecklistFromTemplate(reminder.subTasksRaw),
@@ -664,11 +698,13 @@ interface ReminderDao {
         val existingPending = pendingList.first()
 
         // 3. Reconcile pending occurrence date using RecurrenceEngine 2.0
-        val newDate = if (reminder.isRecurring()) {
+        val newDate = if (!scheduleChanged) {
+            existingPending.date
+        } else if (reminder.isRecurring()) {
             RecurrenceEngine.calculateFirstDueDate(
                 baseDateStr = reminder.date,
                 rule = reminder.toRecurrenceRule(),
-                searchFromDateStr = LocalDate.now().toString()
+                searchFromDateStr = today.toString()
             ) ?: reminder.date
         } else {
             reminder.date
@@ -679,8 +715,10 @@ interface ReminderDao {
             title = reminder.title,
             priority = reminder.priority,
             date = newDate,
-            time = reminder.time,
-            snoozedUntilMs = null, // Clears stale snooze state on series edit
+            time = if (scheduleChanged) reminder.time else existingPending.time,
+            nominalRecurrenceDate = if (scheduleChanged) newDate.takeIf { reminder.isRecurring() } else existingPending.nominalRecurrenceDate,
+            legacyRecurrenceCutoff = if (scheduleChanged) null else existingPending.legacyRecurrenceCutoff,
+            snoozedUntilMs = if (scheduleChanged) null else existingPending.snoozedUntilMs,
             notify7Days = reminder.notify7Days,
             notify24Hours = reminder.notify24Hours,
             notifyDueNow = reminder.notifyDueNow,

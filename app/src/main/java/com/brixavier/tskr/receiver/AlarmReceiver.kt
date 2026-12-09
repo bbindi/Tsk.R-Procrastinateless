@@ -63,6 +63,18 @@ class AlarmReceiver : BroadcastReceiver() {
                         Log.d(TAG, "Occurrence $occurrenceId is not pending (status: ${occurrence.status}). Ignoring stale alarm.")
                         return@launch
                     }
+                    val deadline = occurrence.snoozedUntilMs
+                    val alarmDeadline = intent.getLongExtra(ReminderScheduler.EXTRA_SNOOZE_DEADLINE_MS, 0L)
+                    val now = System.currentTimeMillis()
+                    if (alarmDeadline != 0L) {
+                        if (deadline != alarmDeadline || now < alarmDeadline) return@launch
+                        if (database.reminderDao().consumeOccurrenceSnooze(occurrenceId, alarmDeadline) == 0) return@launch
+                        val current = database.reminderDao().getOccurrenceById(occurrenceId) ?: return@launch
+                        if (!current.isPending() || current.snoozedUntilMs != null) return@launch
+                        ReminderScheduler(context).scheduleOccurrenceAlarms(current)
+                    } else if (deadline != null && now < deadline) {
+                        return@launch
+                    }
                 } else {
                     // Fallback check for legacy V1 reminder
                     val reminder = database.reminderDao().getReminderById(occurrenceId)

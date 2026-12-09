@@ -64,7 +64,11 @@ data class ReminderOccurrence(
     val notify24Hours: Boolean = false,
     val notifyDueNow: Boolean = true,
     val planId: String? = null,
-    val snoozeCount: Int = 0
+    val snoozeCount: Int = 0,
+    // Local calendar date used to advance the series independently of date/time.
+    val nominalRecurrenceDate: String? = null,
+    // Schema-16 cutoff retained when a legacy snooze may have overwritten the original slot.
+    val legacyRecurrenceCutoff: String? = null
 ) {
     companion object {
         const val STATUS_PENDING = "PENDING"

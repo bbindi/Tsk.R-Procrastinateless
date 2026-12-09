@@ -24,11 +24,11 @@ object BehavioralContextResolver {
 
     /**
      * Determines whether an occurrence was completed BEFORE its scheduled due timestamp.
-     * Evaluates true iff completedAtMs is present, completedAtMs < scheduledEpochMs, and snoozedUntilMs is null.
+     * Evaluates true iff completedAtMs is present, completedAtMs < scheduledEpochMs, and the occurrence has never been snoozed.
      */
     fun isEarlyCompletion(occurrence: ReminderOccurrence): Boolean {
         val completedAt = occurrence.completedAtMs ?: return false
-        if (occurrence.snoozedUntilMs != null) return false
+        if (occurrence.snoozedUntilMs != null || occurrence.snoozeCount > 0) return false
 
         val scheduledEpochMs = parseScheduledEpochMs(occurrence.date, occurrence.time) ?: return false
         return completedAt < scheduledEpochMs

@@ -76,6 +76,79 @@ class ActivitySessionPersistenceTest {
         assertEquals(occurrence, dao.getOccurrenceById(occurrence.id))
     }
 
+    @Test fun snoozeAndMovePreserveRecurringSlotsAndActivityOwnership() = runBlocking {
+        val daily = Reminder(id = "daily", title = "Daily", date = "2024-03-09", time = "23:30", recurrenceType = "DAILY")
+        dao.insertReminder(daily)
+        val occurrence = seed("daily-occ", daily.id).copy(
+            date = daily.date, time = daily.time, nominalRecurrenceDate = daily.date, snoozedUntilMs = null
+        )
+        dao.updateOccurrence(occurrence)
+        val session = start(occurrence.id)
+        val zone = java.time.ZoneId.of("America/New_York")
+        val startMs = java.time.LocalDateTime.parse("2024-03-09T23:30").atZone(zone).toInstant().toEpochMilli()
+        val firstDeadline = startMs + 2 * 3_600_000L
+        dao.snoozeOccurrenceNotification(occurrence.id, firstDeadline, startMs)
+        val deadline = java.time.LocalDateTime.parse("2024-03-10T12:00").atZone(zone).toInstant().toEpochMilli()
+        assertEquals(occurrence.copy(snoozedUntilMs = deadline, snoozeCount = 2),
+            dao.snoozeOccurrenceNotification(occurrence.id, deadline, startMs))
+        assertEquals(session, dao.getActiveSession())
+        val due = (dao.markActivitySessionCheckDue(session.token(), later) as ChangeActivitySessionResult.Changed).session
+        val moved = dao.rescheduleOccurrence(occurrence.id, java.time.LocalDate.parse("2024-03-14"), java.time.LocalTime.NOON)!!
+        assertEquals("2024-03-14", moved.date)
+        assertEquals("2024-03-09", moved.nominalRecurrenceDate)
+        assertEquals(occurrence.subTasksRaw, moved.subTasksRaw)
+        assertNull(moved.snoozedUntilMs)
+        assertEquals(due, dao.getActiveSession())
+        dao.snoozeOccurrenceNotification(occurrence.id, deadline, startMs)
+        val next = dao.completeOccurrenceTransaction(occurrence.id, startMs)!!
+        assertEquals("2024-03-10", next.date)
+        assertEquals(next.date, next.nominalRecurrenceDate)
+        assertEquals("23:30", next.time)
+        assertNull(dao.getOccurrenceById(occurrence.id)!!.snoozedUntilMs)
+        assertNull(dao.getActiveSession())
+        assertNull(dao.completeOccurrenceTransaction(occurrence.id, startMs))
+        assertEquals(listOf(next), dao.getOccurrencesForTemplate(daily.id).filter { it.isPending() })
+    }
+
+    @Test fun weeklyMoveAndDeliveredSnoozeKeepTheOriginalWeekday() = runBlocking {
+        val weekly = Reminder(id = "weekly", title = "Weekly", date = "2024-01-01", time = "09:00",
+            recurrenceType = "WEEKLY", recurrenceDaysOfWeek = "MONDAY")
+        dao.insertReminder(weekly)
+        val id = "weekly-occ"
+        dao.insertOccurrence(ReminderOccurrence(id = id, templateId = weekly.id, title = weekly.title,
+            date = weekly.date, time = weekly.time, nominalRecurrenceDate = weekly.date))
+        dao.rescheduleOccurrence(id, java.time.LocalDate.parse("2024-01-04"), java.time.LocalTime.NOON)
+        dao.snoozeOccurrenceNotification(id, 2000, 1000)
+        dao.snoozeOccurrenceNotification(id, 3000, 1000)
+        assertEquals(0, dao.consumeOccurrenceSnooze(id, 2000))
+        assertEquals(1, dao.consumeOccurrenceSnooze(id, 3000))
+        assertEquals(0, dao.consumeOccurrenceSnooze(id, 3000))
+        assertEquals("2024-01-04", dao.getOccurrenceById(id)!!.date)
+        assertEquals("2024-01-08", dao.completeOccurrenceTransaction(id, 4000)!!.date)
+    }
+
+    @Test fun monthEndSuccessorAndExplicitSeriesEditPreserveTheOwningRow() = runBlocking {
+        val monthly = Reminder(id = "monthly", title = "Monthly", date = "2024-01-31", time = "09:00", recurrenceType = "MONTHLY")
+        dao.insertReminder(monthly)
+        val occurrence = seed("monthly-occ", monthly.id).copy(
+            date = monthly.date, time = monthly.time, nominalRecurrenceDate = monthly.date
+        )
+        dao.updateOccurrence(occurrence)
+        val session = start(occurrence.id, null)
+        val moved = dao.rescheduleOccurrence(occurrence.id, java.time.LocalDate.parse("2024-03-05"), java.time.LocalTime.NOON)!!
+        assertEquals(moved, dao.updateReminderTransaction(monthly.copy(title = moved.title)))
+        assertEquals(session, dao.getActiveSession())
+        val next = dao.completeOccurrenceTransaction(occurrence.id, now.epochMs)!!
+        assertEquals("2024-02-29", next.date)
+        assertEquals("2024-03-05", dao.getOccurrenceById(occurrence.id)!!.date)
+        val nextSession = start(next.id, null)
+        val edited = dao.updateReminderTransaction(monthly.copy(date = "2024-04-15"), java.time.LocalDate.parse("2024-04-01"))!!
+        assertEquals(next.id, edited.id)
+        assertEquals("2024-04-15", edited.nominalRecurrenceDate)
+        assertEquals(nextSession, dao.getActiveSession())
+        Unit
+    }
+
     @Test fun sameOccurrenceConcurrentStartsReuseTiming() = runBlocking {
         seed("first")
         val results = (1..8).map {

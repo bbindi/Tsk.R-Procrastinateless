@@ -15,10 +15,6 @@ import com.brixavier.tskr.widget.WidgetDataResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Lightweight BroadcastReceiver responsible for processing direct notification actions
@@ -120,19 +116,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         scheduler: ReminderScheduler,
         occurrence: ReminderOccurrence
     ) {
-        val snoozeTime = LocalDateTime.now().plusMinutes(5)
-        val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
-        val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-        val snoozeEpochMs = snoozeTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-        val updated = occurrence.copy(
-            date = snoozeTime.format(dateFormatter),
-            time = snoozeTime.format(timeFormatter),
-            snoozedUntilMs = snoozeEpochMs,
-            snoozeCount = occurrence.snoozeCount + 1
-        )
-
-        database.reminderDao().updateOccurrence(updated)
+        val now = System.currentTimeMillis()
+        val updated = database.reminderDao().snoozeOccurrenceNotification(occurrence.id, now + 5 * 60_000L, now) ?: return
         scheduler.scheduleOccurrenceAlarms(updated)
 
         cancelAllStageNotifications(context, occurrence.id)

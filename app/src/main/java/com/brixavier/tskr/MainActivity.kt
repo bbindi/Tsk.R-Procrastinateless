@@ -402,7 +402,8 @@ class MainActivity : ComponentActivity() {
                                             date = targetItem.date,
                                             time = targetItem.time,
                                             status = targetItem.status,
-                                            completedAtMs = targetItem.completedAtMs
+                                            completedAtMs = targetItem.completedAtMs,
+                                            snoozeCount = targetItem.snoozeCount
                                         )
                                     )
                                 } else false

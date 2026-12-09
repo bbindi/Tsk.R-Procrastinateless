@@ -29,6 +29,7 @@ class ReminderScheduler(private val context: Context) {
         const val EXTRA_TEMPLATE_ID = "EXTRA_TEMPLATE_ID"
         const val EXTRA_REMINDER_ID = "EXTRA_REMINDER_ID" // Retained for backward compatibility
         const val EXTRA_REMINDER_TITLE = "EXTRA_REMINDER_TITLE"
+        const val EXTRA_SNOOZE_DEADLINE_MS = "EXTRA_SNOOZE_DEADLINE_MS"
         const val EXTRA_ALARM_STAGE = "EXTRA_ALARM_STAGE"
         const val EXTRA_REMINDER_PRIORITY = "EXTRA_REMINDER_PRIORITY"
         
@@ -66,10 +67,20 @@ class ReminderScheduler(private val context: Context) {
         }
 
         try {
+            val currentTimeMs = System.currentTimeMillis()
+            val snoozeDeadline = occurrence.snoozedUntilMs
+            if (snoozeDeadline != null && snoozeDeadline > currentTimeMs) {
+                cancelOccurrenceAlarms(occurrence)
+                scheduleOccurrenceAlarm(
+                    occurrence, snoozeDeadline, getRequestCode(occurrence.id, STAGE_DUE_NOW),
+                    STAGE_DUE_NOW, snoozeDeadline
+                )
+                return
+            }
+
             val dateTimeStr = "${occurrence.date} ${occurrence.time}"
             val eventDateTime = LocalDateTime.parse(dateTimeStr, formatter)
             val eventEpochMs = eventDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val currentTimeMs = System.currentTimeMillis()
 
             // 1. Stage: 7 Days Before
             val sevenDaysBeforeMs = eventDateTime.minusDays(7).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -119,6 +130,12 @@ class ReminderScheduler(private val context: Context) {
      */
     fun cancelOccurrenceAlarms(occurrence: ReminderOccurrence) {
         cancelOccurrenceAlarms(occurrence.id)
+    }
+
+    // Legacy alerts without an occurrence have no row on which to persist a snooze.
+    fun snoozeLegacyReminder(reminder: Reminder, deadlineMs: Long) {
+        cancelAlarms(reminder)
+        scheduleAlarm(reminder, deadlineMs, getRequestCode(reminder.id, STAGE_DUE_NOW), STAGE_DUE_NOW)
     }
 
     /**
@@ -208,9 +225,11 @@ class ReminderScheduler(private val context: Context) {
         occurrence: ReminderOccurrence,
         triggerTimeMs: Long,
         requestCode: Int,
-        stage: String
+        stage: String,
+        snoozeDeadlineMs: Long? = null
     ) {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
+            snoozeDeadlineMs?.let { putExtra(EXTRA_SNOOZE_DEADLINE_MS, it) }
             putExtra(EXTRA_OCCURRENCE_ID, occurrence.id)
             putExtra(EXTRA_TEMPLATE_ID, occurrence.templateId ?: "")
             putExtra(EXTRA_REMINDER_ID, occurrence.id)

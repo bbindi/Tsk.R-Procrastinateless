@@ -35,12 +35,52 @@ class PopulatedRoomMigration14To15Test {
     }
 
     @Test
-    fun populatedV14Database_migratesThroughV15ToV16() = verifyPopulatedUpgrade(14)
+    fun populatedV14Database_migratesThroughV15AndV16ToV17() = verifyPopulatedUpgrade(14)
 
     @Test
-    fun populatedV15Database_migratesToV16() = verifyPopulatedUpgrade(15)
+    fun populatedV15Database_migratesThroughV16ToV17() = verifyPopulatedUpgrade(15)
 
-    private fun verifyPopulatedUpgrade(fromVersion: Int) = runBlocking {
+    @Test
+    fun populatedV16Database_preservesSessionsAndRecurrenceEvidence() = verifyPopulatedUpgrade(16)
+
+    @Test
+    fun populatedV16Database_preservesAnUntimedActiveSession() = verifyPopulatedUpgrade(16, untimed = true)
+
+    private fun seedSchema16(untimed: Boolean) {
+        val configuration = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(testDbName)
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(16) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = error("Expected schema 15")
+
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    assertEquals(15, oldVersion)
+                    MIGRATION_15_16.migrate(db)
+                    db.execSQL("""
+                        INSERT INTO reminder_occurrences VALUES
+                        ('occ-recoverable', 'rem-v14-1', 'Completed recurring', 'NORMAL', '2026-12-18',
+                         '10:00', 'COMPLETED', 750, 'Checked', NULL, 0, 0, 1, NULL, 0)
+                    """.trimIndent())
+                    db.execSQL("""
+                        INSERT INTO activity_sessions VALUES
+                        ('active', 'occ-v14-1', 'CHECK_DUE', 1, 1000, 1000, 2000, 2000, 1, NULL, NULL, 3),
+                        ('terminal', 'occ-recoverable', 'ENDED', NULL, 500, NULL, NULL, NULL, NULL, 750, 'COMPLETED', 1)
+                    """.trimIndent())
+                    if (untimed) {
+                        db.execSQL("""
+                            UPDATE activity_sessions
+                            SET state = 'WORKING', estimatedDurationMs = NULL, checkDeadlineEpochMs = NULL,
+                                checkDeadlineElapsedMs = NULL, checkDeadlineBootCount = NULL
+                            WHERE id = 'active'
+                        """.trimIndent())
+                    }
+                }
+            }).build()
+        androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(configuration).use {
+            assertEquals(16, it.writableDatabase.version)
+        }
+    }
+
+    private fun verifyPopulatedUpgrade(fromVersion: Int, untimed: Boolean = false) = runBlocking {
         val dbFile = context.getDatabasePath(testDbName)
         dbFile.parentFile?.mkdirs()
 
@@ -205,18 +245,20 @@ class PopulatedRoomMigration14To15Test {
                 ('occ-overdue', NULL, 'Overdue', 'NORMAL', '2020-01-01', '09:00', 'PENDING', NULL, '', NULL, 0, 0, 1, NULL, 0),
                 ('occ-done', NULL, 'Completed', 'NORMAL', '2020-01-01', '09:00', 'COMPLETED', 1577872800000, 'Checked', NULL, 0, 0, 1, NULL, 0)
         """.trimIndent())
-        if (fromVersion == 15) {
+        if (fromVersion >= 15) {
             rawDb.execSQL("ALTER TABLE plans ADD COLUMN completedAtMs INTEGER DEFAULT NULL")
             rawDb.execSQL("UPDATE plans SET status = 'ACTIVE' WHERE id = 'p-v14-active'")
             rawDb.execSQL("UPDATE plans SET completedAtMs = $createdMs WHERE id = 'p-v14-done'")
         }
-        rawDb.version = fromVersion
-        assertEquals(fromVersion, rawDb.version)
+        rawDb.version = minOf(fromVersion, 15)
+        assertEquals(minOf(fromVersion, 15), rawDb.version)
         rawDb.close()
+
+        if (fromVersion == 16) seedSchema16(untimed)
 
         // 2. Open through the production migrations and validate the resulting schema with Room.
         val roomDb = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16)
+            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
             .allowMainThreadQueries()
             .build()
 
@@ -232,7 +274,7 @@ class PopulatedRoomMigration14To15Test {
             assertEquals(Plan.STATUS_ACTIVE, activePlan!!.status)
             assertNull(activePlan.completedAtMs)
             assertEquals(Plan.STATUS_COMPLETED, legacyCompleted!!.status)
-            assertEquals(createdMs.takeIf { fromVersion == 15 }, legacyCompleted.completedAtMs)
+            assertEquals(createdMs.takeIf { fromVersion >= 15 }, legacyCompleted.completedAtMs)
             assertEquals(createdMs, activePlan.createdAtMs)
 
             // Verify all child records survived intact
@@ -257,6 +299,21 @@ class PopulatedRoomMigration14To15Test {
             assertEquals("10:00", occ.time)
             assertEquals("Checklist", occ.subTasksRaw)
             assertEquals(1800000000000L, occ.snoozedUntilMs)
+            assertNull(occ.nominalRecurrenceDate)
+            assertEquals("2026-12-20", occ.legacyRecurrenceCutoff)
+            if (fromVersion == 16) {
+                assertEquals("2026-12-18", dao.getOccurrenceById("occ-recoverable")!!.nominalRecurrenceDate)
+                val active = dao.getActiveSession()!!
+                assertEquals("occ-v14-1", active.occurrenceId)
+                assertEquals(2_000L.takeUnless { untimed }, active.checkDeadlineElapsedMs)
+                assertEquals(3, active.revision)
+                assertNull(dao.getActivitySession("terminal")!!.estimatedDurationMs)
+                val moved = dao.rescheduleOccurrence(occ.id, java.time.LocalDate.parse("2026-12-27"), java.time.LocalTime.NOON)!!
+                assertNull(moved.nominalRecurrenceDate)
+                assertEquals("2026-12-20", moved.legacyRecurrenceCutoff)
+                assertEquals(active, dao.getActiveSession())
+                assertEquals("2026-12-21", dao.completeOccurrenceTransaction(occ.id, 3000)!!.date)
+            }
             assertEquals(2, occ.snoozeCount)
             assertTrue(reminder.isRecurring())
             assertTrue(dao.getOccurrenceById("occ-overdue")!!.isPending())
@@ -264,7 +321,7 @@ class PopulatedRoomMigration14To15Test {
             assertNull(dao.getActiveSession())
             roomDb.openHelper.writableDatabase.query("SELECT COUNT(*) FROM activity_sessions").use {
                 assertTrue(it.moveToFirst())
-                assertEquals(0, it.getInt(0))
+                assertEquals(if (fromVersion == 16) 2 else 0, it.getInt(0))
             }
             roomDb.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use {
                 assertTrue(!it.moveToFirst())
@@ -284,9 +341,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 16
+        // Verify PRAGMA user_version is now 17
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(16, checkDb.version)
+        assertEquals(17, checkDb.version)
         checkDb.close()
     }
 }

@@ -71,7 +71,6 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.*
 
@@ -407,18 +406,8 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun snoozeOccurrence(occurrence: ReminderOccurrence) {
         scope.launch {
-            val snoozeTime = LocalDateTime.now().plusMinutes(5)
-            val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
-            val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-            val snoozeEpochMs = snoozeTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-            val updated = occurrence.copy(
-                date = snoozeTime.format(dateFormatter),
-                time = snoozeTime.format(timeFormatter),
-                snoozedUntilMs = snoozeEpochMs,
-                snoozeCount = occurrence.snoozeCount + 1
-            )
-            database.reminderDao().updateOccurrence(updated)
+            val now = System.currentTimeMillis()
+            val updated = database.reminderDao().snoozeOccurrenceNotification(occurrence.id, now + 5 * 60_000L, now) ?: return@launch
             scheduler.scheduleOccurrenceAlarms(updated)
             cancelNotification(occurrence.id)
             finish()
@@ -427,16 +416,16 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun snoozeReminder(reminder: Reminder) {
         scope.launch {
-            val snoozeTime = LocalDateTime.now().plusMinutes(5)
-            val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
-            val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-            
-            val updated = reminder.copy(
-                date = snoozeTime.format(dateFormatter),
-                time = snoozeTime.format(timeFormatter)
-            )
-            database.reminderDao().update(updated)
-            scheduler.scheduleAlarms(updated)
+            val dao = database.reminderDao()
+            val pending = dao.getOccurrencesForTemplate(reminder.id).firstOrNull { it.isPending() }
+            val now = System.currentTimeMillis()
+            val deadline = now + 5 * 60_000L
+            if (pending != null) {
+                val updated = dao.snoozeOccurrenceNotification(pending.id, deadline, now) ?: return@launch
+                scheduler.scheduleOccurrenceAlarms(updated)
+            } else {
+                scheduler.snoozeLegacyReminder(reminder, deadline)
+            }
             cancelNotification(reminder.id)
             finish()
         }

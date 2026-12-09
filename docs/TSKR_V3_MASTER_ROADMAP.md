@@ -838,7 +838,7 @@ A timed session persists its duration, wall deadline and an optional elapsed-rea
 
 Additive migration 15→16 creates only the session table and indexes, leaving existing rows and snooze/recurrence fields intact, and starts with no session rows. [Room's exported schema](../app/schemas/com.brixavier.tskr.data.ReminderDatabase/16.json) describes the fresh-install schema. Verification passed with 557 JVM tests (including five timing tests), nine Room instrumentation tests on Pixel_4 API 35, debug app and instrumentation compilation, and debug lint (0 errors, 34 warnings, 3 hints). The instrumentation suite verified populated 15→16, 14→15→16 and fresh database creation, preserved records and empty initial session history, concurrent starts, replacement rollback and atomic termination. The registered 6→16 chain remains available; the installed upgrade floor and exact source-to-Play-upload provenance are still unverified.
 
-OBS-B01-01: Debug lint reported 0 errors, 34 warnings and 3 hints. Their origin remains unverified. OBS-B01-02: Completion-check delivery follows canonical alarm infrastructure. Approved sequence: B-02 domain integration, G-01 recurrence anchors, G-02 alarm identity and reconciliation, B-03 check delivery, B-04 Activity Mode UI, G-03 snooze/rescheduling UI, P1-01 integrated acceptance.
+OBS-B01-01 is closed for debug lint. See the B-02 comparison below. OBS-B01-02: Completion-check delivery follows canonical alarm infrastructure. Approved sequence: B-02 domain integration, G-01 recurrence anchors, G-02 alarm identity and reconciliation, B-03 check delivery, B-04 Activity Mode UI, G-03 snooze/rescheduling UI, P1-01 integrated acceptance.
 
 ## B-02 · Activity lifecycle integration
 
@@ -851,6 +851,18 @@ Existing occurrence completion and deletion use the DAO ownership guards. Missio
 B-02 verification passed debug app and instrumentation assembly, 558 JVM tests including the focused lifecycle test (zero failures, errors or skips), and all nine selected Room tests on Pixel_4 API 35. The first combined run lost a temporary JVM results file during overlapping Gradle runs. The isolated full-suite rerun passed.
 
 OBS-B01-01 — RESOLVED: NO NEW DEBUG LINT REGRESSIONS. A fresh offline lintDebug comparison against the archived v2.2.0 tag matched all 37 diagnostics by severity, issue ID, message and relative source file (0 errors, 34 warnings, 3 hints). No Activity Mode lint correction was required. The earlier release report of zero warnings remains unreproduced.
+
+## G-01 · Recurrence anchor isolation
+
+The accepted B-02 checkpoint `beb8dca8f6f4f3c5e04bbef255defc3994bd97c5` was pushed and verified on GitHub's `v3-development`.
+
+Room 17 separates the recurring slot's nominal local date from the effective occurrence date and time and from the notification snooze deadline in epoch milliseconds. Calendar, overdue and widget projections continue reading the effective schedule. Snoozing replaces the deadline on the same pending occurrence. Moving an occurrence updates the effective schedule and clears its snooze. Both preserve checklist progress and Activity Mode ownership, timer and revision. Editing the series date, time or rule uses the existing rebase policy and keeps the pending occurrence ID. Content-only edits preserve its schedule. Completion clears the snooze and advances from the nominal slot under the existing single-successor policy, even when the current occurrence moved past that slot.
+
+Migration 16→17 adds two nullable columns. An unsnoozed recurring row with no stored snooze evidence uses its existing date as the recovered nominal slot. G01-OBS-04. A row carrying a legacy snooze count or deadline keeps its effective date and receives a separate compatibility cutoff. Completion uses that cutoff without inferring an original slot. A future explicit series schedule edit replaces the fallback with a new nominal slot. The migration leaves existing identifiers, deadlines, history and sessions in place.
+
+Delivery reuses the existing due-stage alarm identity for snooze. The receiver checks the persisted deadline and consumes a matching snooze before posting. Boot and package replacement use persisted occurrence timing. G01-OBS-03. A legacy template-only Mission Mode alert uses an AlarmManager deadline without a persisted snooze row if it has no pending occurrence, and its snooze cannot be recovered across reboot. Legacy hashed identities and post-transaction scheduling races remain G-02 work. The installed upgrade floor and precise Play-upload source provenance remain open. G-02 remains the next bounded work item after owner review.
+
+The owner accepted G-01 as PASS WITH OBSERVATIONS. Both debug APKs built, 558 JVM tests passed with zero skips, and 14 Room tests passed on the verified Pixel_4 API 35 emulator. Room tests covered fresh schema creation and populated paths from 14, 15 and 16, including timed and untimed active sessions. Debug lint matched all 37 accepted B-02 diagnostics by severity, issue ID, message and source file (0 errors, 34 warnings, 3 hints). Final Git diff and whitespace checks passed. Calendar projection was covered by the JVM regression suite and source inspection. G01-OBS-01 tracks live alarm delivery. G01-OBS-02 tracks reboot and package-replacement recovery. Both remain pending on-device verification. The optional snooze presentation belongs to G-03.
 
 ## Release acceptance
 
