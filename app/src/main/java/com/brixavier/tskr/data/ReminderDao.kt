@@ -8,12 +8,19 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.brixavier.tskr.engine.RecurrenceEngine
+import com.brixavier.tskr.model.ActivitySession
+import com.brixavier.tskr.model.ActivitySessionOutcome
+import com.brixavier.tskr.model.ActivitySessionState
+import com.brixavier.tskr.model.ActivitySessionTime
+import com.brixavier.tskr.model.ActivitySessionToken
+import com.brixavier.tskr.model.ChangeActivitySessionResult
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.PlanNoteSection
 import com.brixavier.tskr.model.PlanProgress
 import com.brixavier.tskr.model.PlanStep
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.ReminderOccurrence
+import com.brixavier.tskr.model.StartActivitySessionResult
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
@@ -35,11 +42,19 @@ interface ReminderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReminder(reminder: Reminder): Long
 
-    @Update
-    suspend fun updateReminder(reminder: Reminder)
+    @Transaction
+    suspend fun updateReminder(reminder: Reminder) = update(reminder)
 
     @Update
-    suspend fun update(reminder: Reminder)
+    suspend fun writeReminder(reminder: Reminder)
+
+    @Transaction
+    suspend fun update(reminder: Reminder) {
+        writeReminder(reminder)
+        if (!reminder.isActive) {
+            invalidateSessionForTemplate(reminder.id, System.currentTimeMillis())
+        }
+    }
 
     @Query("SELECT * FROM reminders WHERE isActive = 1 ORDER BY date ASC, time ASC")
     suspend fun getUpcomingReminders(): List<Reminder>
@@ -48,7 +63,13 @@ interface ReminderDao {
     suspend fun getUpcomingRemindersLimit(limit: Int): List<Reminder>
 
     @Delete
-    suspend fun deleteReminder(reminder: Reminder)
+    suspend fun deleteReminderRow(reminder: Reminder)
+
+    @Transaction
+    suspend fun deleteReminder(reminder: Reminder) {
+        invalidateSessionForTemplate(reminder.id, System.currentTimeMillis())
+        deleteReminderRow(reminder)
+    }
 
     // --- Occurrence Queries ---
 
@@ -59,7 +80,20 @@ interface ReminderDao {
     suspend fun insertOccurrences(occurrences: List<ReminderOccurrence>)
 
     @Update
-    suspend fun updateOccurrence(occurrence: ReminderOccurrence)
+    suspend fun writeOccurrence(occurrence: ReminderOccurrence)
+
+    @Transaction
+    suspend fun updateOccurrence(occurrence: ReminderOccurrence) {
+        writeOccurrence(occurrence)
+        if (!occurrence.isPending()) {
+            val completed = occurrence.isCompleted()
+            endSessionForOccurrence(
+                occurrence.id,
+                occurrence.completedAtMs ?: System.currentTimeMillis(),
+                if (completed) ActivitySessionOutcome.COMPLETED else ActivitySessionOutcome.INVALIDATED
+            )
+        }
+    }
 
     @Query("SELECT * FROM reminder_occurrences WHERE id = :id LIMIT 1")
     suspend fun getOccurrenceById(id: String): ReminderOccurrence?
@@ -77,10 +111,170 @@ interface ReminderDao {
     fun getCompletedOccurrencesFlow(): Flow<List<ReminderOccurrence>>
 
     @Delete
-    suspend fun deleteOccurrence(occurrence: ReminderOccurrence)
+    suspend fun deleteOccurrenceRow(occurrence: ReminderOccurrence)
+
+    @Transaction
+    suspend fun deleteOccurrence(occurrence: ReminderOccurrence) {
+        endSessionForOccurrence(occurrence.id, System.currentTimeMillis(), ActivitySessionOutcome.INVALIDATED)
+        deleteOccurrenceRow(occurrence)
+    }
 
     @Query("DELETE FROM reminder_occurrences WHERE templateId = :templateId AND status = 'PENDING'")
-    suspend fun deletePendingOccurrencesForTemplate(templateId: String)
+    suspend fun deletePendingOccurrenceRows(templateId: String)
+
+    @Transaction
+    suspend fun deletePendingOccurrencesForTemplate(templateId: String) {
+        invalidateSessionForTemplate(templateId, System.currentTimeMillis())
+        deletePendingOccurrenceRows(templateId)
+    }
+
+    // --- Activity Mode ---
+
+    @Query("SELECT * FROM activity_sessions WHERE activeSlot = 1")
+    fun observeActiveSession(): Flow<ActivitySession?>
+
+    @Query("SELECT * FROM activity_sessions WHERE activeSlot = 1")
+    suspend fun getActiveSession(): ActivitySession?
+
+    @Query("SELECT * FROM activity_sessions WHERE id = :id")
+    suspend fun getActivitySession(id: String): ActivitySession?
+
+    @Insert
+    suspend fun insertActivitySession(session: ActivitySession)
+
+    @Update
+    suspend fun updateActivitySession(session: ActivitySession)
+
+    @Query("""
+        UPDATE activity_sessions
+        SET state = 'ENDED', activeSlot = NULL, endedAtEpochMs = :now, outcome = :outcome,
+            revision = revision + 1
+        WHERE activeSlot = 1 AND occurrenceId = :occurrenceId
+    """)
+    suspend fun endSessionForOccurrence(occurrenceId: String, now: Long, outcome: ActivitySessionOutcome)
+
+    @Query("""
+        UPDATE activity_sessions
+        SET state = 'ENDED', activeSlot = NULL, endedAtEpochMs = :now, outcome = 'INVALIDATED',
+            revision = revision + 1
+        WHERE activeSlot = 1 AND occurrenceId IN (
+            SELECT id FROM reminder_occurrences
+            WHERE templateId = :templateId OR (templateId IS NULL AND id = :templateId)
+        )
+    """)
+    suspend fun invalidateSessionForTemplate(templateId: String, now: Long)
+
+    @Transaction
+    suspend fun startActivitySession(
+        occurrenceId: String,
+        durationMs: Long?,
+        time: ActivitySessionTime,
+        replace: ActivitySessionToken? = null
+    ): StartActivitySessionResult {
+        if (!isSessionEligible(occurrenceId)) return StartActivitySessionResult.IneligibleOccurrence
+        val active = getActiveSession()
+        if (replace != null && (active == null || active.id != replace.id || active.revision != replace.revision)) {
+            return StartActivitySessionResult.StaleReplacement
+        }
+        if (active?.occurrenceId == occurrenceId) return StartActivitySessionResult.AlreadyActive(active)
+        if (active != null && replace == null) return StartActivitySessionResult.Conflict(active)
+        if (!time.accepts(durationMs)) return StartActivitySessionResult.InvalidDuration
+
+        if (active != null) {
+            endSessionForOccurrence(active.occurrenceId, time.epochMs, ActivitySessionOutcome.STOPPED)
+        }
+        val session = ActivitySession(
+            id = UUID.randomUUID().toString(),
+            occurrenceId = occurrenceId,
+            state = ActivitySessionState.WORKING,
+            activeSlot = ActivitySession.ACTIVE_SLOT,
+            startedAtEpochMs = time.epochMs,
+            estimatedDurationMs = durationMs,
+            checkDeadlineEpochMs = durationMs?.let { time.epochMs + it },
+            checkDeadlineElapsedMs = durationMs?.takeIf { time.bootCount != null }?.let { time.elapsedRealtimeMs + it },
+            checkDeadlineBootCount = durationMs?.let { time.bootCount }
+        )
+        insertActivitySession(session)
+        return StartActivitySessionResult.Started(session)
+    }
+
+    @Transaction
+    suspend fun markActivitySessionCheckDue(
+        token: ActivitySessionToken,
+        time: ActivitySessionTime
+    ): ChangeActivitySessionResult = changeActiveSession(token) { session ->
+        if (session.state == ActivitySessionState.WORKING && session.remainingMs(time) == 0L) {
+            session.copy(state = ActivitySessionState.CHECK_DUE)
+        } else null
+    }
+
+    @Transaction
+    suspend fun continueActivitySession(token: ActivitySessionToken): ChangeActivitySessionResult =
+        changeActiveSession(token) { session ->
+            if (session.state == ActivitySessionState.CHECK_DUE || session.checkDeadlineEpochMs != null) {
+                session.copy(
+                    state = ActivitySessionState.WORKING,
+                    estimatedDurationMs = null,
+                    checkDeadlineEpochMs = null,
+                    checkDeadlineElapsedMs = null,
+                    checkDeadlineBootCount = null
+                )
+            } else null
+        }
+
+    @Transaction
+    suspend fun extendActivitySession(
+        token: ActivitySessionToken,
+        durationMs: Long,
+        time: ActivitySessionTime
+    ): ChangeActivitySessionResult = changeActiveSession(token) { session ->
+        if (time.accepts(durationMs)) {
+            session.copy(
+                state = ActivitySessionState.WORKING,
+                estimatedDurationMs = durationMs,
+                checkDeadlineEpochMs = time.epochMs + durationMs,
+                checkDeadlineElapsedMs = time.bootCount?.let { time.elapsedRealtimeMs + durationMs },
+                checkDeadlineBootCount = time.bootCount
+            )
+        } else null
+    }
+
+    @Transaction
+    suspend fun stopActivitySession(
+        token: ActivitySessionToken,
+        time: ActivitySessionTime,
+        defer: Boolean = false
+    ): ChangeActivitySessionResult = changeActiveSession(token) { session ->
+        session.copy(
+            state = ActivitySessionState.ENDED,
+            activeSlot = null,
+            endedAtEpochMs = time.epochMs,
+            outcome = if (defer) ActivitySessionOutcome.DEFERRED else ActivitySessionOutcome.STOPPED
+        )
+    }
+
+    private suspend fun changeActiveSession(
+        token: ActivitySessionToken,
+        change: (ActivitySession) -> ActivitySession?
+    ): ChangeActivitySessionResult {
+        val session = getActivitySession(token.id) ?: return ChangeActivitySessionResult.Stale
+        if (session.state == ActivitySessionState.ENDED) return ChangeActivitySessionResult.AlreadyEnded(session)
+        if (session.revision != token.revision) return ChangeActivitySessionResult.Stale
+        if (!isSessionEligible(session.occurrenceId)) return ChangeActivitySessionResult.InvalidTransition
+
+        val updated = change(session)?.copy(revision = session.revision + 1)
+            ?: return ChangeActivitySessionResult.InvalidTransition
+        updateActivitySession(updated)
+        return ChangeActivitySessionResult.Changed(updated)
+    }
+
+    private suspend fun isSessionEligible(occurrenceId: String): Boolean {
+        val occurrence = getOccurrenceById(occurrenceId) ?: return false
+        if (!occurrence.isPending()) return false
+        val templateId = occurrence.templateId
+        return if (templateId != null) getReminderById(templateId)?.isActive == true
+        else getReminderById(occurrence.id)?.isActive != false
+    }
 
     // --- Plan Queries ---
 

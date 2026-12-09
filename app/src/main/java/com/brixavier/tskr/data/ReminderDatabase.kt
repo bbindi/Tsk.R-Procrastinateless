@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.brixavier.tskr.model.ActivitySession
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.PlanNoteSection
 import com.brixavier.tskr.model.PlanStep
@@ -289,13 +290,36 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `activity_sessions` (
+                `id` TEXT NOT NULL PRIMARY KEY,
+                `occurrenceId` TEXT NOT NULL,
+                `state` TEXT NOT NULL,
+                `activeSlot` INTEGER,
+                `startedAtEpochMs` INTEGER NOT NULL,
+                `estimatedDurationMs` INTEGER,
+                `checkDeadlineEpochMs` INTEGER,
+                `checkDeadlineElapsedMs` INTEGER,
+                `checkDeadlineBootCount` INTEGER,
+                `endedAtEpochMs` INTEGER,
+                `outcome` TEXT,
+                `revision` INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_activity_sessions_activeSlot` ON `activity_sessions` (`activeSlot`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_activity_sessions_occurrenceId` ON `activity_sessions` (`occurrenceId`)")
+    }
+}
+
 /**
  * The SQLite Room Database for persisting Reminders and Occurrences.
  */
 @Database(
-    entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class],
-    version = 15,
-    exportSchema = false
+    entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class, ActivitySession::class],
+    version = 16,
+    exportSchema = true
 )
 abstract class ReminderDatabase : RoomDatabase() {
 
@@ -312,7 +336,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "reminder_database"
                 )
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .build()
                 INSTANCE = instance
                 instance

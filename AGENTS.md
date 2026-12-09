@@ -25,7 +25,7 @@
 
 ## Database and safety
 
-- The current Room database is `reminder_database`, at schema version 6. Before making any Room schema change, inspect the current version, existing migrations, and the real upgrade path for installed users.
+- The current Room database is `reminder_database`, at schema version 16. Before making any Room schema change, inspect the current version, existing migrations, and the real upgrade path for installed users.
 - Never assume a missing migration is a bug without verifying compatibility. Do not change the database schema or migrations as part of creating or updating this `AGENTS.md`.
 - Do not change the Room schema version, entity fields, table name, DAO queries, or database name without an explicit migration and upgrade plan.
 - Never use destructive Room options such as `fallbackToDestructiveMigration`, and do not clear/reset user data to solve schema or test issues.
