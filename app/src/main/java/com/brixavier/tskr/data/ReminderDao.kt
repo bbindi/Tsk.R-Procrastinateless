@@ -99,6 +99,12 @@ interface ReminderDao {
     @Query("SELECT * FROM plans ORDER BY createdAtMs DESC")
     fun getAllPlansFlow(): Flow<List<Plan>>
 
+    @Query("SELECT * FROM plans WHERE status = 'ACTIVE' ORDER BY createdAtMs DESC")
+    fun getActivePlansFlow(): Flow<List<Plan>>
+
+    @Query("SELECT * FROM plans WHERE status = 'COMPLETED' ORDER BY COALESCE(completedAtMs, createdAtMs) DESC, createdAtMs DESC")
+    fun getCompletedPlansFlow(): Flow<List<Plan>>
+
     @Query("""
         SELECT
             :planId AS planId,
@@ -149,6 +155,9 @@ interface ReminderDao {
 
     @Query("SELECT * FROM plan_note_sections WHERE planId = :planId ORDER BY sortOrder ASC, createdAtMs ASC")
     fun getNoteSectionsForPlanFlow(planId: String): Flow<List<PlanNoteSection>>
+
+    @Query("SELECT * FROM plan_note_sections WHERE id = :id LIMIT 1")
+    suspend fun getNoteSectionById(id: String): PlanNoteSection?
 
     @Query("SELECT * FROM plan_note_sections WHERE planId = :planId ORDER BY sortOrder ASC, createdAtMs ASC")
     suspend fun getNoteSectionsForPlan(planId: String): List<PlanNoteSection>
@@ -358,6 +367,45 @@ interface ReminderDao {
     suspend fun deletePlanTransaction(planId: String) {
         val plan = getPlanById(planId) ?: return
         deletePlanEntity(plan)
+    }
+
+    /**
+     * Atomically and idempotently marks a Plan as COMPLETED with a completion timestamp.
+     * Preserves all plan steps, notes, documents, and connected tasks without modification.
+     */
+    @Transaction
+    suspend fun completePlanTransaction(
+        planId: String,
+        completedAtMs: Long = System.currentTimeMillis()
+    ): Plan? {
+        val plan = getPlanById(planId) ?: return null
+        if (plan.isCompleted()) {
+            return plan
+        }
+        val completedPlan = plan.copy(
+            status = Plan.STATUS_COMPLETED,
+            completedAtMs = completedAtMs
+        )
+        updatePlan(completedPlan)
+        return completedPlan
+    }
+
+    /**
+     * Atomically and idempotently reactivates a COMPLETED Plan back to ACTIVE,
+     * clearing its completion timestamp while preserving all associated data.
+     */
+    @Transaction
+    suspend fun reopenPlanTransaction(planId: String): Plan? {
+        val plan = getPlanById(planId) ?: return null
+        if (plan.isActive() && plan.completedAtMs == null) {
+            return plan
+        }
+        val activePlan = plan.copy(
+            status = Plan.STATUS_ACTIVE,
+            completedAtMs = null
+        )
+        updatePlan(activePlan)
+        return activePlan
     }
 
     /**

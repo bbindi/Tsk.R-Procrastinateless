@@ -550,24 +550,42 @@ fun TasksPage(
 }
 
 /**
+ * Filter modes for the Plans screen.
+ */
+enum class PlanFilter {
+    ACTIVE,
+    COMPLETED
+}
+
+/**
  * Plans Page for higher-level organization and goals.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlansPage(
     state: ReminderState,
     personalityEngine: PersonalityEngine,
     adManager: AdManager? = null,
+    selectedFilter: PlanFilter = PlanFilter.ACTIVE,
+    onFilterSelected: (PlanFilter) -> Unit = {},
     onEvent: (ReminderEvent) -> Unit,
     onPlanClick: (String) -> Unit,
     onCreatePlanClick: () -> Unit,
     onEditPlanClick: (Plan) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val plans = state.plans
-    val emptyPlansMessage = remember {
-        val ctx = PersonalityContext(actionType = ActionType.EMPTY_STATE, isAllCaughtUp = false)
-        personalityEngine.getMessage(ctx).text
+    val activePlans = remember(state.plans) {
+        state.plans.filter { it.isActive() }
     }
+    val completedPlans = remember(state.plans) {
+        state.plans
+            .filter { it.isCompleted() }
+            .sortedWith(
+                compareByDescending<Plan> { it.completedAtMs ?: it.createdAtMs }
+                    .thenByDescending { it.createdAtMs }
+            )
+    }
+    val displayedPlans = if (selectedFilter == PlanFilter.ACTIVE) activePlans else completedPlans
 
     Column(
         modifier = Modifier
@@ -607,13 +625,37 @@ fun PlansPage(
             }
         }
 
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val filters = listOf(
+                PlanFilter.ACTIVE to "Active (${activePlans.size})",
+                PlanFilter.COMPLETED to "Completed (${completedPlans.size})"
+            )
+            filters.forEachIndexed { index, (filter, label) ->
+                SegmentedButton(
+                    selected = selectedFilter == filter,
+                    onClick = { onFilterSelected(filter) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = filters.size),
+                    label = {
+                        Text(
+                            text = label,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (plans.isEmpty()) {
+            if (displayedPlans.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -622,28 +664,55 @@ fun PlansPage(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "No plans yet.",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                text = emptyPlansMessage,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 24.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = onCreatePlanClick) {
-                                Text("Create Your First Plan")
+                            if (selectedFilter == PlanFilter.ACTIVE) {
+                                Text(
+                                    text = "No active plans",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = "Create a plan to start working toward your next goal.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(onClick = onCreatePlanClick) {
+                                    Text("Create Plan")
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircleOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "No completed plans yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = "Plans you complete will appear here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
                             }
                         }
                     }
                 }
             } else {
-                items(plans, key = { it.id }) { plan ->
+                items(displayedPlans, key = { it.id }) { plan ->
                     val progress = state.planProgress.find { it.planId == plan.id } ?: PlanProgress(plan.id, 0, 0)
+                    val isCompletedPlan = plan.isCompleted()
+                    val completionDateLabel = remember(plan.completedAtMs) {
+                        formatPlanCompletionDate(plan.completedAtMs)
+                    }
                     val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
                     val animatedPlanProgress by animateFloatAsState(
                         targetValue = progress.progressRatio,
@@ -658,9 +727,16 @@ fun PlansPage(
                             .clickable { onPlanClick(plan.id) },
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            containerColor = if (isCompletedPlan) {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            }
                         ),
-                        border = BorderStroke(1.5.dp, planAccentColor)
+                        border = BorderStroke(
+                            width = if (isCompletedPlan) 1.dp else 1.5.dp,
+                            color = if (isCompletedPlan) MaterialTheme.colorScheme.outlineVariant else planAccentColor
+                        )
                     ) {
                         Column(
                             modifier = Modifier
@@ -675,10 +751,10 @@ fun PlansPage(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     val planIcon = TskRPlanIcons.getIcon(plan.getPlanCategory())
-                                    val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
                                     Icon(
                                         imageVector = planIcon,
                                         contentDescription = null,
@@ -688,8 +764,38 @@ fun PlansPage(
                                     Text(
                                         text = plan.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                if (isCompletedPlan) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Completed",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -698,14 +804,16 @@ fun PlansPage(
                                     text = plan.description,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = if (progress.totalTasks == 0) "No steps yet" else "${progress.completedTasks} / ${progress.totalTasks} steps completed",
@@ -713,7 +821,13 @@ fun PlansPage(
                                         color = MaterialTheme.colorScheme.tertiary,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    if (!plan.deadline.isNullOrBlank()) {
+                                    if (isCompletedPlan && completionDateLabel != null) {
+                                        Text(
+                                            text = "Completed $completionDateLabel",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else if (!plan.deadline.isNullOrBlank()) {
                                         Text(
                                             text = "Due: ${plan.deadline}",
                                             style = MaterialTheme.typography.labelMedium,
@@ -728,7 +842,7 @@ fun PlansPage(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(6.dp),
-                                        color = MaterialTheme.colorScheme.tertiary,
+                                        color = if (isCompletedPlan) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
                                         trackColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
                                     )
                                 }
@@ -1340,6 +1454,8 @@ fun ReminderScreen(
     onEvent: (ReminderEvent) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
     onPlanClick: (String) -> Unit = {},
+    selectedPlanFilter: PlanFilter = PlanFilter.ACTIVE,
+    onPlanFilterSelected: (PlanFilter) -> Unit = {},
     onTabSelected: (Screen) -> Unit = {},
     onSheetClosed: () -> Unit = {}
 ) {
@@ -1609,7 +1725,7 @@ fun ReminderScreen(
 
                                 val pendingCount = state.uiItems.count { it.isPending() }
                                 val recurringCount = state.reminders.count { it.isRecurring() && it.isActive }
-                                val activePlansCount = state.plans.size
+                                val activePlansCount = state.plans.count { it.isActive() }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1909,7 +2025,7 @@ fun ReminderScreen(
                         }
 
                         // 6. Plans Section
-                        val activePlans = state.plans.take(2)
+                        val activePlans = state.plans.filter { it.isActive() }.take(2)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
@@ -2052,6 +2168,8 @@ fun ReminderScreen(
                     PlansPage(
                         state = state,
                         personalityEngine = personalityEngine,
+                        selectedFilter = selectedPlanFilter,
+                        onFilterSelected = onPlanFilterSelected,
                         onEvent = onEvent,
                         onPlanClick = onPlanClick,
                         onCreatePlanClick = {
@@ -3068,6 +3186,9 @@ fun AddReminderBottomSheet(
                     }
 
                     val selectedPlan = remember(selectedPlanId, plans) { plans.find { it.id == selectedPlanId } }
+                    val selectablePlans = remember(plans, selectedPlanId) {
+                        plans.filter { it.isActive() || it.id == selectedPlanId }
+                    }
                     ExposedDropdownMenuBox(
                         expanded = planDropdownExpanded,
                         onExpandedChange = {
@@ -3078,7 +3199,9 @@ fun AddReminderBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         TextField(
-                            value = selectedPlan?.name ?: "No Plan",
+                            value = selectedPlan?.let {
+                                if (it.isCompleted()) "${it.name} (Completed)" else it.name
+                            } ?: "No Plan",
                             onValueChange = {},
                             readOnly = true,
                             modifier = Modifier
@@ -3117,11 +3240,20 @@ fun AddReminderBottomSheet(
                                     planDropdownExpanded = false
                                 }
                             )
-                            plans.forEach { plan ->
+                            selectablePlans.forEach { plan ->
                                 DropdownMenuItem(
-                                    text = { Text(plan.name, fontWeight = FontWeight.SemiBold) },
+                                    text = {
+                                        Text(
+                                            text = if (plan.isCompleted()) "${plan.name} (Completed)" else plan.name,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
                                     leadingIcon = {
-                                        Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Icon(
+                                            imageVector = if (plan.isCompleted()) Icons.Default.CheckCircle else Icons.Default.Flag,
+                                            contentDescription = null,
+                                            tint = if (plan.isCompleted()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                                        )
                                     },
                                     onClick = {
                                         selectedPlanId = plan.id

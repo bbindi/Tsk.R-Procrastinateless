@@ -5,6 +5,23 @@ import androidx.room.PrimaryKey
 import java.util.UUID
 
 /**
+ * Supported lifecycle states for a [Plan].
+ */
+enum class PlanStatus {
+    ACTIVE,
+    COMPLETED;
+
+    companion object {
+        fun fromString(value: String?): PlanStatus {
+            return when (value?.uppercase()) {
+                COMPLETED.name -> COMPLETED
+                else -> ACTIVE
+            }
+        }
+    }
+}
+
+/**
  * Data class representing a higher-level goal or Plan.
  * Plans are optional organizational buckets for Reminder tasks.
  *
@@ -13,12 +30,13 @@ import java.util.UUID
  * @property description Optional details about the plan.
  * @property icon Reference to an icon or emoji (default "").
  * @property deadline Optional deadline date for the plan.
- * @property status The status of the plan ("ACTIVE", "COMPLETED", "ARCHIVED").
+ * @property status The lifecycle status of the plan ("ACTIVE", "COMPLETED").
  * @property createdAtMs Epoch timestamp in milliseconds of creation.
  * @property category Serialized PlanCategory string ("WORK", "PERSONAL", "FINANCE", etc.).
  * @property categorySource Serialized CategorySource string ("AUTOMATIC" vs "MANUAL").
  * @property color Serialized PlanColor string ("BLUE", "GREEN", "SLATE", etc.).
  * @property colorSource Serialized ColorSource string ("CATEGORY" vs "MANUAL").
+ * @property completedAtMs Epoch timestamp in milliseconds when the plan was completed, or null if active.
  */
 @Entity(tableName = "plans")
 data class Plan(
@@ -33,7 +51,8 @@ data class Plan(
     val category: String = "PERSONAL",
     val categorySource: String = "AUTOMATIC",
     val color: String = "SLATE",
-    val colorSource: String = "CATEGORY"
+    val colorSource: String = "CATEGORY",
+    val completedAtMs: Long? = null
 ) {
     companion object {
         const val STATUS_ACTIVE = "ACTIVE"
@@ -41,8 +60,9 @@ data class Plan(
         const val STATUS_ARCHIVED = "ARCHIVED"
     }
 
-    fun isActive(): Boolean = status == STATUS_ACTIVE
-    fun isCompleted(): Boolean = status == STATUS_COMPLETED
+    fun getPlanStatus(): PlanStatus = PlanStatus.fromString(status)
+    fun isActive(): Boolean = getPlanStatus() == PlanStatus.ACTIVE
+    fun isCompleted(): Boolean = getPlanStatus() == PlanStatus.COMPLETED
 
     fun getPlanCategory(): PlanCategory = PlanCategory.fromString(category)
     fun getCategorySource(): CategorySource = CategorySource.fromString(categorySource)

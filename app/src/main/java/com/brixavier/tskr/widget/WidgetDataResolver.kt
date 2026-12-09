@@ -120,21 +120,25 @@ object WidgetDataResolver {
         val nowDateStr = nowStr.substringBefore(" ")
         val quote = getStableWidgetPersonalityQuote(personalityContext, nowDateStr)
 
-        // Resolve active Plan context if a top task is assigned to a plan
+        // Resolve active Plan context: only ACTIVE plans are eligible for activePlanName display,
+        // while pending tasks linked to completed plans remain visible in pendingTasks.
         var activePlanName: String? = null
         var activePlanIcon: String? = null
         var activePlanTotal = 0
         var activePlanCompleted = 0
 
-        val topPlanId = items.firstOrNull { it.planId != null }?.planId
-        if (topPlanId != null) {
-            val plan = database.reminderDao().getPlanById(topPlanId)
-            if (plan != null) {
+        val candidatePlanIds = items.mapNotNull { item ->
+            item.planId ?: templateMap[item.reminderId]?.planId
+        }.distinct()
+        for (candidateId in candidatePlanIds) {
+            val plan = database.reminderDao().getPlanById(candidateId)
+            if (plan != null && plan.isActive()) {
                 val progress = database.reminderDao().getPlanProgress(plan.id)
                 activePlanName = plan.name
                 activePlanIcon = plan.icon
                 activePlanTotal = progress.totalTasks
                 activePlanCompleted = progress.completedTasks
+                break
             }
         }
 

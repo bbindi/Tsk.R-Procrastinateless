@@ -40,6 +40,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,10 +52,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +97,7 @@ import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
 import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.PlanDetailScreen
+import com.brixavier.tskr.ui.PlanFilter
 import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
@@ -362,68 +366,83 @@ class MainActivity : ComponentActivity() {
                         val planSheetState = rememberModalBottomSheetState()
                         var taskPreselectedPlanId by remember { mutableStateOf<String?>(null) }
                         var taskPreselectedReminderId by remember { mutableStateOf<String?>(null) }
-                        var activeTab by remember { mutableStateOf(Screen.Home) }
+                        var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
+                        var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
 
                         val snackbarHostState = remember { SnackbarHostState() }
 
-                        LaunchedEffect(state?.userMessage) {
-                            val msg = state?.userMessage
-                            val action = state?.userMessageAction
+                        LaunchedEffect(state?.activeNotification?.eventId) {
+                            val notification = state?.activeNotification ?: return@LaunchedEffect
 
-                            if (msg != null) {
-                                val fullMessage = if (action != null) {
-                                    val streak = state?.streak ?: 0
-                                    val isRecurring = state?.uiItems?.find { it.occurrenceId == selectedReminderId || it.templateId == selectedReminderId }?.isRecurring() ?: false
+                            // Replacement policy: newest notification immediately replaces any previous snackbar
+                            snackbarHostState.currentSnackbarData?.dismiss()
 
-                                    val intensity = when (action) {
-                                        ActionType.TASK_CREATED,
-                                        ActionType.TASK_RESTORED -> PersonalityIntensity.FRIENDLY
-                                        ActionType.COMPLETION -> {
-                                            if (streak >= 3) PersonalityIntensity.ACCOUNTABILITY
-                                            else PersonalityIntensity.PLAYFUL
-                                        }
-                                        else -> PersonalityIntensity.PLAYFUL
+                            val fullMessage = if (!notification.isError && notification.personalityAction != null) {
+                                val action = notification.personalityAction
+                                val streak = state?.streak ?: 0
+                                val isRecurring = state?.uiItems?.find { it.occurrenceId == selectedReminderId || it.templateId == selectedReminderId }?.isRecurring() ?: false
+
+                                val intensity = when (action) {
+                                    ActionType.TASK_CREATED,
+                                    ActionType.TASK_RESTORED -> PersonalityIntensity.FRIENDLY
+                                    ActionType.COMPLETION -> {
+                                        if (streak >= 3) PersonalityIntensity.ACCOUNTABILITY
+                                        else PersonalityIntensity.PLAYFUL
                                     }
+                                    else -> PersonalityIntensity.PLAYFUL
+                                }
 
-                                    val targetItem = state?.uiItems?.find { it.occurrenceId == selectedReminderId || it.templateId == selectedReminderId }
-                                    val isEarly = if (action == ActionType.COMPLETION && targetItem != null) {
-                                        targetItem.completedAtMs != null &&
-                                        BehavioralContextResolver.isEarlyCompletion(
-                                            ReminderOccurrence(
-                                                id = targetItem.occurrenceId,
-                                                title = targetItem.title,
-                                                date = targetItem.date,
-                                                time = targetItem.time,
-                                                status = targetItem.status,
-                                                completedAtMs = targetItem.completedAtMs
-                                            )
+                                val targetItem = state?.uiItems?.find { it.occurrenceId == selectedReminderId || it.templateId == selectedReminderId }
+                                val isEarly = if (action == ActionType.COMPLETION && targetItem != null) {
+                                    targetItem.completedAtMs != null &&
+                                    BehavioralContextResolver.isEarlyCompletion(
+                                        ReminderOccurrence(
+                                            id = targetItem.occurrenceId,
+                                            title = targetItem.title,
+                                            date = targetItem.date,
+                                            time = targetItem.time,
+                                            status = targetItem.status,
+                                            completedAtMs = targetItem.completedAtMs
                                         )
-                                    } else false
-
-                                    val ctx = PersonalityContext(
-                                        actionType = action,
-                                        intensity = intensity,
-                                        isRecurring = isRecurring,
-                                        streak = streak,
-                                        timeOfDayHour = LocalTime.now().hour,
-                                        isEarlyCompletion = isEarly
                                     )
-                                    val personalitySuffix = personalityEngine.getMessage(ctx).text
-                                    "$msg\n$personalitySuffix"
-                                } else {
-                                    msg
-                                }
+                                } else false
 
-                                val job = launch {
-                                    snackbarHostState.showSnackbar(
-                                        message = fullMessage,
-                                        duration = SnackbarDuration.Indefinite
-                                    )
-                                }
+                                val ctx = PersonalityContext(
+                                    actionType = action,
+                                    intensity = intensity,
+                                    isRecurring = isRecurring,
+                                    streak = streak,
+                                    timeOfDayHour = LocalTime.now().hour,
+                                    isEarlyCompletion = isEarly
+                                )
+                                val personalitySuffix = personalityEngine.getMessage(ctx).text
+                                "${notification.message}\n$personalitySuffix"
+                            } else {
+                                notification.message
+                            }
+
+                            val timeoutJob = launch {
                                 delay(4500)
                                 snackbarHostState.currentSnackbarData?.dismiss()
-                                job.cancel()
-                                reminderBloc.onEvent(ReminderEvent.ClearUserMessage)
+                            }
+                            val result = try {
+                                snackbarHostState.showSnackbar(
+                                    message = fullMessage,
+                                    actionLabel = notification.actionLabel,
+                                    duration = SnackbarDuration.Indefinite
+                                )
+                            } finally {
+                                timeoutJob.cancel()
+                            }
+
+                            reminderBloc.onEvent(ReminderEvent.ConsumeUserNotification(notification.eventId))
+                            if (result == SnackbarResult.ActionPerformed && notification.action != null) {
+                                reminderBloc.onEvent(
+                                    ReminderEvent.ExecuteNotificationAction(
+                                        eventId = notification.eventId,
+                                        action = notification.action
+                                    )
+                                )
                             }
                         }
 
@@ -477,22 +496,40 @@ class MainActivity : ComponentActivity() {
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = primaryText,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                if (!personalityText.isNullOrBlank()) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
                                                     Text(
-                                                        text = personalityText,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        text = primaryText,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
                                                     )
+                                                    if (!personalityText.isNullOrBlank()) {
+                                                        Text(
+                                                            text = personalityText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                val snackActionLabel = snackbarData.visuals.actionLabel
+                                                if (!snackActionLabel.isNullOrBlank()) {
+                                                    TextButton(onClick = { snackbarData.performAction() }) {
+                                                        Text(
+                                                            text = snackActionLabel,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -599,6 +636,8 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onReminderClick = { reminder -> selectedReminderId = reminder.id },
                                             onPlanClick = { planId -> selectedPlanId = planId },
+                                            selectedPlanFilter = selectedPlanFilter,
+                                            onPlanFilterSelected = { filter -> selectedPlanFilter = filter },
                                             onTabSelected = { screen -> activeTab = screen },
                                             onEvent = { event ->
                                                 reminderBloc.onEvent(event)

@@ -108,19 +108,19 @@ object RichEditorAdapter {
         // Let's just create a basic regex-based HTML parser for the prototype.
         
         val blocks = mutableListOf<DocumentBlock>()
-        
-        // Very rudimentary parser: split by block tags
-        val blockRegex = "<(p|h[1-6]|ul|ol|li)[^>]*>(.*?)</\\1>".toRegex(RegexOption.IGNORE_CASE)
-        val listRegex = "<(ul|ol)[^>]*>(.*?)</\\1>".toRegex(RegexOption.IGNORE_CASE)
-        val liRegex = "<li[^>]*>(.*?)</li[>]*>".toRegex(RegexOption.IGNORE_CASE)
-        
-        var currentMatch = listRegex.find(html) ?: blockRegex.find(html)
-        var searchIndex = 0
-        
-        while (currentMatch != null && searchIndex < html.length) {
-            val tag = currentMatch.groupValues[1].lowercase()
-            val innerHtml = currentMatch.groupValues[2]
-            
+
+        // Match top-level block tags in document order (p, h1-h6, ul, ol) across multiline HTML
+        val topLevelRegex = "<(p|h[1-6]|ul|ol)[^>]*>(.*?)</\\1>".toRegex(
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val liRegex = "<li[^>]*>(.*?)</li>".toRegex(
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        for (match in topLevelRegex.findAll(html)) {
+            val tag = match.groupValues[1].lowercase()
+            val innerHtml = match.groupValues[2]
+
             if (tag == "ul" || tag == "ol") {
                 val lis = liRegex.findAll(innerHtml)
                 var num = 1
@@ -149,7 +149,7 @@ object RichEditorAdapter {
             } else if (tag == "p") {
                 val pText = stripTags(innerHtml)
                 val runs = parseRuns(innerHtml)
-                
+
                 if (pText.startsWith("[ ] ") || pText.startsWith("☐ ")) {
                     val textStr = pText.substring(4)
                     val newRuns = removePrefixFromRuns(runs, pText.substring(0, 4))
@@ -177,7 +177,6 @@ object RichEditorAdapter {
                         runs = newRuns
                     ))
                 } else if (pText.startsWith("```")) {
-                    // Treat as paragraph but could be parsed as CodeBlock if domain model supported it
                     blocks.add(DocumentBlock.Paragraph(
                         text = pText,
                         runs = runs
@@ -189,9 +188,6 @@ object RichEditorAdapter {
                     ))
                 }
             }
-            
-            searchIndex = currentMatch.range.last + 1
-            currentMatch = listRegex.find(html, searchIndex) ?: blockRegex.find(html, searchIndex)
         }
         
         if (blocks.isEmpty()) {

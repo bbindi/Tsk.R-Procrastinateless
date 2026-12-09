@@ -278,11 +278,23 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
 }
 
 /**
+ * Migration from Database Schema Version 14 to Schema Version 15.
+ * Adds nullable 'completedAtMs' column to 'plans' table for plan completion lifecycle tracking
+ * and ensures all legacy non-completed plan statuses default safely to 'ACTIVE'.
+ */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `plans` ADD COLUMN `completedAtMs` INTEGER DEFAULT NULL")
+        db.execSQL("UPDATE `plans` SET `status` = 'ACTIVE' WHERE `status` IS NULL OR (`status` != 'ACTIVE' AND `status` != 'COMPLETED')")
+    }
+}
+
+/**
  * The SQLite Room Database for persisting Reminders and Occurrences.
  */
 @Database(
     entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class ReminderDatabase : RoomDatabase() {
@@ -300,7 +312,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "reminder_database"
                 )
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .build()
                 INSTANCE = instance
                 instance

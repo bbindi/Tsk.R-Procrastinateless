@@ -1,6 +1,8 @@
 package com.brixavier.tskr.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -20,15 +22,29 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.bloc.ReminderState
 import com.brixavier.tskr.model.Plan
@@ -41,7 +57,10 @@ import com.brixavier.tskr.model.document.TextRun
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.ui.TskRPlanIcons
 import com.brixavier.tskr.ui.PlanColorResolver
-import com.brixavier.tskr.ui.richeditor.RichEditorPrototype
+import com.brixavier.tskr.ui.richeditor.RichEditorContent
+import com.brixavier.tskr.ui.richeditor.RichEditorToolbar
+import com.brixavier.tskr.ui.richeditor.calculatePinnedToolbarOffsetPx
+import com.brixavier.tskr.ui.richeditor.rememberRichEditorController
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -114,9 +133,28 @@ fun PlanDetailScreen(
     var showRenameSectionDialog by remember { mutableStateOf(false) }
     var showDeleteSectionDialog by remember { mutableStateOf(false) }
     var showDeletePlanDialog by remember { mutableStateOf(false) }
+    var showCompletePlanDialog by remember { mutableStateOf(false) }
+    var showReopenPlanDialog by remember { mutableStateOf(false) }
+    var pendingCompletionNavBack by remember { mutableStateOf(false) }
 
     var newSectionTitle by remember { mutableStateOf("") }
     var renameSectionTitle by remember { mutableStateOf("") }
+    var flushEditorCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val isProcessingPlanLifecycle = plan != null && plan.id in state.processingPlanIds
+    val unfinishedStepsCount = remember(steps) { steps.count { !it.isCompleted } }
+    val incompleteTasksCount = remember(associatedTasks) { associatedTasks.count { it.isActive } }
+
+    LaunchedEffect(plan?.status, state.errorMessage, pendingCompletionNavBack) {
+        if (pendingCompletionNavBack) {
+            if (plan?.isCompleted() == true) {
+                pendingCompletionNavBack = false
+                onBack()
+            } else if (state.errorMessage != null) {
+                pendingCompletionNavBack = false
+            }
+        }
+    }
 
     if (plan == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -170,15 +208,184 @@ fun PlanDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        Column(
+        val density = LocalDensity.current
+        var boxTopInRoot by remember { mutableFloatStateOf(0f) }
+        var toolbarSlotYInContent by remember { mutableIntStateOf(Int.MAX_VALUE) }
+        var toolbarHeightPx by remember { mutableIntStateOf(0) }
+        val toolbarHeightDp = if (toolbarHeightPx > 0) with(density) { toolbarHeightPx.toDp() } else 56.dp
+        val isToolbarPinned by remember {
+            derivedStateOf {
+                toolbarSlotYInContent != Int.MAX_VALUE && scrollState.value > toolbarSlotYInContent
+            }
+        }
+
+        val editorController = if (activeSection != null) {
+            key(activeSection.id) {
+                rememberRichEditorController(
+                    sectionId = activeSection.id,
+                    document = parsedDoc,
+                    isPendingSave = activeSection.id in state.pendingNoteSectionIds,
+                    onDocumentChanged = { newDoc ->
+                        val serialized = PlanDocumentSerializer.serialize(newDoc)
+                        val isUncommitted = activeSection.id in state.pendingNoteSectionIds
+                        if (isUncommitted || activeSection.content != serialized) {
+                            onEvent(ReminderEvent.UpdateNoteSection(activeSection.copy(content = serialized)))
+                        }
+                    },
+                    onDocumentChangedWithResult = { newDoc, onResult ->
+                        val serialized = PlanDocumentSerializer.serialize(newDoc)
+                        val isUncommitted = activeSection.id in state.pendingNoteSectionIds
+                        if (isUncommitted || activeSection.content != serialized) {
+                            onEvent(
+                                ReminderEvent.UpdateNoteSection(
+                                    section = activeSection.copy(content = serialized),
+                                    onResult = onResult
+                                )
+                            )
+                        } else {
+                            onResult(true)
+                        }
+                    }
+                )
+            }
+        } else {
+            null
+        }
+
+        val flushActiveEditor = {
+            if (activeSection != null && editorController != null) {
+                editorController.flushPendingChangesWithTracking { newDoc, onResult ->
+                    val serialized = PlanDocumentSerializer.serialize(newDoc)
+                    val isUncommitted = activeSection.id in state.pendingNoteSectionIds
+                    if (isUncommitted || activeSection.content != serialized) {
+                        onEvent(
+                            ReminderEvent.UpdateNoteSection(
+                                section = activeSection.copy(content = serialized),
+                                onResult = onResult
+                            )
+                        )
+                    } else {
+                        onResult(true)
+                    }
+                }
+            }
+        }
+
+        SideEffect {
+            flushEditorCallback = flushActiveEditor
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .imePadding()
+                .clipToBounds()
+                .onGloballyPositioned { coords ->
+                    boxTopInRoot = coords.positionInRoot().y
+                }
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("plan_detail_scroll")
                 .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Plan Lifecycle Status & Action Area (always near top, accessible without scrolling notes)
+            if (plan.isCompleted()) {
+                val formattedCompletionDate = remember(plan.completedAtMs) {
+                    formatPlanCompletionDate(plan.completedAtMs)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Completed",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Completed Plan",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                if (formattedCompletionDate != null) {
+                                    Text(
+                                        text = "Completed on $formattedCompletionDate",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = { showReopenPlanDialog = true },
+                            enabled = !isProcessingPlanLifecycle,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Replay,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Reopen Plan",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = { showCompletePlanDialog = true },
+                        enabled = !isProcessingPlanLifecycle,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Complete Plan",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
             // Plan Goal / Overview Header Snippet
             if (plan.description.isNotBlank()) {
                 Text(
@@ -531,7 +738,7 @@ fun PlanDetailScreen(
             }
 
             // Rich Text Editor
-            if (activeSection != null) {
+            if (activeSection != null && editorController != null) {
                 key(activeSection.id) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -540,24 +747,81 @@ fun PlanDetailScreen(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 150.dp)
                     ) {
-                        RichEditorPrototype(
-                            sectionId = activeSection.id,
-                            document = parsedDoc,
-                            onDocumentChanged = { newDoc ->
-                                val serialized = PlanDocumentSerializer.serialize(newDoc)
-                                if (activeSection.content != serialized) {
-                                    onEvent(ReminderEvent.UpdateNoteSection(activeSection.copy(content = serialized)))
-                                }
-                            },
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(8.dp)
-                        )
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                .padding(8.dp)
+                        ) {
+                            // Inline placeholder slot matching the single pinned toolbar overlay
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(toolbarHeightDp)
+                                    .onGloballyPositioned { coords ->
+                                        val yInBox = coords.positionInRoot().y - boxTopInRoot
+                                        toolbarSlotYInContent = (yInBox + scrollState.value).roundToInt()
+                                    }
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            RichEditorContent(
+                                controller = editorController,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp)
+                            )
+                        }
                     }
                 }
             }
             
             Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Single persistent rich-text formatting toolbar overlay
+        if (editorController != null && toolbarSlotYInContent != Int.MAX_VALUE) {
+            SideEffect {
+            flushEditorCallback = flushActiveEditor
+        }
+
+        Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(2f)
+                    .offset {
+                        val yOffset = calculatePinnedToolbarOffsetPx(
+                            slotYInContentPx = toolbarSlotYInContent,
+                            scrollOffsetPx = scrollState.value
+                        )
+                        IntOffset(0, yOffset)
+                    }
+                    .padding(horizontal = if (isToolbarPinned) 12.dp else 40.dp)
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            toolbarHeightPx = size.height
+                        }
+                    }
+            ) {
+                RichEditorToolbar(
+                    state = editorController.richTextState,
+                    canUndo = editorController.canUndo,
+                    canRedo = editorController.canRedo,
+                    onUndo = { editorController.undo() },
+                    onRedo = { editorController.redo() },
+                    isPinned = isToolbarPinned,
+                    onRequestEditorFocus = {
+                        try {
+                            editorController.focusRequester.requestFocus()
+                        } catch (_: Exception) {
+                            // Ignore if editor is not attached
+                        }
+                    }
+                )
+            }
+        }
         }
     }
 
@@ -655,6 +919,103 @@ fun PlanDetailScreen(
         )
     }
 
+    // Complete Plan Confirmation Dialog
+    if (showCompletePlanDialog) {
+        val incompleteWarning = remember(unfinishedStepsCount, incompleteTasksCount) {
+            buildIncompletePlanWarning(unfinishedStepsCount, incompleteTasksCount)
+        }
+        AlertDialog(
+            onDismissRequest = { showCompletePlanDialog = false },
+            title = { Text("Complete this plan?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "This plan will be moved to Completed Plans. Your notes, documents, steps, and connected tasks will be preserved. You can reopen the plan at any time.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (incompleteWarning != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = incompleteWarning,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!isProcessingPlanLifecycle) {
+                            flushEditorCallback?.invoke()
+                            showCompletePlanDialog = false
+                            pendingCompletionNavBack = true
+                            onEvent(ReminderEvent.CompletePlan(plan.id))
+                        }
+                    },
+                    enabled = !isProcessingPlanLifecycle
+                ) {
+                    Text("Complete Plan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompletePlanDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Reopen Plan Confirmation Dialog
+    if (showReopenPlanDialog) {
+        AlertDialog(
+            onDismissRequest = { showReopenPlanDialog = false },
+            title = { Text("Reopen this plan?") },
+            text = {
+                Text(
+                    text = "This plan will return to your active plans. Its existing steps, tasks, notes, and documents will remain unchanged.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!isProcessingPlanLifecycle) {
+                            flushEditorCallback?.invoke()
+                            showReopenPlanDialog = false
+                            onEvent(ReminderEvent.ReopenPlan(plan.id))
+                        }
+                    },
+                    enabled = !isProcessingPlanLifecycle
+                ) {
+                    Text("Reopen Plan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReopenPlanDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     // Delete Plan Dialog
     if (showDeletePlanDialog) {
         AlertDialog(
@@ -677,4 +1038,23 @@ fun PlanDetailScreen(
             }
         )
     }
+}
+
+internal fun formatPlanCompletionDate(completedAtMs: Long?): String? {
+    if (completedAtMs == null || completedAtMs <= 0L) return null
+    val formatter = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    return formatter.format(Date(completedAtMs))
+}
+
+internal fun buildIncompletePlanWarning(unfinishedSteps: Int, incompleteTasks: Int): String? {
+    if (unfinishedSteps <= 0 && incompleteTasks <= 0) return null
+    val stepsPart = if (unfinishedSteps > 0) {
+        "$unfinishedSteps unfinished ${if (unfinishedSteps == 1) "step" else "steps"}"
+    } else null
+    val tasksPart = if (incompleteTasks > 0) {
+        "$incompleteTasks incomplete connected ${if (incompleteTasks == 1) "task" else "tasks"}"
+    } else null
+
+    val combined = listOfNotNull(stepsPart, tasksPart).joinToString(" and ")
+    return "This plan contains $combined. Completing the plan will not automatically complete them."
 }

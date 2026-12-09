@@ -134,4 +134,132 @@ class PlanMigrationTest {
         assertEquals("ACTIVE", sample?.get("status"))
         assertEquals(nowMs, sample?.get("createdAtMs"))
     }
+
+    @Test
+    fun testRealMigration_14_to_15_addsCompletedAtMsAndPreservesAllPlanRelationships() {
+        val conn = DriverManager.getConnection("jdbc:sqlite::memory:")
+        val stmt = conn.createStatement()
+        stmt.execute("PRAGMA foreign_keys = ON;")
+
+        // 1. Create Schema Version 14 tables (plans, plan_steps, plan_note_sections, reminders)
+        stmt.execute("""
+            CREATE TABLE `plans` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `description` TEXT NOT NULL,
+                `icon` TEXT NOT NULL,
+                `deadline` TEXT,
+                `status` TEXT NOT NULL,
+                `createdAtMs` INTEGER NOT NULL,
+                `category` TEXT NOT NULL,
+                `categorySource` TEXT NOT NULL,
+                `color` TEXT NOT NULL,
+                `colorSource` TEXT NOT NULL,
+                PRIMARY KEY(`id`)
+            );
+        """.trimIndent())
+
+        stmt.execute("""
+            CREATE TABLE `plan_steps` (
+                `id` TEXT NOT NULL,
+                `planId` TEXT NOT NULL,
+                `text` TEXT NOT NULL,
+                `isCompleted` INTEGER NOT NULL DEFAULT 0,
+                `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                `createdAtMs` INTEGER NOT NULL,
+                `updatedAtMs` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`planId`) REFERENCES `plans`(`id`) ON DELETE CASCADE
+            );
+        """.trimIndent())
+
+        stmt.execute("""
+            CREATE TABLE `plan_note_sections` (
+                `id` TEXT NOT NULL,
+                `planId` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `content` TEXT NOT NULL DEFAULT '',
+                `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                `createdAtMs` INTEGER NOT NULL,
+                `updatedAtMs` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`planId`) REFERENCES `plans`(`id`) ON DELETE CASCADE
+            );
+        """.trimIndent())
+
+        val createdMs = 1710000000000L
+        stmt.execute("""
+            INSERT INTO `plans` (`id`, `name`, `description`, `icon`, `deadline`, `status`, `createdAtMs`, `category`, `categorySource`, `color`, `colorSource`)
+            VALUES
+                ('p_active', 'Wedding Plan', 'Venue and catering', '', '2026-12-31', 'ACTIVE', $createdMs, 'EVENTS', 'MANUAL', 'PINK', 'MANUAL'),
+                ('p_completed', 'Old Move', 'Already done', '', NULL, 'COMPLETED', $createdMs, 'HOME', 'AUTOMATIC', 'BLUE', 'CATEGORY'),
+                ('p_legacy', 'Legacy Archived', 'Legacy status row', '', NULL, 'ARCHIVED', $createdMs, 'PERSONAL', 'AUTOMATIC', 'SLATE', 'CATEGORY');
+        """.trimIndent())
+
+        stmt.execute("""
+            INSERT INTO `plan_steps` (`id`, `planId`, `text`, `isCompleted`, `sortOrder`, `createdAtMs`, `updatedAtMs`)
+            VALUES ('s1', 'p_active', 'Book photographer', 0, 0, $createdMs, $createdMs);
+        """.trimIndent())
+
+        stmt.execute("""
+            INSERT INTO `plan_note_sections` (`id`, `planId`, `title`, `content`, `sortOrder`, `createdAtMs`, `updatedAtMs`)
+            VALUES ('n1', 'p_active', 'Notes', 'Guest list details', 0, $createdMs, $createdMs);
+        """.trimIndent())
+
+        val dbProxy = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                val sql = args[0] as String
+                val s = conn.createStatement()
+                s.execute(sql)
+                s.close()
+                null
+            } else {
+                null
+            }
+        } as SupportSQLiteDatabase
+
+        // 2. Execute real MIGRATION_14_15
+        MIGRATION_14_15.migrate(dbProxy)
+
+        // 3. Verify plans migrated safely with completedAtMs = NULL and safe status defaults
+        val rs = stmt.executeQuery("SELECT id, name, description, status, createdAtMs, completedAtMs FROM plans")
+        val rows = mutableMapOf<String, Map<String, Any?>>()
+        while (rs.next()) {
+            val completedObj = rs.getObject("completedAtMs")
+            rows[rs.getString("id")] = mapOf(
+                "name" to rs.getString("name"),
+                "description" to rs.getString("description"),
+                "status" to rs.getString("status"),
+                "createdAtMs" to rs.getLong("createdAtMs"),
+                "completedAtMs" to completedObj
+            )
+        }
+        rs.close()
+
+        assertEquals(3, rows.size)
+        assertEquals("ACTIVE", rows["p_active"]?.get("status"))
+        assertEquals(null, rows["p_active"]?.get("completedAtMs"))
+        assertEquals(createdMs, rows["p_active"]?.get("createdAtMs"))
+        assertEquals("COMPLETED", rows["p_completed"]?.get("status"))
+        assertEquals(null, rows["p_completed"]?.get("completedAtMs"))
+        // Legacy unsupported status safely normalized to ACTIVE
+        assertEquals("ACTIVE", rows["p_legacy"]?.get("status"))
+
+        // 4. Verify child steps and note sections remain completely intact
+        val stepRs = stmt.executeQuery("SELECT COUNT(*) AS cnt FROM plan_steps WHERE planId = 'p_active'")
+        stepRs.next()
+        assertEquals(1, stepRs.getInt("cnt"))
+        stepRs.close()
+
+        val noteRs = stmt.executeQuery("SELECT content FROM plan_note_sections WHERE id = 'n1'")
+        noteRs.next()
+        assertEquals("Guest list details", noteRs.getString("content"))
+        noteRs.close()
+
+        stmt.close()
+        conn.close()
+    }
 }

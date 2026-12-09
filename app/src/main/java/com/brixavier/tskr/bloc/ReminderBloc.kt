@@ -37,6 +37,35 @@ import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Typed action payload bound immutably to a specific [UserNotification] event.
+ */
+sealed class UserNotificationAction {
+    data class UndoPlanCompletion(
+        val planId: String,
+        val expectedCompletedAtMs: Long
+    ) : UserNotificationAction()
+}
+
+/**
+ * Atomic, immutable snackbar notification event with a unique monotonic [eventId].
+ * Policy: Newest notification replaces any previous notification; consuming an event
+ * only clears that exact [eventId].
+ */
+data class UserNotification(
+    val eventId: Long,
+    val message: String,
+    val isError: Boolean = false,
+    val personalityAction: ActionType? = null,
+    val actionLabel: String? = null,
+    val action: UserNotificationAction? = null
+)
 
 /**
  * Representing all possible states of the Reminder Screen.
@@ -49,12 +78,17 @@ data class ReminderState(
     val plans: List<Plan> = emptyList(),
     val planProgress: List<PlanProgress> = emptyList(),
     val isLoading: Boolean = false,
+    val activeNotification: UserNotification? = null,
     val errorMessage: String? = null,
     val userMessage: String? = null,
     val userMessageAction: ActionType? = null,
+    val userMessageActionLabel: String? = null,
+    val undoPlanId: String? = null,
+    val processingPlanIds: Set<String> = emptySet(),
     val streak: Int = 0,
     val weeklyProgress: WeeklyProgress = WeeklyProgress(),
     val noteSections: List<PlanNoteSection> = emptyList(),
+    val pendingNoteSectionIds: Set<String> = emptySet(),
     val planSteps: List<PlanStep> = emptyList()
 )
 
@@ -102,9 +136,14 @@ sealed class ReminderEvent {
     ) : ReminderEvent()
     data class UpdatePlan(val plan: Plan) : ReminderEvent()
     data class DeletePlan(val id: String) : ReminderEvent()
+    data class CompletePlan(val planId: String) : ReminderEvent()
+    data class ReopenPlan(val planId: String) : ReminderEvent()
 
     data class AddNoteSection(val planId: String, val title: String, val content: String = "") : ReminderEvent()
-    data class UpdateNoteSection(val section: PlanNoteSection) : ReminderEvent()
+    data class UpdateNoteSection(
+        val section: PlanNoteSection,
+        val onResult: ((Boolean) -> Unit)? = null
+    ) : ReminderEvent()
     data class DeleteNoteSection(val section: PlanNoteSection) : ReminderEvent()
     data class ReorderNoteSections(val sections: List<PlanNoteSection>) : ReminderEvent()
 
@@ -114,6 +153,8 @@ sealed class ReminderEvent {
     data class ReorderPlanSteps(val steps: List<PlanStep>) : ReminderEvent()
 
     object ClearUserMessage : ReminderEvent()
+    data class ConsumeUserNotification(val eventId: Long) : ReminderEvent()
+    data class ExecuteNotificationAction(val eventId: Long, val action: UserNotificationAction) : ReminderEvent()
     object LoadReminders : ReminderEvent()
 }
 
@@ -134,6 +175,25 @@ class ReminderBloc(
 
     // Synchronized set guarding against rapid duplicate completion taps for the same occurrence ID
     private val processingIds = Collections.synchronizedSet(mutableSetOf<String>())
+
+    // Synchronized set guarding against duplicate plan completion/reopen submissions
+    private val processingPlanIds = Collections.synchronizedSet(mutableSetOf<String>())
+
+    // Monotonic generator for distinct snackbar notification event IDs
+    private val notificationIdGenerator = AtomicLong(0L)
+
+    // Tracks already-executed notification action event IDs for idempotency
+    private val executedNotificationActionIds = Collections.synchronizedSet(mutableSetOf<Long>())
+
+    // Latest durable note sections emitted by Room (used to re-apply or roll back pending overlays)
+    @Volatile
+    private var latestRoomNoteSections: List<PlanNoteSection> = emptyList()
+
+    // Per-document ordered save coordinator guaranteeing deterministic writes, pending-revision overlay, and stale-write rejection
+    internal val noteSaveCoordinator = NoteSectionSaveCoordinator(
+        existsCheck = { sectionId -> reminderDao.getNoteSectionById(sectionId) != null },
+        persistSection = { updated -> reminderDao.updateNoteSection(updated) }
+    )
 
     // Synchronized map guarding against rapid multi-tap completion cascades for the same master template ID (500ms cooldown)
     private val templateCooldownUntil = Collections.synchronizedMap(mutableMapOf<String, Long>())
@@ -179,10 +239,19 @@ class ReminderBloc(
                     planSteps = stepsList
                 )
             }.collect { newState ->
+                latestRoomNoteSections = newState.noteSections
+                val reconciledSections = noteSaveCoordinator.reconcileWithRoom(newState.noteSections)
+                val pendingIds = noteSaveCoordinator.getPendingSectionIds()
                 _state.update { oldState ->
                     newState.copy(
+                        noteSections = reconciledSections,
+                        pendingNoteSectionIds = pendingIds,
+                        activeNotification = oldState?.activeNotification,
                         userMessage = oldState?.userMessage,
                         userMessageAction = oldState?.userMessageAction,
+                        userMessageActionLabel = oldState?.userMessageActionLabel,
+                        undoPlanId = oldState?.undoPlanId,
+                        processingPlanIds = oldState?.processingPlanIds ?: emptySet(),
                         errorMessage = oldState?.errorMessage
                     )
                 }
@@ -194,6 +263,14 @@ class ReminderBloc(
      * Dispatch an event to be processed by the BLoC.
      */
     fun onEvent(event: ReminderEvent) {
+        if (event is ReminderEvent.UpdateNoteSection) {
+            val sequence = noteSaveCoordinator.registerPendingSave(event.section)
+            refreshPendingNoteOverlayInState()
+            viewModelScope.launch {
+                handleUpdateNoteSection(event.section, sequence, event.onResult)
+            }
+            return
+        }
         viewModelScope.launch {
             when (event) {
                 is ReminderEvent.LoadReminders -> {
@@ -232,9 +309,11 @@ class ReminderBloc(
                 )
                 is ReminderEvent.UpdatePlan -> handleUpdatePlan(event.plan)
                 is ReminderEvent.DeletePlan -> handleDeletePlan(event.id)
+                is ReminderEvent.CompletePlan -> handleCompletePlan(event.planId)
+                is ReminderEvent.ReopenPlan -> handleReopenPlan(event.planId)
 
                 is ReminderEvent.AddNoteSection -> handleAddNoteSection(event.planId, event.title, event.content)
-                is ReminderEvent.UpdateNoteSection -> handleUpdateNoteSection(event.section)
+                is ReminderEvent.UpdateNoteSection -> { /* Handled synchronously above for strict sequence ordering */ }
                 is ReminderEvent.DeleteNoteSection -> handleDeleteNoteSection(event.section)
                 is ReminderEvent.ReorderNoteSections -> handleReorderNoteSections(event.sections)
 
@@ -244,7 +323,13 @@ class ReminderBloc(
                 is ReminderEvent.ReorderPlanSteps -> handleReorderPlanSteps(event.steps)
 
                 is ReminderEvent.ClearUserMessage -> {
-                    _state.update { it?.copy(userMessage = null, userMessageAction = null, errorMessage = null) }
+                    clearNotificationState()
+                }
+                is ReminderEvent.ConsumeUserNotification -> {
+                    handleConsumeUserNotification(event.eventId)
+                }
+                is ReminderEvent.ExecuteNotificationAction -> {
+                    handleExecuteNotificationAction(event.eventId, event.action)
                 }
             }
         }
@@ -272,7 +357,7 @@ class ReminderBloc(
         recurrenceYearlyMonth: Int = 0
     ) {
         if (title.isBlank()) {
-            _state.update { it?.copy(errorMessage = "Task name cannot be empty") }
+            emitError("Task name cannot be empty")
             return
         }
 
@@ -326,7 +411,7 @@ class ReminderBloc(
             updateWidget()
         }
 
-        _state.update { it?.copy(userMessage = "Task scheduled successfully.", userMessageAction = ActionType.TASK_CREATED) }
+        emitNotification(message = "Task scheduled successfully.", personalityAction = ActionType.TASK_CREATED)
     }
 
     private suspend fun handleToggleReminder(id: String, isActive: Boolean) {
@@ -359,19 +444,15 @@ class ReminderBloc(
 
                     if (nextOccurrence != null) {
                         reminderScheduler.scheduleOccurrenceAlarms(nextOccurrence)
-                        _state.update {
-                            it?.copy(
-                                userMessage = "Task completed — next occurrence: ${nextOccurrence.date} at ${nextOccurrence.time}.",
-                                userMessageAction = ActionType.COMPLETION
-                            )
-                        }
+                        emitNotification(
+                            message = "Task completed — next occurrence: ${nextOccurrence.date} at ${nextOccurrence.time}.",
+                            personalityAction = ActionType.COMPLETION
+                        )
                     } else {
-                        _state.update {
-                            it?.copy(
-                                userMessage = "Task marked as completed.",
-                                userMessageAction = ActionType.COMPLETION
-                            )
-                        }
+                        emitNotification(
+                            message = "Task marked as completed.",
+                            personalityAction = ActionType.COMPLETION
+                        )
                     }
 
                     checkAndIncrementStreak()
@@ -381,19 +462,15 @@ class ReminderBloc(
                     val restoredOcc = reminderDao.restoreOccurrenceTransaction(id)
                     if (restoredOcc != null) {
                         reminderScheduler.scheduleOccurrenceAlarms(restoredOcc)
-                        _state.update {
-                            it?.copy(
-                                userMessage = "Task restored.",
-                                userMessageAction = ActionType.TASK_RESTORED
-                            )
-                        }
+                        emitNotification(
+                            message = "Task restored.",
+                            personalityAction = ActionType.TASK_RESTORED
+                        )
                     } else {
-                        _state.update {
-                            it?.copy(
-                                userMessage = "An active task for this recurring schedule is already pending.",
-                                userMessageAction = null
-                            )
-                        }
+                        emitNotification(
+                            message = "An active task for this recurring schedule is already pending.",
+                            personalityAction = null
+                        )
                     }
                 }
                 updateWidget()
@@ -423,12 +500,10 @@ class ReminderBloc(
             reminderDao.updateOccurrence(snoozedOccurrence)
             reminderScheduler.scheduleOccurrenceAlarms(snoozedOccurrence)
 
-            _state.update {
-                it?.copy(
-                    userMessage = "Snoozed for 5 minutes.",
-                    userMessageAction = ActionType.TASK_SNOOZED
-                )
-            }
+            emitNotification(
+                message = "Snoozed for 5 minutes.",
+                personalityAction = ActionType.TASK_SNOOZED
+            )
             updateWidget()
         }
     }
@@ -504,7 +579,7 @@ class ReminderBloc(
             cancelNotification(id)
             updateWidget()
         }
-        _state.update { it?.copy(userMessage = "Task deleted.", userMessageAction = ActionType.TASK_DELETED) }
+        emitNotification(message = "Task deleted.", personalityAction = ActionType.TASK_DELETED)
     }
 
     private fun cancelNotification(id: String) {
@@ -519,7 +594,7 @@ class ReminderBloc(
 
     private suspend fun handleUpdateReminder(reminder: Reminder) {
         if (reminder.title.isBlank()) {
-            _state.update { it?.copy(errorMessage = "Task name cannot be empty") }
+            emitError("Task name cannot be empty")
             return
         }
 
@@ -540,7 +615,7 @@ class ReminderBloc(
             updateWidget()
         }
 
-        _state.update { it?.copy(userMessage = "Task updated.", userMessageAction = ActionType.TASK_UPDATED) }
+        emitNotification(message = "Task updated.", personalityAction = ActionType.TASK_UPDATED)
     }
 
     private suspend fun handleAddPlan(
@@ -555,7 +630,7 @@ class ReminderBloc(
         colorSource: String = "CATEGORY"
     ) {
         if (name.isBlank()) {
-            _state.update { it?.copy(errorMessage = "Plan name cannot be empty") }
+            emitError("Plan name cannot be empty")
             return
         }
 
@@ -575,12 +650,12 @@ class ReminderBloc(
             reminderDao.insertPlan(newPlan)
         }
 
-        _state.update { it?.copy(userMessage = "Plan created successfully.") }
+        emitNotification(message = "Plan created successfully.")
     }
 
     private suspend fun handleUpdatePlan(plan: Plan) {
         if (plan.name.isBlank()) {
-            _state.update { it?.copy(errorMessage = "Plan name cannot be empty") }
+            emitError("Plan name cannot be empty")
             return
         }
 
@@ -588,14 +663,201 @@ class ReminderBloc(
             reminderDao.updatePlan(plan)
         }
 
-        _state.update { it?.copy(userMessage = "Plan updated.") }
+        emitNotification(message = "Plan updated.")
     }
 
     private suspend fun handleDeletePlan(id: String) {
-        withContext(Dispatchers.IO) {
-            reminderDao.deletePlanTransaction(id)
+        val dbSectionIds = withContext(Dispatchers.IO) {
+            reminderDao.getNoteSectionsForPlan(id).map { it.id }
         }
-        _state.update { it?.copy(userMessage = "Plan deleted.") }
+        val trackedSectionIds = noteSaveCoordinator.getPendingSectionIdsForPlan(id)
+        val affectedSectionIds = (dbSectionIds + trackedSectionIds).distinct()
+
+        noteSaveCoordinator.beginDeleting(affectedSectionIds)
+        try {
+            withContext(Dispatchers.IO) {
+                reminderDao.deletePlanTransaction(id)
+            }
+            noteSaveCoordinator.confirmDeleted(affectedSectionIds)
+            refreshPendingNoteOverlayInState()
+            emitNotification(message = "Plan deleted.")
+        } catch (e: CancellationException) {
+            val deferred = noteSaveCoordinator.rollbackDeleting(affectedSectionIds)
+            refreshPendingNoteOverlayInState()
+            resumeDeferredSaves(deferred)
+            throw e
+        } catch (_: Exception) {
+            val deferred = noteSaveCoordinator.rollbackDeleting(affectedSectionIds)
+            refreshPendingNoteOverlayInState()
+            resumeDeferredSaves(deferred)
+            emitError("Failed to delete plan.")
+        }
+    }
+
+    private fun resumeDeferredSaves(deferred: List<Pair<PlanNoteSection, Long>>) {
+        deferred.forEach { (section, sequence) ->
+            viewModelScope.launch {
+                handleUpdateNoteSection(section, sequence, null)
+            }
+        }
+    }
+
+    private suspend fun handleCompletePlan(planId: String) {
+        if (!processingPlanIds.add(planId)) {
+            return
+        }
+        _state.update { it?.copy(processingPlanIds = it.processingPlanIds + planId) }
+        try {
+            val completedPlan = withContext(Dispatchers.IO) {
+                reminderDao.completePlanTransaction(planId)
+            }
+            if (completedPlan != null) {
+                val completedTs = completedPlan.completedAtMs ?: System.currentTimeMillis()
+                emitNotification(
+                    message = "Plan completed",
+                    actionLabel = "Undo",
+                    action = UserNotificationAction.UndoPlanCompletion(
+                        planId = planId,
+                        expectedCompletedAtMs = completedTs
+                    )
+                )
+                updateWidget()
+            } else {
+                emitError("Could not complete plan.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emitError("Failed to complete plan. Please try again.")
+        } finally {
+            processingPlanIds.remove(planId)
+            _state.update { it?.copy(processingPlanIds = it.processingPlanIds - planId) }
+        }
+    }
+
+    private suspend fun handleReopenPlan(planId: String) {
+        if (!processingPlanIds.add(planId)) {
+            return
+        }
+        _state.update { it?.copy(processingPlanIds = it.processingPlanIds + planId) }
+        try {
+            val reopenedPlan = withContext(Dispatchers.IO) {
+                reminderDao.reopenPlanTransaction(planId)
+            }
+            if (reopenedPlan != null) {
+                emitNotification(message = "Plan reopened")
+                updateWidget()
+            } else {
+                emitError("Could not reopen plan.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emitError("Failed to reopen plan. Please try again.")
+        } finally {
+            processingPlanIds.remove(planId)
+            _state.update { it?.copy(processingPlanIds = it.processingPlanIds - planId) }
+        }
+    }
+
+    private fun emitNotification(
+        message: String,
+        personalityAction: ActionType? = null,
+        actionLabel: String? = null,
+        action: UserNotificationAction? = null
+    ) {
+        val notification = UserNotification(
+            eventId = notificationIdGenerator.incrementAndGet(),
+            message = message,
+            isError = false,
+            personalityAction = personalityAction,
+            actionLabel = actionLabel,
+            action = action
+        )
+        val undoTargetId = (action as? UserNotificationAction.UndoPlanCompletion)?.planId
+        _state.update {
+            it?.copy(
+                activeNotification = notification,
+                userMessage = message,
+                userMessageAction = personalityAction,
+                userMessageActionLabel = actionLabel,
+                undoPlanId = undoTargetId,
+                errorMessage = null
+            )
+        }
+    }
+
+    private fun emitError(message: String) {
+        val notification = UserNotification(
+            eventId = notificationIdGenerator.incrementAndGet(),
+            message = message,
+            isError = true,
+            personalityAction = null,
+            actionLabel = null,
+            action = null
+        )
+        _state.update {
+            it?.copy(
+                activeNotification = notification,
+                userMessage = null,
+                userMessageAction = null,
+                userMessageActionLabel = null,
+                undoPlanId = null,
+                errorMessage = message
+            )
+        }
+    }
+
+    private fun clearNotificationState() {
+        _state.update {
+            it?.copy(
+                activeNotification = null,
+                userMessage = null,
+                userMessageAction = null,
+                userMessageActionLabel = null,
+                undoPlanId = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    private fun handleConsumeUserNotification(eventId: Long) {
+        _state.update { current ->
+            if (current?.activeNotification?.eventId == eventId) {
+                current.copy(
+                    activeNotification = null,
+                    userMessage = null,
+                    userMessageAction = null,
+                    userMessageActionLabel = null,
+                    undoPlanId = null,
+                    errorMessage = null
+                )
+            } else {
+                // Newer notification already replaced eventId; do not clear it.
+                current
+            }
+        }
+    }
+
+    private suspend fun handleExecuteNotificationAction(
+        eventId: Long,
+        action: UserNotificationAction
+    ) {
+        if (!executedNotificationActionIds.add(eventId)) {
+            return
+        }
+        when (action) {
+            is UserNotificationAction.UndoPlanCompletion -> {
+                val currentPlan = withContext(Dispatchers.IO) {
+                    reminderDao.getPlanById(action.planId)
+                } ?: return
+                // Guard against stale Undo: only reopen if still completed with the exact completion timestamp
+                if (!currentPlan.isCompleted() || currentPlan.completedAtMs != action.expectedCompletedAtMs) {
+                    return
+                }
+                handleReopenPlan(action.planId)
+            }
+        }
     }
 
     private suspend fun handleAddNoteSection(planId: String, title: String, content: String) {
@@ -612,16 +874,52 @@ class ReminderBloc(
         }
     }
 
-    private suspend fun handleUpdateNoteSection(section: PlanNoteSection) {
-        withContext(Dispatchers.IO) {
-            val updated = section.copy(updatedAtMs = System.currentTimeMillis())
-            reminderDao.updateNoteSection(updated)
+    private fun refreshPendingNoteOverlayInState() {
+        val baseSections = latestRoomNoteSections
+        val reconciled = noteSaveCoordinator.reconcileWithRoom(baseSections)
+        val pendingIds = noteSaveCoordinator.getPendingSectionIds()
+        _state.update { current ->
+            current?.copy(
+                noteSections = reconciled,
+                pendingNoteSectionIds = pendingIds
+            )
         }
     }
 
+    private suspend fun handleUpdateNoteSection(
+        section: PlanNoteSection,
+        sequence: Long,
+        onResult: ((Boolean) -> Unit)? = null
+    ) {
+        val saved = withContext(Dispatchers.IO) {
+            noteSaveCoordinator.saveIfLatest(section, sequence)
+        }
+        refreshPendingNoteOverlayInState()
+        if (!saved && !noteSaveCoordinator.isDeletedOrDeleting(section.id) && !noteSaveCoordinator.isSuperseded(section.id, sequence)) {
+            emitError("Failed to save note changes.")
+        }
+        onResult?.invoke(saved)
+    }
+
     private suspend fun handleDeleteNoteSection(section: PlanNoteSection) {
-        withContext(Dispatchers.IO) {
-            reminderDao.deleteNoteSection(section)
+        val ids = listOf(section.id)
+        noteSaveCoordinator.beginDeleting(ids)
+        try {
+            withContext(Dispatchers.IO) {
+                reminderDao.deleteNoteSection(section)
+            }
+            noteSaveCoordinator.confirmDeleted(ids)
+            refreshPendingNoteOverlayInState()
+        } catch (e: CancellationException) {
+            val deferred = noteSaveCoordinator.rollbackDeleting(ids)
+            refreshPendingNoteOverlayInState()
+            resumeDeferredSaves(deferred)
+            throw e
+        } catch (_: Exception) {
+            val deferred = noteSaveCoordinator.rollbackDeleting(ids)
+            refreshPendingNoteOverlayInState()
+            resumeDeferredSaves(deferred)
+            emitError("Failed to delete note section.")
         }
     }
 
@@ -733,4 +1031,235 @@ private fun resetChecklistFromTemplate(templateSubTasksRaw: String): String {
             }
             "[ ] $cleanText"
         }
+}
+
+internal enum class PendingRevisionState {
+    PENDING,
+    DEFERRED,
+    FAILED,
+    COMMITTED
+}
+
+/**
+ * Deterministic per-document write coordinator owned by [ReminderBloc] (`viewModelScope`).
+ * Ensures ordered writes per section, maintains a bounded per-section revision overlay
+ * distinguishing PENDING, DEFERRED (during tentative deletion), FAILED (recoverable on re-entry),
+ * and COMMITTED (evicted when Room Flow catches up with matching content & monotonic timestamp),
+ * coordinates parent-plan and section deletion with rollback/resume on failure or cancellation,
+ * preserves coroutine [CancellationException] propagation, and reports genuine database write failures.
+ */
+internal class NoteSectionSaveCoordinator(
+    private val existsCheck: suspend (String) -> Boolean,
+    private val persistSection: suspend (PlanNoteSection) -> Unit,
+    private val clock: () -> Long = { System.currentTimeMillis() }
+) {
+    private data class PendingEntry(
+        val section: PlanNoteSection,
+        val sequence: Long,
+        val state: PendingRevisionState,
+        val committedUpdatedAtMs: Long? = null
+    )
+
+    private val sequenceGenerator = AtomicLong(0L)
+    private val latestAcceptedSeq = ConcurrentHashMap<String, Long>()
+    private val lastCommittedAtMs = ConcurrentHashMap<String, Long>()
+    private val sectionMutexes = ConcurrentHashMap<String, Mutex>()
+    private val deletedSectionIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val deletingSectionIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val pendingEntries = ConcurrentHashMap<String, PendingEntry>()
+
+    fun nextSequence(sectionId: String): Long {
+        val seq = sequenceGenerator.incrementAndGet()
+        latestAcceptedSeq.compute(sectionId) { _, prev ->
+            if (prev == null || seq > prev) seq else prev
+        }
+        return seq
+    }
+
+    fun registerPendingSave(section: PlanNoteSection): Long {
+        val seq = nextSequence(section.id)
+        if (!isDeleted(section.id)) {
+            val initialState = if (isDeleting(section.id)) {
+                PendingRevisionState.DEFERRED
+            } else {
+                PendingRevisionState.PENDING
+            }
+            pendingEntries.compute(section.id) { _, prev ->
+                if (prev == null || seq >= prev.sequence) {
+                    PendingEntry(
+                        section = section,
+                        sequence = seq,
+                        state = initialState,
+                        committedUpdatedAtMs = null
+                    )
+                } else {
+                    prev
+                }
+            }
+        }
+        return seq
+    }
+
+    fun getPendingSectionIdsForPlan(planId: String): List<String> =
+        pendingEntries.values.filter { it.section.planId == planId }.map { it.section.id }
+
+    fun getRevisionState(sectionId: String): PendingRevisionState? =
+        pendingEntries[sectionId]?.state
+
+    fun hasPendingSave(sectionId: String): Boolean {
+        val st = pendingEntries[sectionId]?.state ?: return false
+        return st == PendingRevisionState.PENDING || st == PendingRevisionState.DEFERRED
+    }
+
+    fun hasFailedSave(sectionId: String): Boolean =
+        pendingEntries[sectionId]?.state == PendingRevisionState.FAILED
+
+    fun getPendingSectionIds(): Set<String> =
+        pendingEntries.values
+            .filter { it.state != PendingRevisionState.COMMITTED }
+            .map { it.section.id }
+            .toSet()
+
+    fun reconcileWithRoom(roomSections: List<PlanNoteSection>): List<PlanNoteSection> {
+        if (pendingEntries.isEmpty() && deletedSectionIds.isEmpty()) return roomSections
+        return roomSections.mapNotNull { roomSec ->
+            if (roomSec.id in deletedSectionIds) return@mapNotNull null
+            val entry = pendingEntries[roomSec.id] ?: return@mapNotNull roomSec
+            val committedAt = entry.committedUpdatedAtMs
+            if (entry.state == PendingRevisionState.COMMITTED &&
+                committedAt != null &&
+                roomSec.updatedAtMs >= committedAt &&
+                roomSec.content == entry.section.content
+            ) {
+                // Room Flow has caught up with the committed revision; evict overlay entry
+                pendingEntries.remove(roomSec.id, entry)
+                roomSec
+            } else {
+                entry.section
+            }
+        }
+    }
+
+    fun beginDeleting(sectionIds: Collection<String>) {
+        if (sectionIds.isEmpty()) return
+        deletingSectionIds.addAll(sectionIds)
+    }
+
+    fun confirmDeleted(sectionIds: Collection<String>) {
+        if (sectionIds.isEmpty()) return
+        deletedSectionIds.addAll(sectionIds)
+        deletingSectionIds.removeAll(sectionIds.toSet())
+        sectionIds.forEach {
+            pendingEntries.remove(it)
+            lastCommittedAtMs.remove(it)
+        }
+    }
+
+    /**
+     * Rolls back tentative deletion markers and returns any deferred pending revisions
+     * whose saves were skipped during the failed/cancelled deletion so callers can safely resume them.
+     */
+    fun rollbackDeleting(sectionIds: Collection<String>): List<Pair<PlanNoteSection, Long>> {
+        if (sectionIds.isEmpty()) return emptyList()
+        deletingSectionIds.removeAll(sectionIds.toSet())
+        val deferredToResume = mutableListOf<Pair<PlanNoteSection, Long>>()
+        sectionIds.forEach { id ->
+            pendingEntries.computeIfPresent(id) { _, existing ->
+                if (existing.state == PendingRevisionState.DEFERRED && !isDeleted(id)) {
+                    deferredToResume.add(existing.section to existing.sequence)
+                    existing.copy(state = PendingRevisionState.PENDING)
+                } else {
+                    existing
+                }
+            }
+        }
+        return deferredToResume
+    }
+
+    fun markDeleted(sectionId: String) {
+        confirmDeleted(listOf(sectionId))
+    }
+
+    fun isDeleted(sectionId: String): Boolean = sectionId in deletedSectionIds
+
+    fun isDeleting(sectionId: String): Boolean = sectionId in deletingSectionIds
+
+    fun isDeletedOrDeleting(sectionId: String): Boolean =
+        sectionId in deletedSectionIds || sectionId in deletingSectionIds
+
+    fun isSuperseded(sectionId: String, sequence: Long): Boolean {
+        val latest = latestAcceptedSeq[sectionId] ?: return false
+        return sequence < latest
+    }
+
+    private fun clearPendingIfMatches(sectionId: String, sequence: Long) {
+        pendingEntries.computeIfPresent(sectionId) { _, existing ->
+            if (existing.sequence == sequence) null else existing
+        }
+    }
+
+    private fun markDeferredIfMatches(sectionId: String, sequence: Long) {
+        pendingEntries.computeIfPresent(sectionId) { _, existing ->
+            if (existing.sequence == sequence) existing.copy(state = PendingRevisionState.DEFERRED) else existing
+        }
+    }
+
+    private fun markFailedIfMatches(sectionId: String, sequence: Long) {
+        pendingEntries.computeIfPresent(sectionId) { _, existing ->
+            if (existing.sequence == sequence) existing.copy(state = PendingRevisionState.FAILED) else existing
+        }
+    }
+
+    suspend fun saveIfLatest(section: PlanNoteSection, sequence: Long): Boolean {
+        if (isDeleted(section.id) || isSuperseded(section.id, sequence)) {
+            clearPendingIfMatches(section.id, sequence)
+            return false
+        }
+        if (isDeleting(section.id)) {
+            // Tentative deletion in progress: defer without discarding pending content
+            markDeferredIfMatches(section.id, sequence)
+            return false
+        }
+        val mutex = sectionMutexes.computeIfAbsent(section.id) { Mutex() }
+        return mutex.withLock {
+            if (isDeleted(section.id) || isSuperseded(section.id, sequence)) {
+                clearPendingIfMatches(section.id, sequence)
+                return@withLock false
+            }
+            if (isDeleting(section.id)) {
+                markDeferredIfMatches(section.id, sequence)
+                return@withLock false
+            }
+            try {
+                if (!existsCheck(section.id)) {
+                    clearPendingIfMatches(section.id, sequence)
+                    return@withLock false
+                }
+                val prevCommitted = lastCommittedAtMs[section.id] ?: 0L
+                val commitTimestamp = maxOf(clock(), section.updatedAtMs + 1L, prevCommitted + 1L)
+                val updated = section.copy(updatedAtMs = commitTimestamp)
+                persistSection(updated)
+                lastCommittedAtMs[section.id] = commitTimestamp
+                pendingEntries.computeIfPresent(section.id) { _, existing ->
+                    if (existing.sequence == sequence) {
+                        existing.copy(
+                            section = updated,
+                            state = PendingRevisionState.COMMITTED,
+                            committedUpdatedAtMs = commitTimestamp
+                        )
+                    } else {
+                        existing
+                    }
+                }
+                true
+            } catch (e: CancellationException) {
+                clearPendingIfMatches(section.id, sequence)
+                throw e
+            } catch (_: Exception) {
+                // Retain latest failed revision in memory for recovery & retry while ViewModel lives
+                markFailedIfMatches(section.id, sequence)
+                false
+            }
+        }
+    }
 }
