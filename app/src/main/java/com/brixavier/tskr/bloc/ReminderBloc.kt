@@ -89,7 +89,8 @@ data class ReminderState(
     val weeklyProgress: WeeklyProgress = WeeklyProgress(),
     val noteSections: List<PlanNoteSection> = emptyList(),
     val pendingNoteSectionIds: Set<String> = emptySet(),
-    val planSteps: List<PlanStep> = emptyList()
+    val planSteps: List<PlanStep> = emptyList(),
+    val activeSession: com.brixavier.tskr.model.ActivitySession? = null
 )
 
 /**
@@ -168,6 +169,18 @@ class ReminderBloc(
     private val context: Context
 ) : ViewModel() {
 
+    val activityLifecycle = ActivityLifecycle(reminderDao, {
+        val boot = android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+        com.brixavier.tskr.model.ActivitySessionTime(
+            System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime(), boot.takeIf { it >= 0 }
+        )
+    }) { id, successor ->
+        withContext(Dispatchers.IO) {
+            finishOccurrenceCompletion(id, successor)
+            updateWidget()
+        }
+    }
+
     private val _state = MutableStateFlow<ReminderState?>(null)
     val state: StateFlow<ReminderState?> = _state.asStateFlow()
 
@@ -211,8 +224,9 @@ class ReminderBloc(
                 ) { r1, r2, r3, r4 -> arrayOf(r1, r2, r3, r4) },
                 reminderDao.getAllPlanProgressFlow(),
                 reminderDao.getAllNoteSectionsFlow(),
-                reminderDao.getAllPlanStepsFlow()
-            ) { tuple, progressList, sectionsList, stepsList ->
+                reminderDao.getAllPlanStepsFlow(),
+                activityLifecycle.activeSession
+            ) { tuple, progressList, sectionsList, stepsList, session ->
                 @Suppress("UNCHECKED_CAST") val templates = tuple[0] as List<Reminder>
                 @Suppress("UNCHECKED_CAST") val pendingList = tuple[1] as List<ReminderOccurrence>
                 @Suppress("UNCHECKED_CAST") val completedList = tuple[2] as List<ReminderOccurrence>
@@ -236,7 +250,8 @@ class ReminderBloc(
                     streak = streak,
                     weeklyProgress = weeklyProg,
                     noteSections = sectionsList,
-                    planSteps = stepsList
+                    planSteps = stepsList,
+                    activeSession = session
                 )
             }.collect { newState ->
                 latestRoomNoteSections = newState.noteSections
@@ -414,6 +429,27 @@ class ReminderBloc(
         emitNotification(message = "Task scheduled successfully.", personalityAction = ActionType.TASK_CREATED)
     }
 
+    private suspend fun finishOccurrenceCompletion(id: String, nextOccurrence: ReminderOccurrence?) {
+        reminderScheduler.cancelOccurrenceAlarms(id)
+        cancelNotification(id)
+
+        if (nextOccurrence != null) {
+            reminderScheduler.scheduleOccurrenceAlarms(nextOccurrence)
+            emitNotification(
+                message = "Task completed — next occurrence: ${nextOccurrence.date} at ${nextOccurrence.time}.",
+                personalityAction = ActionType.COMPLETION
+            )
+        } else {
+            emitNotification(
+                message = "Task marked as completed.",
+                personalityAction = ActionType.COMPLETION
+            )
+        }
+
+        checkAndIncrementStreak()
+        InAppReviewEligibilityEngine.create(context).recordTaskCompletion()
+    }
+
     private suspend fun handleToggleReminder(id: String, isActive: Boolean) {
         if (!processingIds.add(id)) {
             // Guard against rapid duplicate tap for the exact same occurrence ID
@@ -439,24 +475,7 @@ class ReminderBloc(
                     // Complete task: run atomic transaction
                     val nextOccurrence = reminderDao.completeOccurrenceTransaction(id)
 
-                    reminderScheduler.cancelOccurrenceAlarms(id)
-                    cancelNotification(id)
-
-                    if (nextOccurrence != null) {
-                        reminderScheduler.scheduleOccurrenceAlarms(nextOccurrence)
-                        emitNotification(
-                            message = "Task completed — next occurrence: ${nextOccurrence.date} at ${nextOccurrence.time}.",
-                            personalityAction = ActionType.COMPLETION
-                        )
-                    } else {
-                        emitNotification(
-                            message = "Task marked as completed.",
-                            personalityAction = ActionType.COMPLETION
-                        )
-                    }
-
-                    checkAndIncrementStreak()
-                    InAppReviewEligibilityEngine.create(context).recordTaskCompletion()
+                    finishOccurrenceCompletion(id, nextOccurrence)
                 } else {
                     // Restore task: run atomic restore transaction
                     val restoredOcc = reminderDao.restoreOccurrenceTransaction(id)
@@ -598,9 +617,11 @@ class ReminderBloc(
             return
         }
 
-        val updatedPending = withContext(Dispatchers.IO) {
-            // Atomic Room Transaction
-            reminderDao.updateReminderTransaction(reminder)
+        val updatedPending = try {
+            withContext(Dispatchers.IO) { reminderDao.editReminderWithSessionGuard(reminder) }
+        } catch (_: com.brixavier.tskr.data.ActiveSessionEditConflict) {
+            emitError("Stop the active session before deactivating this task.")
+            return
         }
 
         // Post-Transaction Side Effects (Alarms, Widget, Notifications)

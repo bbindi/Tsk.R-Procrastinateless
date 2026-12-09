@@ -840,6 +840,18 @@ Additive migration 15→16 creates only the session table and indexes, leaving e
 
 OBS-B01-01: Debug lint reported 0 errors, 34 warnings and 3 hints. Their origin remains unverified. OBS-B01-02: Completion-check delivery follows canonical alarm infrastructure. Approved sequence: B-02 domain integration, G-01 recurrence anchors, G-02 alarm identity and reconciliation, B-03 check delivery, B-04 Activity Mode UI, G-03 snooze/rescheduling UI, P1-01 integrated acceptance.
 
+## B-02 · Activity lifecycle integration
+
+The owner accepted B-01 with observations. The published checkpoint on v3-development is 60dd7cc2319a96aa60049f1b6399c30e0f1ac8dc.
+
+The owner accepted B-02 as PASS WITH OBSERVATIONS. ActivityLifecycle delegates start, replacement, continue, extend, stop and check-due operations to the Room 16 transactions. Its injected clock supplies wall time and boot-scoped elapsed time. ReminderState observes the persisted active session. Exact-session completion checks the ID and revision in the occurrence completion transaction and uses the existing post-completion effects. A conflicting deactivation edit is rejected before writing. An edit that retains the owning occurrence preserves its session and timer.
+
+Existing occurrence completion and deletion use the DAO ownership guards. Mission Mode, notification actions and checklist completion retain their existing occurrence paths. Widgets retain their existing refresh path. G-01 is next for recurrence anchor isolation. G-02 establishes canonical alarm identity before B-03 adds check delivery. B-04 owns visible session controls. The installed upgrade floor and precise Play-upload source provenance remain open.
+
+B-02 verification passed debug app and instrumentation assembly, 558 JVM tests including the focused lifecycle test (zero failures, errors or skips), and all nine selected Room tests on Pixel_4 API 35. The first combined run lost a temporary JVM results file during overlapping Gradle runs. The isolated full-suite rerun passed.
+
+OBS-B01-01 — RESOLVED: NO NEW DEBUG LINT REGRESSIONS. A fresh offline lintDebug comparison against the archived v2.2.0 tag matched all 37 diagnostics by severity, issue ID, message and relative source file (0 errors, 34 warnings, 3 hints). No Activity Mode lint correction was required. The earlier release report of zero warnings remains unreproduced.
+
 ## Release acceptance
 
 - Run populated upgrades from supported installed versions and clean installs. Verify preserved UUIDs, recurrence templates and history, Plans/notes/checklists, recoverable committed documents and database integrity. Never resolve an incompatibility with destructive migration.

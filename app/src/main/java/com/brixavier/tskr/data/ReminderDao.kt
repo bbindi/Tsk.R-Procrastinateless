@@ -276,6 +276,31 @@ interface ReminderDao {
         else getReminderById(occurrence.id)?.isActive != false
     }
 
+    @Transaction
+    suspend fun completeActivityTransaction(
+        token: ActivitySessionToken,
+        now: Long
+    ): Pair<ChangeActivitySessionResult, ReminderOccurrence?> {
+        val session = getActivitySession(token.id) ?: return ChangeActivitySessionResult.Stale to null
+        if (session.state == ActivitySessionState.ENDED) return ChangeActivitySessionResult.AlreadyEnded(session) to null
+        if (session.revision != token.revision) return ChangeActivitySessionResult.Stale to null
+        if (!isSessionEligible(session.occurrenceId)) return ChangeActivitySessionResult.InvalidTransition to null
+        val successor = completeOccurrenceTransaction(session.occurrenceId, now)
+        return ChangeActivitySessionResult.Changed(checkNotNull(getActivitySession(session.id))) to successor
+    }
+
+    @Transaction
+    suspend fun editReminderWithSessionGuard(reminder: Reminder): ReminderOccurrence? {
+        if (!reminder.isActive) {
+            val active = getActiveSession()
+            if (active != null) {
+                val owner = getOccurrenceById(active.occurrenceId)
+                if ((owner?.templateId ?: owner?.id) == reminder.id) throw ActiveSessionEditConflict(active.id)
+            }
+        }
+        return updateReminderTransaction(reminder)
+    }
+
     // --- Plan Queries ---
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -683,3 +708,5 @@ private fun resetChecklistFromTemplate(templateSubTasksRaw: String): String {
             "[ ] $cleanText"
         }
 }
+
+class ActiveSessionEditConflict(val sessionId: String) : IllegalStateException()
