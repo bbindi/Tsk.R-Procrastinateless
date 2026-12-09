@@ -1,19 +1,14 @@
 package com.brixavier.tskr.receiver
 
-import android.R
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.brixavier.tskr.AlarmActivity
 import com.brixavier.tskr.MainActivity
-import com.brixavier.tskr.data.ReminderDatabase
 
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.personality.ActionType
@@ -21,9 +16,9 @@ import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.PersonalityIntensity
 import com.brixavier.tskr.personality.UrgencyLevel
+import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.NotificationChannelManager
-import com.brixavier.tskr.sound.NotificationIdHelper
 import com.brixavier.tskr.sound.SoundType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,90 +32,39 @@ import kotlinx.coroutines.launch
  */
 class AlarmReceiver : BroadcastReceiver() {
 
-    companion object {
-        private const val TAG = "AlarmReceiver"
-        private const val CHANNEL_ID = "tsk_r_mission_critical_v3"
-        private const val CHANNEL_NAME = "Mission Critical Alerts"
-    }
-
     override fun onReceive(context: Context, intent: Intent) {
-        val occurrenceId = intent.getStringExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID)
-            ?: intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID)
-            ?: return
-        val reminderTitle = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TITLE) ?: "Upcoming Task"
-        val stage = intent.getStringExtra(ReminderScheduler.EXTRA_ALARM_STAGE) ?: ""
-        val priority = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY)
-
-        val pendingResult = goAsync()
-        val database = ReminderDatabase.getDatabase(context)
-
+        val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Verify occurrence status in database to ignore stale or deleted alarms
-                val occurrence = database.reminderDao().getOccurrenceById(occurrenceId)
-                if (occurrence != null) {
-                    if (!occurrence.isPending()) {
-                        Log.d(TAG, "Occurrence $occurrenceId is not pending (status: ${occurrence.status}). Ignoring stale alarm.")
-                        return@launch
-                    }
-                    val deadline = occurrence.snoozedUntilMs
-                    val alarmDeadline = intent.getLongExtra(ReminderScheduler.EXTRA_SNOOZE_DEADLINE_MS, 0L)
-                    val now = System.currentTimeMillis()
-                    if (alarmDeadline != 0L) {
-                        if (deadline != alarmDeadline || now < alarmDeadline) return@launch
-                        if (database.reminderDao().consumeOccurrenceSnooze(occurrenceId, alarmDeadline) == 0) return@launch
-                        val current = database.reminderDao().getOccurrenceById(occurrenceId) ?: return@launch
-                        if (!current.isPending() || current.snoozedUntilMs != null) return@launch
-                        ReminderScheduler(context).scheduleOccurrenceAlarms(current)
-                    } else if (deadline != null && now < deadline) {
-                        return@launch
-                    }
-                } else {
-                    // Fallback check for legacy V1 reminder
-                    val reminder = database.reminderDao().getReminderById(occurrenceId)
-                    if (reminder == null || !reminder.isActive) {
-                        Log.d(TAG, "Target $occurrenceId is missing or inactive. Ignoring stale alarm.")
-                        return@launch
-                    }
-                }
-
-                Log.d(TAG, "Alarm triggered! ID: $occurrenceId, Title: $reminderTitle, Stage: $stage, Priority: $priority")
-
-                // Build elegant notification content based on the alarm stage
-                val warningMessage = when (stage) {
-                    ReminderScheduler.STAGE_7_DAYS -> "Early Warning: 7 Days Remaining!"
-                    ReminderScheduler.STAGE_24_HOURS -> "Action Required: 24 Hour Countdown!"
-                    ReminderScheduler.STAGE_DUE_NOW -> "Mission Start: It is time!"
-                    else -> "Upcoming event scheduled."
-                }
-
-                val ctxAction = when (stage) {
-                    ReminderScheduler.STAGE_7_DAYS, ReminderScheduler.STAGE_24_HOURS -> ActionType.MISSION_MODE_WARNING
-                    else -> ActionType.MISSION_MODE_DUE
-                }
-                val isImportant = Reminder.isImportant(priority)
-                val ctx = PersonalityContext(
-                    actionType = ctxAction,
-                    intensity = if (isImportant) PersonalityIntensity.MISSION else PersonalityIntensity.PLAYFUL,
-                    urgency = if (isImportant) UrgencyLevel.IMPORTANT else UrgencyLevel.NORMAL
-                )
-                val personalityEngine = PersonalityEngine()
-                val personalityQuote = personalityEngine.getMessage(ctx).text
-                val fullMessage = "$warningMessage\n\n\"$personalityQuote\""
-
-                val notificationId = NotificationIdHelper.getNotificationId(occurrenceId, stage)
-                showNotification(context, notificationId, reminderTitle, fullMessage, stage, occurrenceId, priority)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error handling alarm receive for ID: $occurrenceId", e)
+                ReminderScheduler(context).receive(intent)
+            } catch (failure: Exception) {
+                Log.e("AlarmReceiver", "Could not process alarm delivery", failure)
+                ReminderScheduler(context).enqueue()
             } finally {
-                pendingResult.finish()
+                pending.finish()
             }
         }
     }
 
+    internal fun publish(context: Context, delivery: AlarmDelivery, title: String, priority: String) {
+        val stage = delivery.identity.purpose.stage
+        val warning = when (stage) {
+            ReminderScheduler.STAGE_7_DAYS -> "Early Warning: 7 Days Remaining!"
+            ReminderScheduler.STAGE_24_HOURS -> "Action Required: 24 Hour Countdown!"
+            else -> "Mission Start: It is time!"
+        }
+        val important = Reminder.isImportant(priority)
+        val quote = PersonalityEngine().getMessage(PersonalityContext(
+            actionType = if (stage == ReminderScheduler.STAGE_DUE_NOW) ActionType.MISSION_MODE_DUE else ActionType.MISSION_MODE_WARNING,
+            intensity = if (important) PersonalityIntensity.MISSION else PersonalityIntensity.PLAYFUL,
+            urgency = if (important) UrgencyLevel.IMPORTANT else UrgencyLevel.NORMAL
+        )).text
+        showNotification(context, delivery, title, "$warning\n\n\"$quote\"", stage, delivery.identity.ownerId, priority)
+    }
+
     private fun showNotification(
         context: Context,
-        notificationId: Int,
+        delivery: AlarmDelivery,
         title: String,
         message: String,
         stage: String,
@@ -138,6 +82,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_TITLE, title)
+                putExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY, priority)
                 putExtra(ReminderScheduler.EXTRA_ALARM_STAGE, stage)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
@@ -151,8 +96,8 @@ class AlarmReceiver : BroadcastReceiver() {
         
         val pendingIntent = PendingIntent.getActivity(
             context,
-            notificationId,
-            openAppIntent,
+            0,
+            delivery.bind(openAppIntent, "open"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -162,13 +107,14 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_TITLE, title)
+                putExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY, priority)
                 putExtra(ReminderScheduler.EXTRA_ALARM_STAGE, stage)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION
             }
             PendingIntent.getActivity(
                 context,
-                notificationId + 1000,
-                fullScreenIntent,
+                0,
+                delivery.bind(fullScreenIntent, "fullscreen"),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         } else {
@@ -184,7 +130,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val notificationTitle = "$emoji $title"
         
         // Android standard application launcher icon is used as the small icon
-        val smallIconResId = R.drawable.ic_lock_idle_alarm
+        val smallIconResId = android.R.drawable.ic_lock_idle_alarm
 
         val notificationBuilder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(smallIconResId)
@@ -208,8 +154,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
                     val completePendingIntent = PendingIntent.getBroadcast(
                         context,
-                        notificationId + 2000,
-                        completeIntent,
+                        0,
+                        delivery.bind(completeIntent, "complete"),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
 
@@ -231,8 +177,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
                     val snoozePendingIntent = PendingIntent.getBroadcast(
                         context,
-                        notificationId + 3000,
-                        snoozeIntent,
+                        0,
+                        delivery.bind(snoozeIntent, "snooze"),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
 
@@ -245,12 +191,13 @@ class AlarmReceiver : BroadcastReceiver() {
                     addAction(snoozeAction)
                 }
             }
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
         val notification = notificationBuilder.build()
 
-        notificationManager.notify(notificationId, notification)
+        notificationManager.notify(ReminderScheduler.notificationTag(delivery.identity), 0, notification)
     }
 }

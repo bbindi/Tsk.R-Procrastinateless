@@ -48,13 +48,8 @@ class CompleteTaskActionCallback : ActionCallback {
 
             // Execute occurrence completion transaction
             val targetId = occurrence.id
-            val nextOccurrence = database.reminderDao().completeOccurrenceTransaction(targetId)
-            scheduler.cancelOccurrenceAlarms(targetId)
-
-            // If next recurring occurrence was generated, schedule its alarms
-            if (nextOccurrence != null) {
-                scheduler.scheduleOccurrenceAlarms(nextOccurrence)
-            }
+            database.reminderDao().completeOccurrenceTransaction(targetId)
+            scheduler.reconcile()
         } finally {
             // Guarantee cleanup and reconcile with authoritative Room state
             WidgetDataResolver.clearCompleting(occurrenceId)

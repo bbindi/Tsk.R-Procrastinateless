@@ -107,11 +107,11 @@ interface ReminderDao {
         return snoozed
     }
 
-    @Query("""
-        UPDATE reminder_occurrences SET snoozedUntilMs = NULL
-        WHERE id = :id AND status = 'PENDING' AND snoozedUntilMs = :deadlineMs
-    """)
-    suspend fun consumeOccurrenceSnooze(id: String, deadlineMs: Long): Int
+    @Transaction
+    suspend fun createReminderWithOccurrence(reminder: Reminder, occurrence: ReminderOccurrence) {
+        insertReminder(reminder)
+        insertOccurrence(occurrence)
+    }
 
     @Transaction
     suspend fun rescheduleOccurrence(id: String, date: LocalDate, time: java.time.LocalTime): ReminderOccurrence? {

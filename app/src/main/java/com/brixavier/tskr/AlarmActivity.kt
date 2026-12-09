@@ -1,11 +1,11 @@
 package com.brixavier.tskr
 
 import android.app.KeyguardManager
-import android.app.NotificationManager
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -56,8 +56,9 @@ import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.PersonalityIntensity
 import com.brixavier.tskr.personality.UrgencyLevel
+import androidx.lifecycle.lifecycleScope
+import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
-import com.brixavier.tskr.sound.NotificationIdHelper
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
 import com.brixavier.tskr.sound.SoundType
@@ -196,17 +197,30 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     
     private val database by lazy { ReminderDatabase.getDatabase(this) }
     private val scheduler by lazy { ReminderScheduler(this) }
-    private val notificationManager by lazy { getSystemService(NOTIFICATION_SERVICE) as NotificationManager }
     private val scope = CoroutineScope(Dispatchers.IO)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configureLockScreenFlags()
+        val delivery = AlarmDelivery.read(intent)
+        if (delivery == null) {
+            finish()
+            return
+        }
+        lifecycleScope.launch {
+            if (scheduler.isCurrent(delivery)) showMission(delivery) else finish()
+        }
+    }
 
-        val occurrenceId = intent.getStringExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID)
-            ?: intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID)
-            ?: ""
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
+    }
+
+    private fun showMission(delivery: AlarmDelivery) {
+        configureLockScreenFlags()
+        val occurrenceId = delivery.identity.ownerId
         val reminderTitle = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TITLE) ?: "Mission Alert!"
         val alarmStage = intent.getStringExtra(ReminderScheduler.EXTRA_ALARM_STAGE) ?: ReminderScheduler.STAGE_DUE_NOW
         val priority = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY)
@@ -244,12 +258,15 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                 LaunchedEffect(occurrenceId) {
                     if (occurrenceId.isNotEmpty()) {
+                        if (delivery.identity.kind == "template") {
+                            reminder = database.reminderDao().getReminderById(occurrenceId)
+                            return@LaunchedEffect
+                        }
                         val loadedOcc = database.reminderDao().getOccurrenceById(occurrenceId)
 
                         // HARD OCCURRENCE SAFETY GUARD: Reject stale occurrences
                         if (loadedOcc == null || !loadedOcc.isPending()) {
                             Log.d("AlarmActivity", "Occurrence $occurrenceId is missing or not pending (status: ${loadedOcc?.status}). Rejecting stale launch.")
-                            cancelNotification(occurrenceId)
                             dismissAlarm()
                             return@LaunchedEffect
                         }
@@ -284,7 +301,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         } catch (_: Exception) {}
 
                         val isRecurring = loadedOcc.templateId != null || reminder?.isRecurring() == true
-                        val snoozeCount = if (loadedOcc.snoozedUntilMs != null && loadedOcc.snoozedUntilMs > 0) 1 else 0
+                        val snoozeCount = loadedOcc.snoozeCount
 
                         val enrichedCtx = PersonalityContext(
                             actionType = ctxAction,
@@ -317,20 +334,10 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         if (!isCompletingState && !isCompletedState) {
                             isCompletingState = true
                             scope.launch {
-                                val targetOccId = occurrence?.id ?: occurrenceId
-                                val isRecurring = occurrence?.templateId != null || reminder?.isRecurring() == true
-
-                                if (targetOccId.isNotEmpty()) {
-                                    val nextOcc = database.reminderDao().completeOccurrenceTransaction(targetOccId)
-                                    scheduler.cancelOccurrenceAlarms(targetOccId)
-                                    cancelNotification(targetOccId)
-                                    if (nextOcc != null) {
-                                        scheduler.scheduleOccurrenceAlarms(nextOcc)
-                                    }
-                                } else if (reminder != null) {
-                                    database.reminderDao().update(reminder!!.copy(isActive = false))
-                                    scheduler.cancelAlarms(reminder!!)
-                                    cancelNotification(reminder!!.id)
+                                val isRecurring = reminder?.isRecurring() == true
+                                if (!scheduler.performAction(delivery, snooze = false)) {
+                                    dismissAlarm()
+                                    return@launch
                                 }
 
                                 // Resolve completion quote
@@ -352,36 +359,21 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     onSnooze = {
                         if (!isCompletingState && !isCompletedState) {
                             scope.launch {
-                                if (occurrence != null) {
-                                    snoozeOccurrence(occurrence!!)
-                                } else if (reminder != null) {
-                                    snoozeReminder(reminder!!)
-                                } else {
-                                    dismissAlarm()
-                                }
+                                scheduler.performAction(delivery, snooze = true)
+                                dismissAlarm()
                             }
                         }
                     },
                     onDismiss = {
                         if (!isCompletingState && !isCompletedState) {
-                            val targetId = occurrence?.id ?: reminder?.id ?: occurrenceId
-                            if (targetId.isNotEmpty()) {
-                                cancelNotification(targetId)
+                            scope.launch {
+                                if (scheduler.isCurrent(delivery)) scheduler.dismiss(delivery)
+                                dismissAlarm()
                             }
-                            dismissAlarm()
                         }
                     }
                 )
             }
-        }
-    }
-
-    private fun cancelNotification(targetId: String) {
-        if (targetId.isNotEmpty()) {
-            notificationManager.cancel(NotificationIdHelper.getNotificationId(targetId, ReminderScheduler.STAGE_7_DAYS))
-            notificationManager.cancel(NotificationIdHelper.getNotificationId(targetId, ReminderScheduler.STAGE_24_HOURS))
-            notificationManager.cancel(NotificationIdHelper.getNotificationId(targetId, ReminderScheduler.STAGE_DUE_NOW))
-            notificationManager.cancel(targetId.hashCode())
         }
     }
 
@@ -401,33 +393,6 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale.US
             tts?.speak(missionQuote, TextToSpeech.QUEUE_FLUSH, null, null)
-        }
-    }
-
-    private fun snoozeOccurrence(occurrence: ReminderOccurrence) {
-        scope.launch {
-            val now = System.currentTimeMillis()
-            val updated = database.reminderDao().snoozeOccurrenceNotification(occurrence.id, now + 5 * 60_000L, now) ?: return@launch
-            scheduler.scheduleOccurrenceAlarms(updated)
-            cancelNotification(occurrence.id)
-            finish()
-        }
-    }
-
-    private fun snoozeReminder(reminder: Reminder) {
-        scope.launch {
-            val dao = database.reminderDao()
-            val pending = dao.getOccurrencesForTemplate(reminder.id).firstOrNull { it.isPending() }
-            val now = System.currentTimeMillis()
-            val deadline = now + 5 * 60_000L
-            if (pending != null) {
-                val updated = dao.snoozeOccurrenceNotification(pending.id, deadline, now) ?: return@launch
-                scheduler.scheduleOccurrenceAlarms(updated)
-            } else {
-                scheduler.snoozeLegacyReminder(reminder, deadline)
-            }
-            cancelNotification(reminder.id)
-            finish()
         }
     }
 

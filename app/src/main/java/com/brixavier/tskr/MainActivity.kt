@@ -92,6 +92,7 @@ import com.brixavier.tskr.personality.BehavioralContextResolver
 import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.PersonalityIntensity
+import androidx.lifecycle.lifecycleScope
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
@@ -215,6 +216,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ReminderScheduler(this@MainActivity).recoverOnForeground() }
         updatePermissionStates()
         inAppUpdateManager.checkForUpdate()
         inAppReviewManager.requestReviewIfEligible(this)

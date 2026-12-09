@@ -120,9 +120,7 @@ class ActivitySessionPersistenceTest {
         dao.rescheduleOccurrence(id, java.time.LocalDate.parse("2024-01-04"), java.time.LocalTime.NOON)
         dao.snoozeOccurrenceNotification(id, 2000, 1000)
         dao.snoozeOccurrenceNotification(id, 3000, 1000)
-        assertEquals(0, dao.consumeOccurrenceSnooze(id, 2000))
-        assertEquals(1, dao.consumeOccurrenceSnooze(id, 3000))
-        assertEquals(0, dao.consumeOccurrenceSnooze(id, 3000))
+        assertEquals(3000L, dao.getOccurrenceById(id)!!.snoozedUntilMs)
         assertEquals("2024-01-04", dao.getOccurrenceById(id)!!.date)
         assertEquals("2024-01-08", dao.completeOccurrenceTransaction(id, 4000)!!.date)
     }

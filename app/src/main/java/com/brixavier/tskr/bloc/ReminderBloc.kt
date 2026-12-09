@@ -1,6 +1,5 @@
 package com.brixavier.tskr.bloc
 
-import android.app.NotificationManager
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -171,9 +170,9 @@ class ReminderBloc(
         com.brixavier.tskr.model.ActivitySessionTime(
             System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime(), boot.takeIf { it >= 0 }
         )
-    }) { id, successor ->
+    }) { _, successor ->
         withContext(Dispatchers.IO) {
-            finishOccurrenceCompletion(id, successor)
+            finishOccurrenceCompletion(successor)
             updateWidget()
         }
     }
@@ -417,22 +416,19 @@ class ReminderBloc(
         )
 
         withContext(Dispatchers.IO) {
-            reminderDao.insertReminder(newReminder)
-            reminderDao.insertOccurrence(initialOccurrence)
+            reminderDao.createReminderWithOccurrence(newReminder, initialOccurrence)
 
-            reminderScheduler.scheduleOccurrenceAlarms(initialOccurrence)
+            reminderScheduler.reconcile()
             updateWidget()
         }
 
         emitNotification(message = "Task scheduled successfully.", personalityAction = ActionType.TASK_CREATED)
     }
 
-    private suspend fun finishOccurrenceCompletion(id: String, nextOccurrence: ReminderOccurrence?) {
-        reminderScheduler.cancelOccurrenceAlarms(id)
-        cancelNotification(id)
+    private suspend fun finishOccurrenceCompletion(nextOccurrence: ReminderOccurrence?) {
+        reminderScheduler.reconcile()
 
         if (nextOccurrence != null) {
-            reminderScheduler.scheduleOccurrenceAlarms(nextOccurrence)
             emitNotification(
                 message = "Task completed — next occurrence: ${nextOccurrence.date} at ${nextOccurrence.time}.",
                 personalityAction = ActionType.COMPLETION
@@ -473,12 +469,12 @@ class ReminderBloc(
                     // Complete task: run atomic transaction
                     val nextOccurrence = reminderDao.completeOccurrenceTransaction(id)
 
-                    finishOccurrenceCompletion(id, nextOccurrence)
+                    finishOccurrenceCompletion(nextOccurrence)
                 } else {
                     // Restore task: run atomic restore transaction
                     val restoredOcc = reminderDao.restoreOccurrenceTransaction(id)
                     if (restoredOcc != null) {
-                        reminderScheduler.scheduleOccurrenceAlarms(restoredOcc)
+                        reminderScheduler.reconcile()
                         emitNotification(
                             message = "Task restored.",
                             personalityAction = ActionType.TASK_RESTORED
@@ -500,9 +496,8 @@ class ReminderBloc(
     private suspend fun handleSnoozeReminder(occurrenceId: String) {
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            val updated = reminderDao.snoozeOccurrenceNotification(occurrenceId, now + 5 * 60_000L, now) ?: return@withContext
-            reminderScheduler.scheduleOccurrenceAlarms(updated)
-            cancelNotification(occurrenceId)
+            reminderDao.snoozeOccurrenceNotification(occurrenceId, now + 5 * 60_000L, now) ?: return@withContext
+            reminderScheduler.reconcile()
 
             emitNotification(
                 message = "Snoozed for 5 minutes.",
@@ -514,9 +509,8 @@ class ReminderBloc(
 
     suspend fun rescheduleOccurrence(id: String, date: java.time.LocalDate, time: java.time.LocalTime): Boolean =
         withContext(Dispatchers.IO) {
-            val moved = reminderDao.rescheduleOccurrence(id, date, time) ?: return@withContext false
-            cancelNotification(id)
-            reminderScheduler.scheduleOccurrenceAlarms(moved)
+            reminderDao.rescheduleOccurrence(id, date, time) ?: return@withContext false
+            reminderScheduler.reconcile()
             updateWidget()
             true
         }
@@ -587,21 +581,10 @@ class ReminderBloc(
     private suspend fun handleDeleteReminder(id: String) {
         withContext(Dispatchers.IO) {
             reminderDao.deleteTemplateTransaction(id)
-            reminderScheduler.cancelOccurrenceAlarms(id)
-            cancelNotification(id)
+            reminderScheduler.reconcile()
             updateWidget()
         }
         emitNotification(message = "Task deleted.", personalityAction = ActionType.TASK_DELETED)
-    }
-
-    private fun cancelNotification(id: String) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val hash = id.hashCode() and 0x00ffffff
-        
-        notificationManager.cancel(hash * 10 + 1) // STAGE_7_DAYS
-        notificationManager.cancel(hash * 10 + 2) // STAGE_24_HOURS
-        notificationManager.cancel(hash * 10 + 3) // STAGE_DUE_NOW
-        notificationManager.cancel(hash * 10 + 9) // Default/Fallback
     }
 
     private suspend fun handleUpdateReminder(reminder: Reminder) {
@@ -610,7 +593,7 @@ class ReminderBloc(
             return
         }
 
-        val updatedPending = try {
+        try {
             withContext(Dispatchers.IO) { reminderDao.editReminderWithSessionGuard(reminder) }
         } catch (_: com.brixavier.tskr.data.ActiveSessionEditConflict) {
             emitError("Stop the active session before deactivating this task.")
@@ -619,13 +602,7 @@ class ReminderBloc(
 
         // Post-Transaction Side Effects (Alarms, Widget, Notifications)
         withContext(Dispatchers.IO) {
-            if (updatedPending != null) {
-                reminderScheduler.cancelOccurrenceAlarms(updatedPending.id)
-                cancelNotification(updatedPending.id)
-                if (reminder.isActive) {
-                    reminderScheduler.scheduleOccurrenceAlarms(updatedPending)
-                }
-            }
+            reminderScheduler.reconcile()
             updateWidget()
         }
 

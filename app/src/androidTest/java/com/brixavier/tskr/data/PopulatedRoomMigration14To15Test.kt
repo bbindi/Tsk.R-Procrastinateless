@@ -46,10 +46,13 @@ class PopulatedRoomMigration14To15Test {
     @Test
     fun populatedV16Database_preservesAnUntimedActiveSession() = verifyPopulatedUpgrade(16, untimed = true)
 
-    private fun seedSchema16(untimed: Boolean) {
+    @Test
+    fun populatedV17Database_initializesOnlyLiveAlarmOwners() = verifyPopulatedUpgrade(17)
+
+    private fun seedPreAlarmSchema(version: Int, untimed: Boolean) {
         val configuration = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(testDbName)
-            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(16) {
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(version) {
                 override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = error("Expected schema 15")
 
                 override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -65,6 +68,7 @@ class PopulatedRoomMigration14To15Test {
                         ('active', 'occ-v14-1', 'CHECK_DUE', 1, 1000, 1000, 2000, 2000, 1, NULL, NULL, 3),
                         ('terminal', 'occ-recoverable', 'ENDED', NULL, 500, NULL, NULL, NULL, NULL, 750, 'COMPLETED', 1)
                     """.trimIndent())
+                    if (version == 17) MIGRATION_16_17.migrate(db)
                     if (untimed) {
                         db.execSQL("""
                             UPDATE activity_sessions
@@ -76,7 +80,7 @@ class PopulatedRoomMigration14To15Test {
                 }
             }).build()
         androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(configuration).use {
-            assertEquals(16, it.writableDatabase.version)
+            assertEquals(version, it.writableDatabase.version)
         }
     }
 
@@ -254,11 +258,11 @@ class PopulatedRoomMigration14To15Test {
         assertEquals(minOf(fromVersion, 15), rawDb.version)
         rawDb.close()
 
-        if (fromVersion == 16) seedSchema16(untimed)
+        if (fromVersion >= 16) seedPreAlarmSchema(fromVersion, untimed)
 
         // 2. Open through the production migrations and validate the resulting schema with Room.
         val roomDb = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
             .allowMainThreadQueries()
             .build()
 
@@ -293,6 +297,8 @@ class PopulatedRoomMigration14To15Test {
             val occ = dao.getOccurrenceById("occ-v14-1")
             assertNotNull(occ)
             assertTrue(occ!!.isPending())
+            assertTrue(roomDb.alarmDao().state("occurrence", occ.id)!!.dirty)
+            assertNull(roomDb.alarmDao().state("occurrence", "occ-done"))
             assertEquals("rem-v14-1", occ.templateId)
             assertEquals("p-v14-active", occ.planId)
             assertEquals("2026-12-20", occ.date)
@@ -301,7 +307,7 @@ class PopulatedRoomMigration14To15Test {
             assertEquals(1800000000000L, occ.snoozedUntilMs)
             assertNull(occ.nominalRecurrenceDate)
             assertEquals("2026-12-20", occ.legacyRecurrenceCutoff)
-            if (fromVersion == 16) {
+            if (fromVersion >= 16) {
                 assertEquals("2026-12-18", dao.getOccurrenceById("occ-recoverable")!!.nominalRecurrenceDate)
                 val active = dao.getActiveSession()!!
                 assertEquals("occ-v14-1", active.occurrenceId)
@@ -321,7 +327,7 @@ class PopulatedRoomMigration14To15Test {
             assertNull(dao.getActiveSession())
             roomDb.openHelper.writableDatabase.query("SELECT COUNT(*) FROM activity_sessions").use {
                 assertTrue(it.moveToFirst())
-                assertEquals(if (fromVersion == 16) 2 else 0, it.getInt(0))
+                assertEquals(if (fromVersion >= 16) 2 else 0, it.getInt(0))
             }
             roomDb.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use {
                 assertTrue(!it.moveToFirst())
@@ -341,9 +347,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 17
+        // Verify PRAGMA user_version is now 18
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(17, checkDb.version)
+        assertEquals(18, checkDb.version)
         checkDb.close()
     }
 }

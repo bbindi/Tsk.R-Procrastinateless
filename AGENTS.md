@@ -11,7 +11,7 @@
 
 - Preserve the current BLoC/MVVM-style flow for user-driven reminder changes: Compose UI dispatches `ReminderEvent` -> `ReminderBloc` coordinates Room, alarms, notifications, streaks, and widget refresh -> Room `Flow` updates `ReminderState` -> Compose renders state.
 - Keep Room as the source of truth for reminders. The `Reminder` entity stores date/time as `yyyy-MM-dd` and `HH:mm`; retain these formats unless the task explicitly includes a data migration.
-- Keep `ReminderScheduler` as the single owner of AlarmManager request-code and three-stage scheduling behavior (7 days, 24 hours, due now).
+- Keep `ReminderScheduler` as the single owner of AlarmManager reconciliation. Its identities include owner, purpose, and a separate Room generation.
 - Platform entry points retain their established responsibilities: `AlarmReceiver` displays alerts, `BootReceiver` restores active reminder alarms, `AlarmActivity` handles mission-mode interactions, and the Glance widget reads upcoming reminders and opens `MainActivity`.
 - When changing reminder lifecycle behavior, assess all affected paths: BLoC actions, scheduled alarms, active notifications, reboot restoration, mission mode, and widget content.
 
@@ -25,7 +25,7 @@
 
 ## Database and safety
 
-- The current Room database is `reminder_database`, at schema version 17. Before making any Room schema change, inspect the current version, existing migrations, and the real upgrade path for installed users.
+- The current Room database is `reminder_database`, at schema version 18. Before making any Room schema change, inspect the current version, existing migrations, and the real upgrade path for installed users.
 - Never assume a missing migration is a bug without verifying compatibility. Do not change the database schema or migrations as part of creating or updating this `AGENTS.md`.
 - Do not change the Room schema version, entity fields, table name, DAO queries, or database name without an explicit migration and upgrade plan.
 - Never use destructive Room options such as `fallbackToDestructiveMigration`, and do not clear/reset user data to solve schema or test issues.

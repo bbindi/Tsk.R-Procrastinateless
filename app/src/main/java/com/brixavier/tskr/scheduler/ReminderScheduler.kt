@@ -2,319 +2,323 @@ package com.brixavier.tskr.scheduler
 
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import com.brixavier.tskr.model.Reminder
-import com.brixavier.tskr.model.ReminderOccurrence
+import androidx.room.withTransaction
+import androidx.work.BackoffPolicy
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.brixavier.tskr.data.AlarmState
+import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.receiver.AlarmReceiver
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 
-/**
- * Service to handle scheduling and cancelling of alarms using Android's AlarmManager.
- * Updated in V2 Extension to support user-configurable alert stage scheduling.
- */
-class ReminderScheduler(private val context: Context) {
-
-    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+class ReminderScheduler(
+    context: Context,
+    private val database: ReminderDatabase = ReminderDatabase.getDatabase(context),
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val context = context.applicationContext
+    private val alarms = this.context.getSystemService(AlarmManager::class.java)
+    private val notifications = this.context.getSystemService(NotificationManager::class.java)
+    private val alarmDao = database.alarmDao()
+    private val reminders = database.reminderDao()
 
     companion object {
-        private const val TAG = "ReminderScheduler"
         const val EXTRA_OCCURRENCE_ID = "EXTRA_OCCURRENCE_ID"
         const val EXTRA_TEMPLATE_ID = "EXTRA_TEMPLATE_ID"
-        const val EXTRA_REMINDER_ID = "EXTRA_REMINDER_ID" // Retained for backward compatibility
+        const val EXTRA_REMINDER_ID = "EXTRA_REMINDER_ID"
         const val EXTRA_REMINDER_TITLE = "EXTRA_REMINDER_TITLE"
-        const val EXTRA_SNOOZE_DEADLINE_MS = "EXTRA_SNOOZE_DEADLINE_MS"
-        const val EXTRA_ALARM_STAGE = "EXTRA_ALARM_STAGE"
         const val EXTRA_REMINDER_PRIORITY = "EXTRA_REMINDER_PRIORITY"
-        
+        const val EXTRA_ALARM_STAGE = "EXTRA_ALARM_STAGE"
         const val STAGE_7_DAYS = "STAGE_7_DAYS"
         const val STAGE_24_HOURS = "STAGE_24_HOURS"
         const val STAGE_DUE_NOW = "STAGE_DUE_NOW"
+        private const val TAG = "ReminderScheduler"
+        private const val ALARM_ACTION = "com.brixavier.tskr.DELIVER_ALARM_V1"
+        private val reconciliation = Mutex()
+        private val foregroundConfiguration = java.util.concurrent.atomic.AtomicReference<String>()
 
-        /**
-         * Generates a unique integer request code.
-         * Uses a 24-bit mask of the hashCode to avoid overflow when multiplied by 10.
-         */
+        // Retained for legacy diagnostics/tests. Canonical alarms never use this hash as identity.
         fun getRequestCode(id: String, stage: String): Int {
-            val hash = id.hashCode() and 0x00ffffff
             val offset = when (stage) {
                 STAGE_7_DAYS -> 1
                 STAGE_24_HOURS -> 2
                 STAGE_DUE_NOW -> 3
                 else -> 9
             }
-            return hash * 10 + offset
+            return (id.hashCode() and 0x00ffffff) * 10 + offset
+        }
+
+        fun notificationTag(identity: AlarmIdentity): String = identity.uri().toString()
+    }
+
+    private data class Desired(
+        val title: String,
+        val priority: String,
+        val date: String,
+        val time: String,
+        val week: Boolean,
+        val day: Boolean,
+        val due: Boolean,
+        val snooze: Long?
+    ) {
+        fun deadlines(): Map<AlarmPurpose, Long> = buildMap {
+            val local = LocalDateTime.parse("${date}T${time}")
+            val zone = ZoneId.systemDefault()
+            fun epoch(date: LocalDateTime) = date.atZone(zone).toInstant().toEpochMilli()
+            fun ordinary(purpose: AlarmPurpose, delivery: Long) {
+                if (snooze == null || delivery > snooze) put(purpose, delivery)
+            }
+            if (week) ordinary(AlarmPurpose.ADVANCE_WEEK, epoch(local.minusDays(7)))
+            if (day) ordinary(AlarmPurpose.ADVANCE_DAY, epoch(local.minusHours(24)))
+            if (due) ordinary(AlarmPurpose.DUE, epoch(local))
+            snooze?.let { put(AlarmPurpose.SNOOZE, it) }
         }
     }
 
-    /**
-     * Schedules warning alarms for a [ReminderOccurrence] based on its active alert stage configuration:
-     * 1. 7 days before the event (if enabled).
-     * 2. 24 hours before the event (if enabled).
-     * 3. At the exact event time (if enabled).
-     */
-    @SuppressLint("ScheduleExactAlarm")
-    fun scheduleOccurrenceAlarms(occurrence: ReminderOccurrence) {
-        if (!occurrence.isPending()) {
-            cancelOccurrenceAlarms(occurrence)
-            return
+    private suspend fun desired(state: AlarmState): Desired? {
+        if (state.kind == "occurrence") {
+            val occurrence = reminders.getOccurrenceById(state.ownerId)?.takeIf { it.isPending() } ?: return null
+            val owner = occurrence.templateId?.let { reminders.getReminderById(it) }
+                ?: reminders.getReminderById(occurrence.id)
+            if (owner?.isActive == false) return null
+            return Desired(occurrence.title, occurrence.priority, occurrence.date, occurrence.time,
+                occurrence.notify7Days, occurrence.notify24Hours, occurrence.notifyDueNow, occurrence.snoozedUntilMs)
         }
+        val template = reminders.getReminderById(state.ownerId)?.takeIf { it.isActive } ?: return null
+        if (alarmDao.hasPendingOccurrence(template.id)) return null
+        return Desired(template.title, template.priority, template.date, template.time,
+            template.notify7Days, template.notify24Hours, template.notifyDueNow, state.legacySnoozeMs)
+    }
 
+    suspend fun recoverOnForeground() {
+        val exact = canScheduleExact()
+        val configuration = "${ZoneId.systemDefault().id}:$exact"
+        reconcile(recover = foregroundConfiguration.getAndSet(configuration) != configuration)
+    }
+
+    suspend fun requestRecovery() {
+        reconciliation.withLock { alarmDao.reapply() }
+        enqueue()
+    }
+
+    suspend fun isCurrent(delivery: AlarmDelivery): Boolean = database.withTransaction {
+        val id = delivery.identity
+        val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+        state.generation == delivery.generation && state.claimed and id.purpose.bit != 0 && desired(state) != null
+    }
+
+    fun enqueue() {
+        val request = OneTimeWorkRequestBuilder<AlarmReconciliationWorker>()
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork("reminder-alarm-reconciliation", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+
+    suspend fun reconcile(recover: Boolean = false) {
         try {
-            val currentTimeMs = System.currentTimeMillis()
-            val snoozeDeadline = occurrence.snoozedUntilMs
-            if (snoozeDeadline != null && snoozeDeadline > currentTimeMs) {
-                cancelOccurrenceAlarms(occurrence)
-                scheduleOccurrenceAlarm(
-                    occurrence, snoozeDeadline, getRequestCode(occurrence.id, STAGE_DUE_NOW),
-                    STAGE_DUE_NOW, snoozeDeadline
-                )
+            if (!drain(recover)) enqueue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Alarm reconciliation needs retry", e)
+            enqueue()
+        }
+    }
+
+    internal suspend fun drain(recover: Boolean = false): Boolean = reconciliation.withLock {
+        if (recover) alarmDao.reapply()
+        var cursor: AlarmState? = null
+        repeat(8) {
+            val batch = alarmDao.dirty(32, cursor?.kind.orEmpty(), cursor?.ownerId.orEmpty())
+            if (batch.isEmpty()) return@withLock alarmDao.dirty(1).isEmpty()
+            for (state in batch) {
+                try {
+                    applyState(state)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Could not reconcile an alarm owner", failure)
+                }
+                cursor = state
+            }
+        }
+        alarmDao.dirty(1).isEmpty()
+    }
+
+    private suspend fun applyState(state: AlarmState) {
+        val current = database.withTransaction {
+            if (alarmDao.state(state.kind, state.ownerId) != state) return@withTransaction null
+            Pair(Unit, desired(state))
+        } ?: return
+        val desiredState = current.second
+        val deadlines = try {
+            desiredState?.deadlines().orEmpty()
+        } catch (failure: java.time.format.DateTimeParseException) {
+            Log.w(TAG, "Ignoring an invalid local reminder schedule", failure)
+            emptyMap()
+        }
+        retireLegacyAlarms(state.ownerId)
+        val now = clock()
+        for (purpose in AlarmPurpose.entries) {
+            val id = AlarmIdentity(state.kind, state.ownerId, purpose)
+            val deadline = deadlines[purpose]
+            val claimed = state.claimed and purpose.bit != 0
+            val suppressOrdinary = purpose != AlarmPurpose.SNOOZE &&
+                desiredState?.snooze != null && state.claimed and AlarmPurpose.SNOOZE.bit == 0
+            if (deadline != null && !claimed && !suppressOrdinary &&
+                (deadline > now || purpose == AlarmPurpose.SNOOZE)
+            ) {
+                schedule(id, state.generation, deadline)
+            } else {
+                cancel(id)
+            }
+            if (!claimed) notifications.cancel(notificationTag(id), 0)
+            if (desiredState != null && claimed && state.published and purpose.bit == 0) {
+                publish(AlarmDelivery(id, state.generation))
+            }
+        }
+        if (desiredState == null) alarmDao.remove(state.kind, state.ownerId, state.generation)
+        else alarmDao.applied(state.kind, state.ownerId, state.generation, state.claimed)
+    }
+
+    suspend fun receive(intent: Intent) {
+        val delivery = AlarmDelivery.read(intent) ?: return
+        if (intent.action != ALARM_ACTION || intent.data != delivery.identity.uri()) return
+        val id = delivery.identity
+        val trigger = intent.getLongExtra(AlarmDelivery.EXTRA_TRIGGER_MS, Long.MIN_VALUE)
+        val claimed = database.withTransaction {
+            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+            if (state.generation != delivery.generation || clock() < trigger) return@withTransaction false
+            val desired = desired(state) ?: return@withTransaction false
+            if (desired.deadlines()[id.purpose] != trigger) return@withTransaction false
+            if (id.purpose != AlarmPurpose.SNOOZE && desired.snooze != null &&
+                state.claimed and AlarmPurpose.SNOOZE.bit == 0) return@withTransaction false
+            alarmDao.claim(id.kind, id.ownerId, state.generation, id.purpose.bit) == 1
+        }
+        if (claimed) reconcile()
+    }
+
+    private suspend fun publish(delivery: AlarmDelivery) {
+        val id = delivery.identity
+        val current = database.withTransaction {
+            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction null
+            if (state.generation != delivery.generation || state.claimed and id.purpose.bit == 0 ||
+                state.published and id.purpose.bit != 0) return@withTransaction null
+            desired(state)
+        } ?: return
+        if (notifications.areNotificationsEnabled()) {
+            AlarmReceiver().publish(context, delivery, current.title, current.priority)
+        }
+        val applied = alarmDao.published(id.kind, id.ownerId, delivery.generation, id.purpose.bit)
+        if (applied == 0) notifications.cancel(notificationTag(id), 0)
+    }
+
+    suspend fun performAction(delivery: AlarmDelivery, snooze: Boolean): Boolean {
+        val id = delivery.identity
+        val accepted = database.withTransaction {
+            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+            if (state.generation != delivery.generation || state.claimed and id.purpose.bit == 0 ||
+                desired(state) == null
+            ) {
+                return@withTransaction false
+            }
+            val now = clock()
+            when {
+                id.kind == "occurrence" && snooze ->
+                    reminders.snoozeOccurrenceNotification(id.ownerId, now + 300_000L, now) != null
+                id.kind == "occurrence" -> {
+                    reminders.completeOccurrenceTransaction(id.ownerId, now)
+                    true
+                }
+                snooze -> alarmDao.snoozeTemplate(id.ownerId, now + 300_000L) == 1
+                else -> {
+                    val reminder = reminders.getReminderById(id.ownerId) ?: return@withTransaction false
+                    reminders.update(reminder.copy(isActive = false))
+                    true
+                }
+            }
+        }
+        if (accepted) reconcile()
+        return accepted
+    }
+
+    suspend fun dismiss(delivery: AlarmDelivery) = reconciliation.withLock {
+        if (isCurrent(delivery)) notifications.cancel(notificationTag(delivery.identity), 0)
+    }
+
+    private fun alarmIntent(id: AlarmIdentity) = Intent(context, AlarmReceiver::class.java).apply {
+        action = ALARM_ACTION
+        data = id.uri()
+    }
+
+    private fun canScheduleExact(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+
+    @SuppressLint("ScheduleExactAlarm")
+    private fun schedule(id: AlarmIdentity, generation: String, trigger: Long) {
+        val intent = alarmIntent(id).putExtra(AlarmDelivery.EXTRA_GENERATION, generation)
+            .putExtra(AlarmDelivery.EXTRA_TRIGGER_MS, trigger)
+        // Cancel the preceding token so an in-flight broadcast keeps its original immutable extras.
+        val delivery = PendingIntent.getBroadcast(context, 0, intent,
+            PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val at = maxOf(clock(), trigger)
+        val exact = canScheduleExact()
+        if (exact) {
+            try {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, delivery)
                 return
+            } catch (failure: SecurityException) {
+                if (canScheduleExact()) throw failure
             }
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, delivery)
+    }
 
-            val dateTimeStr = "${occurrence.date} ${occurrence.time}"
-            val eventDateTime = LocalDateTime.parse(dateTimeStr, formatter)
-            val eventEpochMs = eventDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-            // 1. Stage: 7 Days Before
-            val sevenDaysBeforeMs = eventDateTime.minusDays(7).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (occurrence.notify7Days && sevenDaysBeforeMs > currentTimeMs) {
-                scheduleOccurrenceAlarm(
-                    occurrence = occurrence,
-                    triggerTimeMs = sevenDaysBeforeMs,
-                    requestCode = getRequestCode(occurrence.id, STAGE_7_DAYS),
-                    stage = STAGE_7_DAYS
-                )
-            } else {
-                cancelAlarm(getRequestCode(occurrence.id, STAGE_7_DAYS))
+    private fun retireLegacyAlarms(ownerId: String) {
+        // The old namespace used this private receiver with no action or data.
+        // Every alarm in a colliding slot is retired. Canonical alarms use a different identity.
+        val legacyIntent = Intent(context, AlarmReceiver::class.java)
+        for (stage in listOf(STAGE_7_DAYS, STAGE_24_HOURS, STAGE_DUE_NOW)) {
+            PendingIntent.getBroadcast(context, getRequestCode(ownerId, stage), legacyIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let {
+                alarms.cancel(it)
+                it.cancel()
             }
+        }
+    }
 
-            // 2. Stage: 24 Hours Before
-            val twentyFourHoursBeforeMs = eventDateTime.minusHours(24).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (occurrence.notify24Hours && twentyFourHoursBeforeMs > currentTimeMs) {
-                scheduleOccurrenceAlarm(
-                    occurrence = occurrence,
-                    triggerTimeMs = twentyFourHoursBeforeMs,
-                    requestCode = getRequestCode(occurrence.id, STAGE_24_HOURS),
-                    stage = STAGE_24_HOURS
-                )
-            } else {
-                cancelAlarm(getRequestCode(occurrence.id, STAGE_24_HOURS))
-            }
-
-            // 3. Stage: Due Now
-            if (occurrence.notifyDueNow && eventEpochMs > currentTimeMs) {
-                scheduleOccurrenceAlarm(
-                    occurrence = occurrence,
-                    triggerTimeMs = eventEpochMs,
-                    requestCode = getRequestCode(occurrence.id, STAGE_DUE_NOW),
-                    stage = STAGE_DUE_NOW
-                )
-            } else {
-                cancelAlarm(getRequestCode(occurrence.id, STAGE_DUE_NOW))
-            }
-
+    private fun cancel(id: AlarmIdentity) {
+        PendingIntent.getBroadcast(context, 0, alarmIntent(id),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let {
+            alarms.cancel(it)
+            it.cancel()
+        }
+    }
+}
+class AlarmReconciliationWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        return try {
+            if (ReminderScheduler(applicationContext).drain()) Result.success()
+            else if (runAttemptCount < 5) Result.retry() else Result.failure()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error parsing or scheduling alarms for occurrence: ${occurrence.title}", e)
-        }
-    }
-
-    /**
-     * Cancels all scheduled alarms for the given [ReminderOccurrence].
-     */
-    fun cancelOccurrenceAlarms(occurrence: ReminderOccurrence) {
-        cancelOccurrenceAlarms(occurrence.id)
-    }
-
-    // Legacy alerts without an occurrence have no row on which to persist a snooze.
-    fun snoozeLegacyReminder(reminder: Reminder, deadlineMs: Long) {
-        cancelAlarms(reminder)
-        scheduleAlarm(reminder, deadlineMs, getRequestCode(reminder.id, STAGE_DUE_NOW), STAGE_DUE_NOW)
-    }
-
-    /**
-     * Cancels all scheduled alarms for a given occurrence ID.
-     */
-    fun cancelOccurrenceAlarms(occurrenceId: String) {
-        cancelAlarm(getRequestCode(occurrenceId, STAGE_7_DAYS))
-        cancelAlarm(getRequestCode(occurrenceId, STAGE_24_HOURS))
-        cancelAlarm(getRequestCode(occurrenceId, STAGE_DUE_NOW))
-        Log.d(TAG, "Cancelled warning cascade for occurrence ID: '$occurrenceId'")
-    }
-
-    /**
-     * Schedules warning alarms for a legacy V1 [Reminder] template based on its alert stage configuration.
-     */
-    @SuppressLint("ScheduleExactAlarm")
-    fun scheduleAlarms(reminder: Reminder) {
-        if (!reminder.isActive) {
-            cancelAlarms(reminder)
-            return
-        }
-
-        try {
-            val dateTimeStr = "${reminder.date} ${reminder.time}"
-            val eventDateTime = LocalDateTime.parse(dateTimeStr, formatter)
-            val eventEpochMs = eventDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val currentTimeMs = System.currentTimeMillis()
-
-            // 1. Stage: 7 Days Before
-            val sevenDaysBeforeMs = eventDateTime.minusDays(7).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (reminder.notify7Days && sevenDaysBeforeMs > currentTimeMs) {
-                scheduleAlarm(
-                    reminder = reminder,
-                    triggerTimeMs = sevenDaysBeforeMs,
-                    requestCode = getRequestCode(reminder.id, STAGE_7_DAYS),
-                    stage = STAGE_7_DAYS
-                )
-            } else {
-                cancelAlarm(getRequestCode(reminder.id, STAGE_7_DAYS))
-            }
-
-            // 2. Stage: 24 Hours Before
-            val twentyFourHoursBeforeMs = eventDateTime.minusHours(24).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (reminder.notify24Hours && twentyFourHoursBeforeMs > currentTimeMs) {
-                scheduleAlarm(
-                    reminder = reminder,
-                    triggerTimeMs = twentyFourHoursBeforeMs,
-                    requestCode = getRequestCode(reminder.id, STAGE_24_HOURS),
-                    stage = STAGE_24_HOURS
-                )
-            } else {
-                cancelAlarm(getRequestCode(reminder.id, STAGE_24_HOURS))
-            }
-
-            // 3. Stage: Due Now
-            if (reminder.notifyDueNow && eventEpochMs > currentTimeMs) {
-                scheduleAlarm(
-                    reminder = reminder,
-                    triggerTimeMs = eventEpochMs,
-                    requestCode = getRequestCode(reminder.id, STAGE_DUE_NOW),
-                    stage = STAGE_DUE_NOW
-                )
-            } else {
-                cancelAlarm(getRequestCode(reminder.id, STAGE_DUE_NOW))
-            }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "Error parsing or scheduling alarms for reminder: ${reminder.title}", e)
-        }
-    }
-
-    /**
-     * Cancels all scheduled alarms for the given V1 [Reminder].
-     */
-    fun cancelAlarms(reminder: Reminder) {
-        cancelAlarm(getRequestCode(reminder.id, STAGE_7_DAYS))
-        cancelAlarm(getRequestCode(reminder.id, STAGE_24_HOURS))
-        cancelAlarm(getRequestCode(reminder.id, STAGE_DUE_NOW))
-        Log.d(TAG, "Cancelled warning cascade for: '${reminder.title}'")
-    }
-
-    /**
-     * Helper to schedule an individual occurrence alarm.
-     */
-    @SuppressLint("ScheduleExactAlarm")
-    private fun scheduleOccurrenceAlarm(
-        occurrence: ReminderOccurrence,
-        triggerTimeMs: Long,
-        requestCode: Int,
-        stage: String,
-        snoozeDeadlineMs: Long? = null
-    ) {
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
-            snoozeDeadlineMs?.let { putExtra(EXTRA_SNOOZE_DEADLINE_MS, it) }
-            putExtra(EXTRA_OCCURRENCE_ID, occurrence.id)
-            putExtra(EXTRA_TEMPLATE_ID, occurrence.templateId ?: "")
-            putExtra(EXTRA_REMINDER_ID, occurrence.id)
-            putExtra(EXTRA_REMINDER_TITLE, occurrence.title)
-            putExtra(EXTRA_ALARM_STAGE, stage)
-            putExtra(EXTRA_REMINDER_PRIORITY, occurrence.priority)
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-
-        if (canScheduleExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pendingIntent)
-        } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pendingIntent)
-        }
-
-        Log.d(TAG, "Scheduled occurrence $stage for '${occurrence.title}' (ID: $requestCode, Exact: $canScheduleExact)")
-    }
-
-    /**
-     * Helper to schedule an individual legacy reminder alarm.
-     */
-    @SuppressLint("ScheduleExactAlarm")
-    private fun scheduleAlarm(
-        reminder: Reminder,
-        triggerTimeMs: Long,
-        requestCode: Int,
-        stage: String
-    ) {
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
-            putExtra(EXTRA_OCCURRENCE_ID, reminder.id)
-            putExtra(EXTRA_TEMPLATE_ID, reminder.id)
-            putExtra(EXTRA_REMINDER_ID, reminder.id)
-            putExtra(EXTRA_REMINDER_TITLE, reminder.title)
-            putExtra(EXTRA_ALARM_STAGE, stage)
-            putExtra(EXTRA_REMINDER_PRIORITY, reminder.priority)
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-
-        if (canScheduleExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pendingIntent)
-        } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTimeMs, pendingIntent)
-        }
-
-        Log.d(TAG, "Scheduled $stage for '${reminder.title}' (ID: $requestCode, Exact: $canScheduleExact)")
-    }
-
-    /**
-     * Helper to cancel an individual alarm.
-     */
-    private fun cancelAlarm(requestCode: Int) {
-        val intent = Intent(context, AlarmReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        )
-        if (pendingIntent != null) {
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
+            Log.e("ReminderScheduler", "Deferred alarm reconciliation failed", e)
+            if (runAttemptCount < 5) Result.retry() else Result.failure()
         }
     }
 }
