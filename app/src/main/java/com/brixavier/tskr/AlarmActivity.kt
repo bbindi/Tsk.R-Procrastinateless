@@ -369,10 +369,18 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             }
                         }
                     } else null,
+                    snoozeLabel = if (delivery.identity.kind == "occurrence") "Snooze or reschedule" else "Give me 5 minutes",
                     onSnooze = {
                         if (!isCompletingState && !isCompletedState) {
-                            scope.launch {
-                                scheduler.performAction(delivery, snooze = true)
+                            lifecycleScope.launch {
+                                if (delivery.identity.kind == "occurrence") {
+                                    if (scheduler.isCurrent(delivery)) {
+                                        val options = Intent(this@AlarmActivity, MainActivity::class.java).apply {
+                                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        }
+                                        startActivity(delivery.bind(options, MainActivity.SCHEDULE_OPTIONS_ROUTE))
+                                    }
+                                } else scheduler.performAction(delivery, snooze = true)
                                 dismissAlarm()
                             }
                         }
@@ -647,6 +655,7 @@ fun AlarmScreen(
     isCompleting: Boolean = false,
     onStartNow: () -> Unit,
     onStartActivity: (() -> Unit)? = null,
+    snoozeLabel: String = "Give me 5 minutes",
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -955,7 +964,7 @@ fun AlarmScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            text = "😅 Give Me 5 Minutes",
+                            text = snoozeLabel,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold
                         )

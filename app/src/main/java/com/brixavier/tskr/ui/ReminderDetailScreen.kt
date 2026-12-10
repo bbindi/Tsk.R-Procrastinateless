@@ -30,6 +30,7 @@ fun ReminderDetailScreen(
     personalityEngine: PersonalityEngine,
     onEvent: (ReminderEvent) -> Unit,
     onEditTask: (String) -> Unit = {},
+    schedulingControls: @Composable () -> Unit = {},
     activityControls: @Composable () -> Unit = {},
     onBack: () -> Unit
 ) {
@@ -327,6 +328,8 @@ fun ReminderDetailScreen(
                     }
                 }
             }
+
+            if (item.isPending()) schedulingControls()
 
             // Checklist / Steps Breakdown
             if (item.subTasksRaw.isNotBlank()) {

@@ -14,7 +14,9 @@ import com.brixavier.tskr.model.ReminderOccurrence
 import com.brixavier.tskr.model.ReminderUiItem
 import com.brixavier.tskr.model.WeeklyProgress
 import com.brixavier.tskr.model.WeeklyProgressCalculator
+import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
+import com.brixavier.tskr.model.futureOccurrenceEpoch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -493,26 +495,42 @@ class ReminderBloc(
     }
 
     private suspend fun handleSnoozeReminder(occurrenceId: String) {
-        withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            reminderDao.snoozeOccurrenceNotification(occurrenceId, now + 5 * 60_000L, now) ?: return@withContext
-            reminderScheduler.reconcile()
-
-            emitNotification(
-                message = "Snoozed for 5 minutes.",
-                personalityAction = ActionType.TASK_SNOOZED
-            )
-            updateWidget()
-        }
+        snoozeOccurrence(occurrenceId, System.currentTimeMillis() + 300_000L)
     }
 
-    suspend fun rescheduleOccurrence(id: String, date: java.time.LocalDate, time: java.time.LocalTime): Boolean =
+    suspend fun snoozeOccurrence(id: String, deadlineMs: Long, alert: AlarmDelivery? = null): Boolean =
         withContext(Dispatchers.IO) {
-            reminderDao.rescheduleOccurrence(id, date, time) ?: return@withContext false
-            reminderScheduler.reconcile()
+            if (alert != null) {
+                if (alert.identity.ownerId != id || alert.identity.kind != "occurrence" ||
+                    !reminderScheduler.performAction(alert, snooze = true, snoozeUntilMs = deadlineMs)
+                ) return@withContext false
+            } else {
+                reminderDao.snoozeOccurrenceNotification(id, deadlineMs, System.currentTimeMillis())
+                    ?: return@withContext false
+                reminderScheduler.reconcile()
+            }
+            emitNotification(message = "Reminder snoozed.", personalityAction = ActionType.TASK_SNOOZED)
             updateWidget()
             true
         }
+
+    suspend fun rescheduleOccurrence(
+        id: String,
+        date: java.time.LocalDate,
+        time: java.time.LocalTime,
+        alert: AlarmDelivery? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (alert != null) {
+            if (alert.identity.ownerId != id || !reminderScheduler.moveFromAlert(alert, date, time)) return@withContext false
+        } else {
+            if (futureOccurrenceEpoch(date, time, System.currentTimeMillis()) == null) return@withContext false
+            reminderDao.rescheduleOccurrence(id, date, time) ?: return@withContext false
+            reminderScheduler.reconcile()
+        }
+        emitNotification("Task rescheduled.")
+        updateWidget()
+        true
+    }
 
     private suspend fun handleToggleChecklistItem(occurrenceId: String, stepIndex: Int, isChecked: Boolean) {
         withContext(Dispatchers.IO) {

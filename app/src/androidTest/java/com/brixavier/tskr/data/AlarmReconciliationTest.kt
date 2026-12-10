@@ -123,6 +123,40 @@ class AlarmReconciliationTest {
         }
     }
 
+    @Test fun chosenSnoozeAndMoveConsumeOnlyTheCurrentAlert() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, ReminderDatabase::class.java)
+            .addCallback(ReminderDatabase.ALARM_SCHEMA_CALLBACK).build()
+        val dao = db.reminderDao()
+        val start = LocalDateTime.now().plusDays(1).withSecond(0).withNano(0)
+        val now = System.currentTimeMillis()
+        val scheduler = ReminderScheduler(context, db) { now }
+        val row = ReminderOccurrence(id = "g03-alert", title = "Synthetic alert",
+            date = start.toLocalDate().toString(), time = start.toLocalTime().toString(),
+            nominalRecurrenceDate = start.toLocalDate().toString(), subTasksRaw = "[x] Keep")
+        val id = AlarmIdentity("occurrence", row.id, AlarmPurpose.DUE)
+        try {
+            dao.insertOccurrence(row)
+            val current = db.alarmDao().state(id.kind, id.ownerId)!!
+            db.alarmDao().claim(id.kind, id.ownerId, current.generation, id.purpose.bit)
+            val alert = AlarmDelivery(id, current.generation)
+            val until = now + 900_000L
+            assertTrue(scheduler.performAction(alert, snooze = true, snoozeUntilMs = until))
+            assertEquals(row.copy(snoozedUntilMs = until, snoozeCount = 1), dao.getOccurrenceById(row.id))
+            val target = start.plusDays(2)
+            assertFalse(scheduler.moveFromAlert(alert, target.toLocalDate(), target.toLocalTime()))
+            val snoozeId = id.copy(purpose = AlarmPurpose.SNOOZE)
+            val snoozed = db.alarmDao().state(id.kind, id.ownerId)!!
+            db.alarmDao().claim(id.kind, id.ownerId, snoozed.generation, snoozeId.purpose.bit)
+            assertTrue(scheduler.moveFromAlert(AlarmDelivery(snoozeId, snoozed.generation), target.toLocalDate(), target.toLocalTime()))
+            assertEquals(row.copy(date = target.toLocalDate().toString(), time = target.toLocalTime().toString(), snoozeCount = 1),
+                dao.getOccurrenceById(row.id))
+        } finally {
+            dao.getOccurrenceById(row.id)?.let { dao.deleteOccurrence(it) }
+            scheduler.reconcile()
+            db.close()
+        }
+    }
+
     @Test fun templateOnlySnoozePersistsWithoutAnOccurrence() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, ReminderDatabase::class.java)
             .addCallback(ReminderDatabase.ALARM_SCHEMA_CALLBACK).build()

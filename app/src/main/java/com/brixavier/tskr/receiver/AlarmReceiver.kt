@@ -149,6 +149,14 @@ class AlarmReceiver : BroadcastReceiver() {
                         context, 0, delivery.bind(start, MainActivity.ACTIVITY_START_ROUTE), PendingIntent.FLAG_IMMUTABLE
                     ))
                 }
+                if (delivery.identity.kind == "occurrence") {
+                    val options = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    addAction(0, "Snooze…", PendingIntent.getActivity(
+                        context, 0, delivery.bind(options, MainActivity.SCHEDULE_OPTIONS_ROUTE), PendingIntent.FLAG_IMMUTABLE
+                    ))
+                }
                 if (Reminder.isImportant(priority)) {
                     setFullScreenIntent(fullScreenPendingIntent, true)
 
@@ -175,6 +183,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
                     addAction(completeAction)
 
+                }
+                if (isImportant && delivery.identity.kind != "occurrence") {
                     // Add direct "⏰ Snooze (+5m)" Notification Action for Important Reminders (V2-N.2-C)
                     val snoozeIntent = Intent(context, NotificationActionReceiver::class.java).apply {
                         action = NotificationActionReceiver.ACTION_SNOOZE

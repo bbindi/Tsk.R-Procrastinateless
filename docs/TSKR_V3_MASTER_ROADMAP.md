@@ -904,6 +904,16 @@ Pending task details offer Start Task. Home shows the active task with its curre
 
 Both debug APKs built. All 558 JVM tests and four selected Pixel_4 API 35 tests passed. The Room-backed Compose test verified untimed start, explicit switching to a timed session, check-in, Continue and Stop. The live smoke test verified Home management and starting from task details. Three existing Activity check delivery tests passed. Debug lint matched B-03 at 0 errors, 33 warnings and 3 hints. Follow-up Pixel_4 API 35 verification exercised Calendar, standard notification and Mission Mode Start end to end. Calendar started the exact pending recurring occurrence without a timer and preserved the completed occurrence. The standard notification started its exact occurrence for five minutes. Mission Mode was reached from a real important reminder and started its exact occurrence for ten minutes. Its Start Task control required scrolling on the test viewport. All three tasks were still pending after Start, and switching tasks required confirmation. The owner accepted B-04 as PASS WITH OBSERVATIONS and authorized G-03 flexible snooze and rescheduling UI.
 
+## G-03 · Flexible snooze and occurrence rescheduling
+
+The accepted B-04 checkpoint `b8171861e916bd2f82213619c63c98ef2351999f` was pushed and verified on GitHub's `v3-development`.
+
+Task details expose separate Snooze and Reschedule controls. Occurrence alerts and Mission Mode open the same options. Snooze offers 5, 15 and 30 minutes, an hour, later today, tomorrow, custom minutes, and custom local date and time. Reschedule asks for a future local date and time for the exact occurrence. Missing local times across daylight-saving transitions are rejected, and ambiguous times use the same earlier offset as ordinary alarms. A reminder opened from an alert validates the alarm generation again inside the transaction before changing its schedule.
+
+Snooze changes the alert deadline while keeping the Calendar commitment. Reschedule moves the commitment and clears its old snooze. Both reuse the existing persistence and reconciliation paths, leaving the series anchor, checklist and any active Activity Mode session in place. Legacy template-only alerts retain their existing five-minute action. No schema migration is needed. The owner accepted G-03 as PASS WITH OBSERVATIONS and authorized P1-01 integrated Phase 1 acceptance.
+
+Both debug APKs built. All 560 JVM tests and three selected Pixel_4 API 35 tests passed. The focused tests cover custom timing, daylight-saving gaps and overlaps, distinct UI actions, stale alarm generations, and an Activity Mode UI regression. Debug lint matched B-04 at 0 errors, 33 warnings and 3 hints. On Pixel_4, a 15-minute snooze kept the recurring occurrence's noon commitment. Rescheduling it moved the commitment to 4 p.m., cleared the snooze and kept the noon series anchor. A real standard notification snoozed for 30 minutes. A real important reminder opened Mission Mode, whose options moved the intended occurrence. Its options required scrolling.
+
 ## Release acceptance
 
 - Run populated upgrades from supported installed versions and clean installs. Verify preserved UUIDs, recurrence templates and history, Plans/notes/checklists, recoverable committed documents and database integrity. Never resolve an incompatibility with destructive migration.

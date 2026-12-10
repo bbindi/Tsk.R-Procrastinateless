@@ -22,6 +22,7 @@ import com.brixavier.tskr.model.ActivitySessionState
 import com.brixavier.tskr.model.ActivitySessionTime
 import com.brixavier.tskr.model.ActivitySessionToken
 import com.brixavier.tskr.model.ChangeActivitySessionResult
+import com.brixavier.tskr.model.futureOccurrenceEpoch
 import com.brixavier.tskr.receiver.AlarmReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -360,7 +361,7 @@ class ReminderScheduler(
         if (applied == 0) notifications.cancel(notificationTag(id), 0)
     }
 
-    suspend fun performAction(delivery: AlarmDelivery, snooze: Boolean): Boolean {
+    suspend fun performAction(delivery: AlarmDelivery, snooze: Boolean, snoozeUntilMs: Long? = null): Boolean {
         val id = delivery.identity
         val accepted = database.withTransaction {
             val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
@@ -370,14 +371,16 @@ class ReminderScheduler(
                 return@withTransaction false
             }
             val now = clock()
+            val until = snoozeUntilMs ?: now + 300_000L
+            if (snooze && until <= now) return@withTransaction false
             when {
                 id.kind == "occurrence" && snooze ->
-                    reminders.snoozeOccurrenceNotification(id.ownerId, now + 300_000L, now) != null
+                    reminders.snoozeOccurrenceNotification(id.ownerId, until, now) != null
                 id.kind == "occurrence" -> {
                     reminders.completeOccurrenceTransaction(id.ownerId, now)
                     true
                 }
-                snooze -> alarmDao.snoozeTemplate(id.ownerId, now + 300_000L) == 1
+                snooze -> alarmDao.snoozeTemplate(id.ownerId, until) == 1
                 else -> {
                     val reminder = reminders.getReminderById(id.ownerId) ?: return@withTransaction false
                     reminders.update(reminder.copy(isActive = false))
@@ -387,6 +390,19 @@ class ReminderScheduler(
         }
         if (accepted) reconcile()
         return accepted
+    }
+
+    suspend fun moveFromAlert(delivery: AlarmDelivery, date: java.time.LocalDate, time: java.time.LocalTime): Boolean {
+        val moved = database.withTransaction {
+            if (delivery.identity.kind != "occurrence" || !isCurrent(delivery) ||
+                futureOccurrenceEpoch(date, time, clock()) == null
+            ) {
+                return@withTransaction false
+            }
+            reminders.rescheduleOccurrence(delivery.identity.ownerId, date, time) != null
+        }
+        if (moved) reconcile()
+        return moved
     }
 
     suspend fun dismiss(delivery: AlarmDelivery) = reconciliation.withLock {

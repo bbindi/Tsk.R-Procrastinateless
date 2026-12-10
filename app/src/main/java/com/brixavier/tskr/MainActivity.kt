@@ -101,6 +101,7 @@ import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.PlanDetailScreen
 import com.brixavier.tskr.ui.PlanFilter
 import com.brixavier.tskr.ui.ActivityModeControls
+import com.brixavier.tskr.ui.OccurrenceScheduleControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_ADD_SHEET = "EXTRA_OPEN_ADD_SHEET"
+        const val SCHEDULE_OPTIONS_ROUTE = "schedule-options"
         const val ACTIVITY_START_ROUTE = "start-task"
         const val EXTRA_OPEN_REMINDER_ID = "EXTRA_OPEN_REMINDER_ID"
     }
@@ -369,6 +371,7 @@ class MainActivity : ComponentActivity() {
                             mutableStateOf(id)
                         }
 
+                        var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
                         var selectedPlanId by remember { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
@@ -459,13 +462,20 @@ class MainActivity : ComponentActivity() {
 
                         LaunchedEffect(navigationIntent) {
                             val request = navigationIntent ?: return@LaunchedEffect
-                            if (request.data?.getQueryParameter("route") == ACTIVITY_START_ROUTE) {
+                            val route = request.data?.getQueryParameter("route")
+                            if (route == ACTIVITY_START_ROUTE || route == SCHEDULE_OPTIONS_ROUTE) {
                                 val delivery = AlarmDelivery.read(request)
                                 if (delivery?.identity?.kind == "occurrence" &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
                                     selectedReminderId = delivery.identity.ownerId
-                                    startPromptId = delivery.identity.ownerId
+                                    if (route == ACTIVITY_START_ROUTE) {
+                                        startPromptId = delivery.identity.ownerId
+                                        scheduleAlert = null
+                                    } else {
+                                        startPromptId = null
+                                        scheduleAlert = delivery
+                                    }
                                 }
                                 request.data = null
                             } else {
@@ -599,6 +609,18 @@ class MainActivity : ComponentActivity() {
                                                 taskPreselectedReminderId = templateId
                                                 initialSheetShow = true
                                             },
+                                            schedulingControls = {
+                                                val alert = scheduleAlert?.takeIf { it.identity.ownerId == selectedUiItem.occurrenceId }
+                                                OccurrenceScheduleControls(
+                                                    task = selectedUiItem,
+                                                    openFromAlert = alert != null,
+                                                    onCloseAlert = { scheduleAlert = null },
+                                                    onSnooze = { reminderBloc.snoozeOccurrence(selectedUiItem.occurrenceId, it, alert) },
+                                                    onMove = { date, time ->
+                                                        reminderBloc.rescheduleOccurrence(selectedUiItem.occurrenceId, date, time, alert)
+                                                    }
+                                                )
+                                            },
                                             activityControls = {
                                                 ActivityModeControls(
                                                     lifecycle = reminderBloc.activityLifecycle,
@@ -611,6 +633,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onBack = {
                                                 startPromptId = null
+                                                scheduleAlert = null
                                                 selectedReminderId = null
                                             }
                                         )
