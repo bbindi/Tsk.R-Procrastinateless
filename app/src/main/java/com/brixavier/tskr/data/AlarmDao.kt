@@ -15,6 +15,9 @@ interface AlarmDao {
     """)
     suspend fun dirty(limit: Int, afterKind: String = "", afterId: String = ""): List<AlarmState>
 
+    @Query("UPDATE alarm_state SET dirty = 1 WHERE kind = :kind AND ownerId = :id")
+    suspend fun markDirty(kind: String, id: String)
+
     @Query("UPDATE alarm_state SET dirty = 1")
     suspend fun reapply()
 

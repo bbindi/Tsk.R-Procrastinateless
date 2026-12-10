@@ -1,5 +1,8 @@
 package com.brixavier.tskr.model
 
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -59,6 +62,13 @@ data class ActivitySessionTime(
     init {
         require(epochMs >= 0 && elapsedRealtimeMs >= 0)
         require(bootCount == null || bootCount >= 0)
+    }
+
+    companion object {
+        fun now(context: Context): ActivitySessionTime {
+            val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+            return ActivitySessionTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot.takeIf { it >= 0 })
+        }
     }
 
     internal fun accepts(durationMs: Long?): Boolean =

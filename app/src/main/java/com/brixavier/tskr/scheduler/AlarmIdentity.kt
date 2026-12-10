@@ -7,7 +7,8 @@ enum class AlarmPurpose(val stage: String, val bit: Int) {
     ADVANCE_WEEK(ReminderScheduler.STAGE_7_DAYS, 1),
     ADVANCE_DAY(ReminderScheduler.STAGE_24_HOURS, 2),
     DUE(ReminderScheduler.STAGE_DUE_NOW, 4),
-    SNOOZE(ReminderScheduler.STAGE_DUE_NOW, 8)
+    SNOOZE(ReminderScheduler.STAGE_DUE_NOW, 8),
+    ACTIVITY_CHECK("ACTIVITY_CHECK", 16)
 }
 
 data class AlarmIdentity(val kind: String, val ownerId: String, val purpose: AlarmPurpose) {
@@ -18,8 +19,9 @@ data class AlarmIdentity(val kind: String, val ownerId: String, val purpose: Ala
         fun parse(uri: Uri?): AlarmIdentity? {
             if (uri?.scheme != "tskr" || uri.authority != "alarm") return null
             val parts = uri.pathSegments
-            if (parts.size != 4 || parts[0] != "v1" || parts[1] !in setOf("occurrence", "template")) return null
+            if (parts.size != 4 || parts[0] != "v1" || parts[1] !in setOf("occurrence", "template", "activity")) return null
             val purpose = AlarmPurpose.entries.firstOrNull { it.name == parts[3] } ?: return null
+            if ((parts[1] == "activity") != (purpose == AlarmPurpose.ACTIVITY_CHECK)) return null
             return AlarmIdentity(parts[1], parts[2], purpose)
         }
     }

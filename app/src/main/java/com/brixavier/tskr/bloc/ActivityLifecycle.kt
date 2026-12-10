@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 class ActivityLifecycle(
     private val dao: ReminderDao,
     private val clock: () -> ActivitySessionTime,
+    private val onChanged: suspend () -> Unit = {},
     private val onCompleted: suspend (String, ReminderOccurrence?) -> Unit
 ) {
     val activeSession = dao.observeActiveSession()
@@ -36,7 +37,9 @@ class ActivityLifecycle(
     }
 
     private suspend fun <T> operation(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
+        val result = block()
+        if (result is StartActivitySessionResult.Started || result is ChangeActivitySessionResult.Changed) onChanged()
+        Result.success(result)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (failure: Exception) {

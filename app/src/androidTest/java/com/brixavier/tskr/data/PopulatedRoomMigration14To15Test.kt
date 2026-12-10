@@ -49,6 +49,9 @@ class PopulatedRoomMigration14To15Test {
     @Test
     fun populatedV17Database_initializesOnlyLiveAlarmOwners() = verifyPopulatedUpgrade(17)
 
+    @Test
+    fun populatedV18Database_initializesActivityCheckLedger() = verifyPopulatedUpgrade(18)
+
     private fun seedPreAlarmSchema(version: Int, untimed: Boolean) {
         val configuration = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(testDbName)
@@ -68,7 +71,8 @@ class PopulatedRoomMigration14To15Test {
                         ('active', 'occ-v14-1', 'CHECK_DUE', 1, 1000, 1000, 2000, 2000, 1, NULL, NULL, 3),
                         ('terminal', 'occ-recoverable', 'ENDED', NULL, 500, NULL, NULL, NULL, NULL, 750, 'COMPLETED', 1)
                     """.trimIndent())
-                    if (version == 17) MIGRATION_16_17.migrate(db)
+                    if (version >= 17) MIGRATION_16_17.migrate(db)
+                    if (version >= 18) MIGRATION_17_18.migrate(db)
                     if (untimed) {
                         db.execSQL("""
                             UPDATE activity_sessions
@@ -262,7 +266,7 @@ class PopulatedRoomMigration14To15Test {
 
         // 2. Open through the production migrations and validate the resulting schema with Room.
         val roomDb = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
             .allowMainThreadQueries()
             .build()
 
@@ -313,6 +317,8 @@ class PopulatedRoomMigration14To15Test {
                 assertEquals("occ-v14-1", active.occurrenceId)
                 assertEquals(2_000L.takeUnless { untimed }, active.checkDeadlineElapsedMs)
                 assertEquals(3, active.revision)
+                if (untimed) assertNull(roomDb.alarmDao().state("activity", active.id))
+                else assertEquals(16, roomDb.alarmDao().state("activity", active.id)!!.claimed)
                 assertNull(dao.getActivitySession("terminal")!!.estimatedDurationMs)
                 val moved = dao.rescheduleOccurrence(occ.id, java.time.LocalDate.parse("2026-12-27"), java.time.LocalTime.NOON)!!
                 assertNull(moved.nominalRecurrenceDate)
@@ -347,9 +353,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 18
+        // Verify PRAGMA user_version is now 19
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(18, checkDb.version)
+        assertEquals(19, checkDb.version)
         checkDb.close()
     }
 }

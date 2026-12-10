@@ -43,6 +43,47 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        installActivityAlarmTriggers(db)
+        db.execSQL("""
+            INSERT INTO alarm_state
+            SELECT 'activity', id, lower(hex(randomblob(16))), 1,
+                CASE WHEN state = 'CHECK_DUE' THEN 16 ELSE 0 END, 0, NULL
+            FROM activity_sessions
+            WHERE activeSlot = 1 AND (state = 'CHECK_DUE' OR checkDeadlineEpochMs IS NOT NULL)
+        """.trimIndent())
+    }
+}
+
+fun installActivityAlarmTriggers(db: SupportSQLiteDatabase) {
+    // CHECK_DUE is itself the durable claim, committed with the session transition.
+    val replace = """
+        DELETE FROM alarm_state WHERE kind = 'activity' AND ownerId = NEW.id;
+        INSERT INTO alarm_state VALUES ('activity', NEW.id, lower(hex(randomblob(16))), 1,
+            CASE WHEN NEW.state = 'CHECK_DUE' THEN 16 ELSE 0 END, 0, NULL);
+    """.trimIndent()
+    db.execSQL("""
+        CREATE TRIGGER IF NOT EXISTS alarm_activity_insert AFTER INSERT ON activity_sessions
+        WHEN NEW.activeSlot = 1 AND (NEW.state = 'CHECK_DUE' OR NEW.checkDeadlineEpochMs IS NOT NULL)
+        BEGIN $replace END
+    """.trimIndent())
+    db.execSQL("""
+        CREATE TRIGGER IF NOT EXISTS alarm_activity_update AFTER UPDATE ON activity_sessions
+        WHEN (OLD.activeSlot = 1 AND (OLD.state = 'CHECK_DUE' OR OLD.checkDeadlineEpochMs IS NOT NULL))
+          OR (NEW.activeSlot = 1 AND (NEW.state = 'CHECK_DUE' OR NEW.checkDeadlineEpochMs IS NOT NULL))
+        BEGIN $replace END
+    """.trimIndent())
+    db.execSQL("""
+        CREATE TRIGGER IF NOT EXISTS alarm_activity_delete AFTER DELETE ON activity_sessions
+        WHEN OLD.activeSlot = 1 AND (OLD.state = 'CHECK_DUE' OR OLD.checkDeadlineEpochMs IS NOT NULL)
+        BEGIN
+            DELETE FROM alarm_state WHERE kind = 'activity' AND ownerId = OLD.id;
+            INSERT INTO alarm_state VALUES ('activity', OLD.id, lower(hex(randomblob(16))), 1, 0, 0, NULL);
+        END
+    """.trimIndent())
+}
+
 fun installAlarmTriggers(db: SupportSQLiteDatabase) {
     fun invalidate(kind: String, id: String) =
         """

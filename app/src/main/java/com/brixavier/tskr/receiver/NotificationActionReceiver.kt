@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.glance.appwidget.updateAll
+import com.brixavier.tskr.scheduler.ActivityCheckNotification
+import com.brixavier.tskr.scheduler.ActivityCheckRequest
 import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.widget.TskRWidget
@@ -22,6 +24,22 @@ class NotificationActionReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ActivityCheckNotification.ACTION) {
+            val request = ActivityCheckRequest.read(intent) ?: return
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    if (ReminderScheduler(context).actOnActivityCheck(request) && request.route == "complete") {
+                        TskRWidget().updateAll(context)
+                    }
+                } catch (failure: Exception) {
+                    Log.e("NotificationActionRx", "Activity check action failed", failure)
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
         val route = when (intent.action) {
             ACTION_COMPLETE -> "complete"
             ACTION_SNOOZE -> "snooze"

@@ -295,7 +295,7 @@ interface ReminderDao {
         return ChangeActivitySessionResult.Changed(updated)
     }
 
-    private suspend fun isSessionEligible(occurrenceId: String): Boolean {
+    suspend fun isSessionEligible(occurrenceId: String): Boolean {
         val occurrence = getOccurrenceById(occurrenceId) ?: return false
         if (!occurrence.isPending()) return false
         val templateId = occurrence.templateId

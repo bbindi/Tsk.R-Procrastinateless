@@ -165,12 +165,11 @@ class ReminderBloc(
     private val context: Context
 ) : ViewModel() {
 
-    val activityLifecycle = ActivityLifecycle(reminderDao, {
-        val boot = android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
-        com.brixavier.tskr.model.ActivitySessionTime(
-            System.currentTimeMillis(), android.os.SystemClock.elapsedRealtime(), boot.takeIf { it >= 0 }
-        )
-    }) { _, successor ->
+    val activityLifecycle = ActivityLifecycle(
+        reminderDao,
+        { com.brixavier.tskr.model.ActivitySessionTime.now(context) },
+        onChanged = { withContext(Dispatchers.IO) { reminderScheduler.reconcile() } }
+    ) { _, successor ->
         withContext(Dispatchers.IO) {
             finishOccurrenceCompletion(successor)
             updateWidget()

@@ -17,6 +17,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.brixavier.tskr.data.AlarmState
 import com.brixavier.tskr.data.ReminderDatabase
+import com.brixavier.tskr.model.ActivitySession
+import com.brixavier.tskr.model.ActivitySessionState
+import com.brixavier.tskr.model.ActivitySessionTime
+import com.brixavier.tskr.model.ActivitySessionToken
+import com.brixavier.tskr.model.ChangeActivitySessionResult
 import com.brixavier.tskr.receiver.AlarmReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -28,6 +33,7 @@ import java.util.concurrent.TimeUnit
 class ReminderScheduler(
     context: Context,
     private val database: ReminderDatabase = ReminderDatabase.getDatabase(context),
+    private val sessionClock: () -> ActivitySessionTime = { ActivitySessionTime.now(context) },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val context = context.applicationContext
@@ -106,7 +112,7 @@ class ReminderScheduler(
 
     suspend fun recoverOnForeground() {
         val exact = canScheduleExact()
-        val configuration = "${ZoneId.systemDefault().id}:$exact"
+        val configuration = "${ZoneId.systemDefault().id}:$exact:${ActivityCheckNotification.canPost(context)}"
         reconcile(recover = foregroundConfiguration.getAndSet(configuration) != configuration)
     }
 
@@ -160,6 +166,10 @@ class ReminderScheduler(
     }
 
     private suspend fun applyState(state: AlarmState) {
+        if (state.kind == "activity") {
+            applyActivityState(state)
+            return
+        }
         val current = database.withTransaction {
             if (alarmDao.state(state.kind, state.ownerId) != state) return@withTransaction null
             Pair(Unit, desired(state))
@@ -173,7 +183,7 @@ class ReminderScheduler(
         }
         retireLegacyAlarms(state.ownerId)
         val now = clock()
-        for (purpose in AlarmPurpose.entries) {
+        for (purpose in AlarmPurpose.entries.filter { it != AlarmPurpose.ACTIVITY_CHECK }) {
             val id = AlarmIdentity(state.kind, state.ownerId, purpose)
             val deadline = deadlines[purpose]
             val claimed = state.claimed and purpose.bit != 0
@@ -200,6 +210,10 @@ class ReminderScheduler(
         if (intent.action != ALARM_ACTION || intent.data != delivery.identity.uri()) return
         val id = delivery.identity
         val trigger = intent.getLongExtra(AlarmDelivery.EXTRA_TRIGGER_MS, Long.MIN_VALUE)
+        if (id.purpose == AlarmPurpose.ACTIVITY_CHECK) {
+            receiveActivityCheck(delivery, trigger)
+            return
+        }
         val claimed = database.withTransaction {
             val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
             if (state.generation != delivery.generation || clock() < trigger) return@withTransaction false
@@ -210,6 +224,125 @@ class ReminderScheduler(
             alarmDao.claim(id.kind, id.ownerId, state.generation, id.purpose.bit) == 1
         }
         if (claimed) reconcile()
+    }
+
+    private suspend fun applyActivityState(state: AlarmState) {
+        val id = AlarmIdentity("activity", state.ownerId, AlarmPurpose.ACTIVITY_CHECK)
+        val time = sessionClock()
+        val reconciled = database.withTransaction {
+            if (alarmDao.state(state.kind, state.ownerId)?.generation != state.generation) return@withTransaction null
+            var session = eligibleSession(state.ownerId)
+            if (session?.state == ActivitySessionState.WORKING && session.checkDeadlineEpochMs != null) {
+                val remaining = checkNotNull(session.remainingMs(time))
+                if (remaining == 0L) {
+                    reminders.markActivitySessionCheckDue(ActivitySessionToken(session.id, session.revision), time)
+                    session = eligibleSession(state.ownerId)
+                } else if (time.bootCount != null && time.bootCount != session.checkDeadlineBootCount &&
+                    remaining <= Long.MAX_VALUE - time.elapsedRealtimeMs
+                ) {
+                    session = session.copy(
+                        checkDeadlineElapsedMs = time.elapsedRealtimeMs + remaining,
+                        checkDeadlineBootCount = time.bootCount
+                    )
+                    reminders.updateActivitySession(session)
+                }
+            }
+            checkNotNull(alarmDao.state(state.kind, state.ownerId)) to session
+        } ?: return
+        val (current, session) = reconciled
+        when {
+            session == null || session.checkDeadlineEpochMs == null && session.state != ActivitySessionState.CHECK_DUE -> {
+                cancel(id)
+                notifications.cancel(notificationTag(id), 0)
+                alarmDao.remove(id.kind, id.ownerId, current.generation)
+                return
+            }
+            session.state == ActivitySessionState.CHECK_DUE -> {
+                cancel(id)
+                if (current.published and id.purpose.bit == 0 && ActivityCheckNotification.canPost(context)) {
+                    val occurrence = reminders.getOccurrenceById(session.occurrenceId)
+                    val latest = alarmDao.state(id.kind, id.ownerId)
+                    if (occurrence?.isPending() == true && latest?.generation == current.generation &&
+                        latest.published and id.purpose.bit == 0
+                    ) {
+                        ActivityCheckNotification.publish(context, AlarmDelivery(id, current.generation), session, occurrence.title)
+                        if (ActivityCheckNotification.canPost(context) &&
+                            alarmDao.published(id.kind, id.ownerId, current.generation, id.purpose.bit) == 0
+                        ) {
+                            notifications.cancel(notificationTag(id), 0)
+                        }
+                    }
+                }
+            }
+            else -> {
+                notifications.cancel(notificationTag(id), 0)
+                val elapsed = session.checkDeadlineBootCount != null && session.checkDeadlineBootCount == time.bootCount
+                val deadline = if (elapsed) session.checkDeadlineElapsedMs else session.checkDeadlineEpochMs
+                schedule(id, current.generation, checkNotNull(deadline), elapsed, time)
+            }
+        }
+        alarmDao.applied(id.kind, id.ownerId, current.generation, current.claimed)
+    }
+
+    private suspend fun eligibleSession(id: String): ActivitySession? =
+        reminders.getActivitySession(id)?.takeIf {
+            it.state != ActivitySessionState.ENDED && reminders.isSessionEligible(it.occurrenceId)
+        }
+
+    private suspend fun receiveActivityCheck(delivery: AlarmDelivery, trigger: Long) {
+        val id = delivery.identity
+        val accepted = database.withTransaction {
+            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+            val session = eligibleSession(id.ownerId) ?: return@withTransaction false
+            if (state.generation != delivery.generation || session.state != ActivitySessionState.WORKING) {
+                return@withTransaction false
+            }
+            val time = sessionClock()
+            val elapsed = session.checkDeadlineBootCount != null && session.checkDeadlineBootCount == time.bootCount
+            val deadline = if (elapsed) session.checkDeadlineElapsedMs else session.checkDeadlineEpochMs
+            if (deadline != trigger) return@withTransaction false
+            reminders.markActivitySessionCheckDue(ActivitySessionToken(session.id, session.revision), time)
+            alarmDao.markDirty(id.kind, id.ownerId)
+            true
+        }
+        if (accepted) reconcile()
+    }
+
+    suspend fun activityCheckSession(request: ActivityCheckRequest): ActivitySession? = database.withTransaction {
+        currentActivityCheck(request)
+    }
+
+    private suspend fun currentActivityCheck(request: ActivityCheckRequest): ActivitySession? {
+        val id = request.delivery.identity
+        if (id.kind != "activity" || id.purpose != AlarmPurpose.ACTIVITY_CHECK) return null
+        val state = alarmDao.state(id.kind, id.ownerId) ?: return null
+        if (state.generation != request.delivery.generation || state.claimed and id.purpose.bit == 0) return null
+        return eligibleSession(id.ownerId)?.takeIf {
+            it.state == ActivitySessionState.CHECK_DUE && it.revision == request.revision &&
+                it.occurrenceId == request.occurrenceId
+        }
+    }
+
+    suspend fun actOnActivityCheck(request: ActivityCheckRequest, durationMs: Long? = null): Boolean {
+        val accepted = database.withTransaction {
+            val session = currentActivityCheck(request) ?: return@withTransaction false
+            val token = ActivitySessionToken(session.id, session.revision)
+            val now = sessionClock()
+            when (request.route) {
+                "complete" -> reminders.completeActivityTransaction(token, now.epochMs).first is ChangeActivitySessionResult.Changed
+                "continue" -> reminders.continueActivitySession(token) is ChangeActivitySessionResult.Changed
+                "stop" -> reminders.stopActivitySession(token, now) is ChangeActivitySessionResult.Changed
+                "extend" -> durationMs != null &&
+                    reminders.extendActivitySession(token, durationMs, now) is ChangeActivitySessionResult.Changed
+                "dismiss" -> {
+                    val id = request.delivery.identity
+                    alarmDao.published(id.kind, id.ownerId, request.delivery.generation, id.purpose.bit) == 1
+                }
+                else -> false
+            }
+        }
+        if (accepted) reconcile()
+        return accepted
     }
 
     private suspend fun publish(delivery: AlarmDelivery) {
@@ -269,23 +402,31 @@ class ReminderScheduler(
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
 
     @SuppressLint("ScheduleExactAlarm")
-    private fun schedule(id: AlarmIdentity, generation: String, trigger: Long) {
+    private fun schedule(
+        id: AlarmIdentity,
+        generation: String,
+        trigger: Long,
+        elapsed: Boolean = false,
+        sessionTime: ActivitySessionTime? = null
+    ) {
         val intent = alarmIntent(id).putExtra(AlarmDelivery.EXTRA_GENERATION, generation)
             .putExtra(AlarmDelivery.EXTRA_TRIGGER_MS, trigger)
         // Cancel the preceding token so an in-flight broadcast keeps its original immutable extras.
         val delivery = PendingIntent.getBroadcast(context, 0, intent,
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val at = maxOf(clock(), trigger)
+        val now = if (elapsed) checkNotNull(sessionTime).elapsedRealtimeMs else sessionTime?.epochMs ?: clock()
+        val at = maxOf(now, trigger)
+        val type = if (elapsed) AlarmManager.ELAPSED_REALTIME_WAKEUP else AlarmManager.RTC_WAKEUP
         val exact = canScheduleExact()
         if (exact) {
             try {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, delivery)
+                alarms.setExactAndAllowWhileIdle(type, at, delivery)
                 return
             } catch (failure: SecurityException) {
                 if (canScheduleExact()) throw failure
             }
         }
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, delivery)
+        alarms.setAndAllowWhileIdle(type, at, delivery)
     }
 
     private fun retireLegacyAlarms(ownerId: String) {
