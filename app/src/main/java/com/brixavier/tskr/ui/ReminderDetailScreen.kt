@@ -30,6 +30,7 @@ fun ReminderDetailScreen(
     personalityEngine: PersonalityEngine,
     onEvent: (ReminderEvent) -> Unit,
     onEditTask: (String) -> Unit = {},
+    activityControls: @Composable () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -131,23 +132,26 @@ fun ReminderDetailScreen(
                         .padding(horizontal = 24.dp, vertical = 12.dp)
                 ) {
                     if (item.isPending()) {
-                        Button(
-                            onClick = {
-                                onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, false))
-                                onBack()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Complete Task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            activityControls()
+                            Button(
+                                onClick = {
+                                    onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, false))
+                                    onBack()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Complete Task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
                         }
                     } else {
                         OutlinedButton(

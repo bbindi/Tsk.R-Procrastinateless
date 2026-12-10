@@ -1103,6 +1103,7 @@ fun DayViewTimeline(
     dayItems: List<CalendarItem>,
     state: ReminderState,
     onReminderClick: (Reminder) -> Unit,
+    onOpenOccurrence: ((String) -> Unit)? = null,
     onEvent: (ReminderEvent) -> Unit
 ) {
     val sortedDayItems = remember(dayItems) {
@@ -1186,7 +1187,11 @@ fun DayViewTimeline(
                                         subTasksRaw = item.subTasksRaw
                                     ),
                                     plans = state.plans,
-                                    onClick = { onReminderClick(masterTemplate) },
+                                    onClick = {
+                                        if (item.occurrenceId != null && onOpenOccurrence != null) {
+                                            onOpenOccurrence(item.occurrenceId)
+                                        } else onReminderClick(masterTemplate)
+                                    },
                                     onToggle = { isActive ->
                                         onEvent(ReminderEvent.ToggleReminder(item.occurrenceId ?: masterTemplate.id, isActive))
                                     },
@@ -1213,6 +1218,7 @@ fun CalendarPage(
     adManager: AdManager? = null,
     onEvent: (ReminderEvent) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
+    onOpenOccurrence: ((String) -> Unit)? = null,
     onOpenSettings: () -> Unit
 ) {
     var viewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
@@ -1414,6 +1420,7 @@ fun CalendarPage(
             dayItems = dayItems,
             state = state,
             onReminderClick = onReminderClick,
+            onOpenOccurrence = onOpenOccurrence,
             onEvent = onEvent
         )
     }
@@ -1457,6 +1464,8 @@ fun ReminderScreen(
     selectedPlanFilter: PlanFilter = PlanFilter.ACTIVE,
     onPlanFilterSelected: (PlanFilter) -> Unit = {},
     onTabSelected: (Screen) -> Unit = {},
+    activeActivity: @Composable () -> Unit = {},
+    onOpenOccurrence: ((String) -> Unit)? = null,
     onSheetClosed: () -> Unit = {}
 ) {
     if (state == null) {
@@ -1644,6 +1653,14 @@ fun ReminderScreen(
                             }
                         }
 
+                        if (state.activeSession != null) item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Box(Modifier.fillMaxWidth().padding(16.dp)) { activeActivity() }
+                            }
+                        }
                         // 2. Weekly Progress Card (Hero Container)
                         item {
                             val wp = state.weeklyProgress
@@ -1879,8 +1896,12 @@ fun ReminderScreen(
                                     upcomingItems.forEach { item ->
                                         Surface(
                                             onClick = {
-                                                val tmpl = state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
-                                                if (tmpl != null) onReminderClick(tmpl)
+                                                if (onOpenOccurrence != null) {
+                                                    onOpenOccurrence(item.occurrenceId)
+                                                } else {
+                                                    state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
+                                                        ?.let(onReminderClick)
+                                                }
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1966,8 +1987,12 @@ fun ReminderScreen(
                                     recurringItems.forEach { item ->
                                         Surface(
                                             onClick = {
-                                                val tmpl = state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
-                                                if (tmpl != null) onReminderClick(tmpl)
+                                                if (onOpenOccurrence != null) {
+                                                    onOpenOccurrence(item.occurrenceId)
+                                                } else {
+                                                    state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
+                                                        ?.let(onReminderClick)
+                                                }
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -2184,7 +2209,8 @@ fun ReminderScreen(
                     )
                 }
                 Screen.Calendar -> {
-                    CalendarPage(state = state, personalityEngine = personalityEngine, onEvent = onEvent, onOpenSettings = { currentScreen = Screen.Settings })
+                    CalendarPage(state = state, personalityEngine = personalityEngine, onEvent = onEvent,
+                        onReminderClick = onReminderClick, onOpenOccurrence = onOpenOccurrence, onOpenSettings = { currentScreen = Screen.Settings })
                 }
                 Screen.Settings -> {
                     SettingsPage(

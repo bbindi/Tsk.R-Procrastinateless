@@ -93,12 +93,14 @@ import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.PersonalityIntensity
 import androidx.lifecycle.lifecycleScope
+import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
 import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.PlanDetailScreen
 import com.brixavier.tskr.ui.PlanFilter
+import com.brixavier.tskr.ui.ActivityModeControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_ADD_SHEET = "EXTRA_OPEN_ADD_SHEET"
+        const val ACTIVITY_START_ROUTE = "start-task"
         const val EXTRA_OPEN_REMINDER_ID = "EXTRA_OPEN_REMINDER_ID"
     }
 
@@ -136,7 +139,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        navigationIntent = intent
     }
+
+    private var navigationIntent by mutableStateOf<Intent?>(null)
 
     private val isExactAlarmAllowed = mutableStateOf(true)
     private val isBatteryOptimizationIgnored = mutableStateOf(true)
@@ -266,6 +272,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        navigationIntent = intent
         WindowCompat.enableEdgeToEdge(window)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = true
@@ -362,6 +369,7 @@ class MainActivity : ComponentActivity() {
                             mutableStateOf(id)
                         }
 
+                        var startPromptId by remember { mutableStateOf<String?>(null) }
                         var selectedPlanId by remember { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
                         var showPlanSheet by remember { mutableStateOf(false) }
@@ -449,13 +457,26 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        LaunchedEffect(intent) {
-                            val newId = intent.getStringExtra(EXTRA_OPEN_REMINDER_ID)
-                            if (newId != null) {
-                                selectedReminderId = newId
-                                intent.removeExtra(EXTRA_OPEN_REMINDER_ID)
+                        LaunchedEffect(navigationIntent) {
+                            val request = navigationIntent ?: return@LaunchedEffect
+                            if (request.data?.getQueryParameter("route") == ACTIVITY_START_ROUTE) {
+                                val delivery = AlarmDelivery.read(request)
+                                if (delivery?.identity?.kind == "occurrence" &&
+                                    ReminderScheduler(this@MainActivity).isCurrent(delivery)
+                                ) {
+                                    selectedReminderId = delivery.identity.ownerId
+                                    startPromptId = delivery.identity.ownerId
+                                }
+                                request.data = null
+                            } else {
+                                request.getStringExtra(EXTRA_OPEN_REMINDER_ID)?.let {
+                                    selectedReminderId = it
+                                    request.removeExtra(EXTRA_OPEN_REMINDER_ID)
+                                }
                             }
                         }
+                        val activeSession = state?.activeSession
+                        val activityTitle = state?.uiItems?.firstOrNull { it.occurrenceId == activeSession?.occurrenceId }?.title
 
                         // Preferred exact occurrence match -> fallback to template match for legacy intents
                         val selectedUiItem = remember(selectedReminderId, state?.uiItems) {
@@ -578,7 +599,20 @@ class MainActivity : ComponentActivity() {
                                                 taskPreselectedReminderId = templateId
                                                 initialSheetShow = true
                                             },
-                                            onBack = { selectedReminderId = null }
+                                            activityControls = {
+                                                ActivityModeControls(
+                                                    lifecycle = reminderBloc.activityLifecycle,
+                                                    active = activeSession,
+                                                    activeTitle = activityTitle,
+                                                    task = selectedUiItem,
+                                                    autoStart = startPromptId == selectedUiItem.occurrenceId,
+                                                    onStartPromptShown = { startPromptId = null }
+                                                )
+                                            },
+                                            onBack = {
+                                                startPromptId = null
+                                                selectedReminderId = null
+                                            }
                                         )
                                     } else if (targetKey.startsWith("plan_detail_") && selectedPlanId != null) {
                                         PlanDetailScreen(
@@ -638,6 +672,10 @@ class MainActivity : ComponentActivity() {
                                                 currentThemeMode = newMode
                                             },
                                             onReminderClick = { reminder -> selectedReminderId = reminder.id },
+                                            onOpenOccurrence = { selectedReminderId = it },
+                                            activeActivity = {
+                                                ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle)
+                                            },
                                             onPlanClick = { planId -> selectedPlanId = planId },
                                             selectedPlanFilter = selectedPlanFilter,
                                             onPlanFilterSelected = { filter -> selectedPlanFilter = filter },

@@ -141,6 +141,14 @@ class AlarmReceiver : BroadcastReceiver() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVibrate(longArrayOf(0, 500, 200, 500))
             .apply {
+                if (delivery.identity.kind == "occurrence" && stage == ReminderScheduler.STAGE_DUE_NOW) {
+                    val start = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    addAction(0, "Start Task", PendingIntent.getActivity(
+                        context, 0, delivery.bind(start, MainActivity.ACTIVITY_START_ROUTE), PendingIntent.FLAG_IMMUTABLE
+                    ))
+                }
                 if (Reminder.isImportant(priority)) {
                     setFullScreenIntent(fullScreenPendingIntent, true)
 

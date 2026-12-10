@@ -356,6 +356,19 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             }
                         }
                     },
+                    onStartActivity = if (occurrence?.isPending() == true) {
+                        {
+                            lifecycleScope.launch {
+                                if (scheduler.isCurrent(delivery)) {
+                                    val start = Intent(this@AlarmActivity, MainActivity::class.java).apply {
+                                        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    }
+                                    startActivity(delivery.bind(start, MainActivity.ACTIVITY_START_ROUTE))
+                                    dismissAlarm()
+                                }
+                            }
+                        }
+                    } else null,
                     onSnooze = {
                         if (!isCompletingState && !isCompletedState) {
                             scope.launch {
@@ -633,6 +646,7 @@ fun AlarmScreen(
     isCompleted: Boolean = false,
     isCompleting: Boolean = false,
     onStartNow: () -> Unit,
+    onStartActivity: (() -> Unit)? = null,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -924,6 +938,13 @@ fun AlarmScreen(
                 }
 
                 if (alarmStage == ReminderScheduler.STAGE_DUE_NOW && !isCompleted) {
+                    if (onStartActivity != null) {
+                        OutlinedButton(
+                            onClick = onStartActivity,
+                            enabled = !isCompleting,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        ) { Text("Start Task") }
+                    }
                     OutlinedButton(
                         onClick = onSnooze,
                         enabled = !isCompleting,
