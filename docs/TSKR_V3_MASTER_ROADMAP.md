@@ -726,7 +726,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 0 | TSKR-V3-FND-02 · Phase 1 Lifecycle and Alarm Contract | ACCEPTED | Owner accepted FND-02 with open decisions and authorized B-01. |
 | 1 | TSKR-V3-B-01 · Persist the Activity Mode session invariant | ACCEPTED | Owner accepted B-01 with observations. |
 | 1 | V3-B, V3-G | ACCEPTED | Owner accepted P1-01 integrated Phase 1 verification with observations. |
-| 2 | V3-C, V3-D | PLANNED | Stable Phase 1 lifecycle and alarms, approved period/time-zone and Plan progress semantics. |
+| 2 | TSKR-V3-C-01 · Work Periods foundation | ACCEPTED | Owner accepted the local range model and focused tests with observations. |
+| 2 | V3-C, V3-D integration | PLANNED | Owner-approved period ownership, time-zone and Plan progress semantics. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -929,6 +930,16 @@ Both debug APKs built. All 560 JVM tests and three selected Pixel_4 API 35 tests
 Both debug APKs built. All 562 JVM tests and 28 selected Pixel_4 API 35 instrumentation tests passed on the final runs with zero skips. One earlier JVM run failed on an existing Plan snackbar Undo assertion, which passed on the full rerun. The fault tests use in-memory Room fixtures after an intermittent Robolectric SQLite connection error with the file-backed fixture. Debug lint reported 0 errors, 33 warnings and 3 hints and matched the existing diagnostic baseline. The discrepancy with historical release lint remains open. The two debug test packages were removed from the emulator after the run.
 
 The gate covers the Phase 1 task lifecycle and local alarm behavior. The owner authorized C-01 as the first bounded Phase 2 work item.
+
+## C-01 · Work Periods foundation
+
+The owner accepted P1-01 as PASS WITH OBSERVATIONS. Its checkpoint `436ab6daf24ffba98e4b2e7af2a6275b19bd1c77` was pushed and verified on GitHub's `v3-development`.
+
+C-01 adds a local Work Period value model. Date-only periods include both calendar dates and support a single day. Timed periods require the end to be strictly after the start and use an exclusive end. A period ending at midnight covers the preceding day through midnight. A timed boundary that falls in a daylight-saving gap is invalid in the supplied zone. Both offsets in a repeated local hour remain available to a future scheduling policy. The owner accepted C-01 as PASS WITH OBSERVATIONS and authorized C-02 Work Period persistence.
+
+The task occurrence remains the authority for completion. A planning window is independent of Activity Mode timing. The foundation contains no persisted period rows or user-facing scheduling. Before writing a migration, decide occurrence ownership, time-zone and repeated-hour policy, and recurrence eligibility. Existing occurrence inserts use SQLite REPLACE, so a related period row with cascading deletion would need protection from replacement writes. A future migration must preserve populated schema-19 tasks, sessions and alarm state. Calendar presentation, Plan integration, and alarm behavior for early completion, cancellation and overdue windows remain follow-up work.
+
+The focused debug Gradle check compiled the app and passed nine JVM tests with zero skips. Seven covered Work Period boundaries, invalid ranges and DST cases. Two exercised the existing point-in-time scheduling helpers.
 
 ## Release acceptance
 
