@@ -11,7 +11,7 @@ Foundation baseline inspected 2026-12-09. The approved Master Implementation Dir
 - Historical TSK-MAINT-10 results supplied by the owner include 552 JVM tests, six instrumentation tests, zero errors and warnings in debug/release lint, successful production AdMob validation, signed AAB and upload certificate checks, and a populated 14→15 upgrade. FND-01 ran no Gradle build, tests or device verification.
 - [Build](../app/build.gradle.kts), [project plugins](../build.gradle.kts), [settings](../settings.gradle.kts) and [wrapper](../gradle/wrapper/gradle-wrapper.properties) declare one module (`:app`), Gradle 9.5.0, AGP 9.3.1, Kotlin/Compose plugin 2.4.20 and KSP 2.3.12. Gradle daemon toolchain is JDK 21. Java source/target and Kotlin JVM target are 17. Build types are debug and release, with release R8 and resource shrinking. Preserve release rules, signing setup and consent configuration.
 - Declared dependencies include Compose BOM 2026.06.01 with Material 3 and Expressive UI, Room 2.8.4, Lifecycle 2.7.0, Activity Compose 1.8.2, Coroutines 1.7.3, Glance 1.1.1, WorkManager 2.9.0, rich editor 1.2.0, Google Mobile Ads 25.5.0, UMP 4.0.0, Play Updates 2.1.0 and Play Review 2.0.1. Versions are source declarations. Verify official compatibility and publishing requirements when a work item needs a dependency change.
-- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 16 after B-01. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 16 after the additive Activity Mode migration. FND-02 previously corrected the V2.2 reference from 6 to 15.
+- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 19. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 19 after the additive Activity Mode and alarm migrations. FND-02 previously corrected the V2.2 reference from 6 to 15.
 
 ## Approved product direction
 
@@ -725,7 +725,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 0 | TSKR-V3-FND-01A · V2.2 Baseline Preservation and V3 Worktree Initialization | ACCEPTED | Owner accepted FND-01A with observations. Reconstructed baseline, tag and linked V3 worktree verified. |
 | 0 | TSKR-V3-FND-02 · Phase 1 Lifecycle and Alarm Contract | ACCEPTED | Owner accepted FND-02 with open decisions and authorized B-01. |
 | 1 | TSKR-V3-B-01 · Persist the Activity Mode session invariant | ACCEPTED | Owner accepted B-01 with observations. |
-| 1 | V3-B, V3-G | PLANNED | Agreed lifecycle, persisted session and snooze model, schema upgrade path, alarm identity/reconciliation contract. |
+| 1 | V3-B, V3-G | ACCEPTED | Owner accepted P1-01 integrated Phase 1 verification with observations. |
 | 2 | V3-C, V3-D | PLANNED | Stable Phase 1 lifecycle and alarms, approved period/time-zone and Plan progress semantics. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
@@ -913,6 +913,22 @@ Task details expose separate Snooze and Reschedule controls. Occurrence alerts a
 Snooze changes the alert deadline while keeping the Calendar commitment. Reschedule moves the commitment and clears its old snooze. Both reuse the existing persistence and reconciliation paths, leaving the series anchor, checklist and any active Activity Mode session in place. Legacy template-only alerts retain their existing five-minute action. No schema migration is needed. The owner accepted G-03 as PASS WITH OBSERVATIONS and authorized P1-01 integrated Phase 1 acceptance.
 
 Both debug APKs built. All 560 JVM tests and three selected Pixel_4 API 35 tests passed. The focused tests cover custom timing, daylight-saving gaps and overlaps, distinct UI actions, stale alarm generations, and an Activity Mode UI regression. Debug lint matched B-04 at 0 errors, 33 warnings and 3 hints. On Pixel_4, a 15-minute snooze kept the recurring occurrence's noon commitment. Rescheduling it moved the commitment to 4 p.m., cleared the snooze and kept the noon series anchor. A real standard notification snoozed for 30 minutes. A real important reminder opened Mission Mode, whose options moved the intended occurrence. Its options required scrolling.
+
+## P1-01 · Integrated Phase 1 acceptance
+
+**PASS WITH OBSERVATIONS.** Verification completed 2026-12-10 on the owner-accepted G-03 checkpoint `4f9f9ddb9647c79db9865989d2aad00d7a7661c0`. The checkpoint was verified on GitHub's `v3-development`. The owner accepted P1-01 as PASS WITH OBSERVATIONS and authorized C-01 Work Periods foundation.
+
+| Area | Acceptance evidence |
+| --- | --- |
+| Activity Mode lifecycle | Pixel_4 API 35 instrumentation covered concurrent starts, exact occurrence ownership, explicit switch, late and duplicate expiry, Continue, Extend, Stop, Complete, deletion, deactivation and stale action rejection. The elapsed alarm posted a real check-in with scoped notification actions. Prior B-04 live runs covered Calendar, standard notifications and Mission Mode as entry points. |
+| Occurrence scheduling | The integrated Room test showed that snooze and reschedule preserve the active session, checklist and nominal recurrence slot. Completing a moved recurring occurrence still creates the successor from the nominal slot. The suite also covered repeated snooze, alternate snooze/move controls, all three reminder stages, legacy hash collisions and suppression of stale alarms after schedule changes. Prior G-03 live runs exercised notification and Mission Mode schedule controls. |
+| Reconciliation and failure recovery | Robolectric injected AlarmManager scheduling and cancellation failures. The production worker returned retry on attempts 0 and 4, and failure on attempt 5, with dirty work retained. A fresh attempt after recovery converged without duplicate schedules and cleared the cancellation tombstone. A transient notification post failure left the task pending and its CHECK_DUE claim unacknowledged. Recovery posted and acknowledged one check-in, and repeat reconciliation did not repost. Real reboot, package replacement, process-death and permission recovery evidence comes from the earlier G-02 and B-03 Pixel_4 runs. |
+| Time and presentation | JVM coverage exercised daylight-saving gaps and overlaps, floating reminder times, Activity Mode time calculations, and widget projection. Pixel_4 tested check-in rebasing and same-boot wall-clock changes with an injected clock. Launcher-host widget refresh and a live final-checkpoint system time-zone change were not exercised. |
+| Data compatibility | Pixel_4 passed clean schema-19 creation and populated migrations from schemas 14 through 18. The installed upgrade floor and exact V2.2 Play upload provenance remain open. Historical template snoozes that were never persisted cannot be reconstructed. |
+
+Both debug APKs built. All 562 JVM tests and 28 selected Pixel_4 API 35 instrumentation tests passed on the final runs with zero skips. One earlier JVM run failed on an existing Plan snackbar Undo assertion, which passed on the full rerun. The fault tests use in-memory Room fixtures after an intermittent Robolectric SQLite connection error with the file-backed fixture. Debug lint reported 0 errors, 33 warnings and 3 hints and matched the existing diagnostic baseline. The discrepancy with historical release lint remains open. The two debug test packages were removed from the emulator after the run.
+
+The gate covers the Phase 1 task lifecycle and local alarm behavior. The owner authorized C-01 as the first bounded Phase 2 work item.
 
 ## Release acceptance
 
