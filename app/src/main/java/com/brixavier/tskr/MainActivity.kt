@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
                         val updateStatus by inAppUpdateManager.updateStatus.collectAsStateWithLifecycle()
                         val isPrivacyRequired by adManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
                         val shouldOpenSheet = intent.getBooleanExtra(EXTRA_OPEN_ADD_SHEET, false)
-                        var initialSheetShow by remember { mutableStateOf(shouldOpenSheet) }
+                        var initialSheetShow by rememberSaveable { mutableStateOf(shouldOpenSheet) }
                         
                         var selectedReminderId by remember { 
                             val id = intent.getStringExtra(EXTRA_OPEN_REMINDER_ID)
@@ -378,7 +378,8 @@ class MainActivity : ComponentActivity() {
                         var showPlanSheet by remember { mutableStateOf(false) }
                         val planSheetState = rememberModalBottomSheetState()
                         var taskPreselectedPlanId by remember { mutableStateOf<String?>(null) }
-                        var taskPreselectedReminderId by remember { mutableStateOf<String?>(null) }
+                        var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
+                        var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
 
@@ -463,11 +464,15 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(navigationIntent) {
                             val request = navigationIntent ?: return@LaunchedEffect
                             val route = request.data?.getQueryParameter("route")
-                            if (route == "open-period") {
+                            if (route == "open-period" || route == "snooze-period") {
                                 val delivery = AlarmDelivery.read(request)
                                 if (delivery?.identity?.purpose?.period != null &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
-                                ) selectedReminderId = delivery.identity.ownerId
+                                ) {
+                                    selectedReminderId = delivery.identity.ownerId
+                                    scheduleAlert = delivery.takeIf { route == "snooze-period" }
+                                    startPromptId = null
+                                }
                                 request.data = null
                                 request.removeExtra(EXTRA_OPEN_REMINDER_ID)
                             } else if (route == ACTIVITY_START_ROUTE || route == SCHEDULE_OPTIONS_ROUTE) {
@@ -607,18 +612,30 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxSize()
                                 ) { targetKey ->
                                     if (targetKey.startsWith("reminder_detail_") && selectedUiItem != null) {
+                                        val periodSchedule by produceState<com.brixavier.tskr.model.WorkPeriodSchedule?>(
+                                            null, selectedUiItem.occurrenceId, selectedUiItem.workPeriod
+                                        ) {
+                                            value = selectedUiItem.workPeriod?.let {
+                                                reminderBloc.workPeriods.schedule(selectedUiItem.occurrenceId)
+                                            }
+                                        }
                                         ReminderDetailScreen(
                                             item = selectedUiItem,
+                                            periodState = state?.workPeriods?.get(selectedUiItem.occurrenceId),
+                                            periodSchedule = periodSchedule,
+                                            deliveryLimited = !isExactAlarmAllowed.value ||
+                                                !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled(),
                                             personalityEngine = personalityEngine,
                                             onEvent = { reminderBloc.onEvent(it) },
                                             onEditTask = { templateId ->
                                                 selectedReminderId = null
                                                 taskPreselectedReminderId = templateId
+                                                taskPreselectedOccurrenceId = selectedUiItem.occurrenceId
                                                 initialSheetShow = true
                                             },
                                             schedulingControls = {
                                                 val alert = scheduleAlert?.takeIf { it.identity.ownerId == selectedUiItem.occurrenceId }
-                                                OccurrenceScheduleControls(
+                                                if (selectedUiItem.workPeriod == null || alert?.identity?.purpose?.period != null) OccurrenceScheduleControls(
                                                     task = selectedUiItem,
                                                     openFromAlert = alert != null,
                                                     onCloseAlert = { scheduleAlert = null },
@@ -670,6 +687,9 @@ class MainActivity : ComponentActivity() {
                                             initialShowBottomSheet = initialSheetShow,
                                             preselectedPlanId = taskPreselectedPlanId,
                                             initialEditingReminderId = taskPreselectedReminderId,
+                                            initialEditingOccurrenceId = taskPreselectedOccurrenceId,
+                                            loadEditorTarget = reminderBloc::loadTaskEditor,
+                                            saveEditorTask = reminderBloc::saveTaskEditor,
                                             isExactAlarmAllowed = isExactAlarmAllowed.value,
                                             isBatteryOptimizationIgnored = isBatteryOptimizationIgnored.value,
                                             appVersion = getAppVersion(),
@@ -717,6 +737,7 @@ class MainActivity : ComponentActivity() {
                                                 initialSheetShow = false
                                                 taskPreselectedPlanId = null
                                                 taskPreselectedReminderId = null
+                                                taskPreselectedOccurrenceId = null
                                                 selectedPlanId = returnToPlanIdAfterTaskSheet
                                                 returnToPlanIdAfterTaskSheet = null
                                             }
@@ -850,7 +871,7 @@ class ReminderViewModelFactory(
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ReminderBloc::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return ReminderBloc(database.reminderDao(), scheduler, context, database.workPeriodDao()) as T
+            return ReminderBloc(database, scheduler, context) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

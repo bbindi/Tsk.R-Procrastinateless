@@ -32,7 +32,10 @@ fun ReminderDetailScreen(
     onEditTask: (String) -> Unit = {},
     schedulingControls: @Composable () -> Unit = {},
     activityControls: @Composable () -> Unit = {},
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    periodState: com.brixavier.tskr.model.WorkPeriodState? = null,
+    periodSchedule: com.brixavier.tskr.model.WorkPeriodSchedule? = null,
+    deliveryLimited: Boolean = false
 ) {
     BackHandler(onBack = onBack)
 
@@ -104,8 +107,11 @@ fun ReminderDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { (item.templateId ?: item.occurrenceId).let { onEditTask(it) } }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Task")
+                    if (item.workPeriod == null || item.isPending()) {
+                        IconButton(onClick = { onEditTask(item.templateId ?: item.occurrenceId) }) {
+                            Icon(Icons.Default.Edit, contentDescription =
+                                if (item.workPeriod == null) "Edit Task" else "Edit Work Period")
+                        }
                     }
                     IconButton(onClick = { showDeleteConfirmation = true }) {
                         Icon(
@@ -272,34 +278,37 @@ fun ReminderDetailScreen(
                         Text(text = item.workPeriod?.let { "Work Period" } ?: item.date, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        val timing = when (val period = item.workPeriod) {
-                            is com.brixavier.tskr.model.WorkPeriod.DateOnly -> "${period.start} – ${period.endInclusive}"
-                            is com.brixavier.tskr.model.WorkPeriod.Timed -> "${period.start} – ${period.endExclusive}"
-                            null -> item.time
+                    val period = item.workPeriod
+                    if (period != null) {
+                        WorkPeriodDetails(periodState, period, periodSchedule)
+                        if (deliveryLimited && item.isPending()) {
+                            Text("Android may delay or suppress reminder notifications.", style = MaterialTheme.typography.bodySmall)
                         }
-                        Text(text = timing, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    }
-
-                    if (item.isPending() && item.workPeriod == null) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
+                    } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = getRelativeTimeSpan(item.date, item.time),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(text = item.time, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        }
+
+                        if (item.isPending()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = getRelativeTimeSpan(item.date, item.time),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -334,7 +343,7 @@ fun ReminderDetailScreen(
                 }
             }
 
-            if (item.isPending() && item.workPeriod == null) schedulingControls()
+            if (item.isPending()) schedulingControls()
 
             // Checklist / Steps Breakdown
             if (item.subTasksRaw.isNotBlank()) {

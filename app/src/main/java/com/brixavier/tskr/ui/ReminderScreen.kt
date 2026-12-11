@@ -1,5 +1,11 @@
 package com.brixavier.tskr.ui
 
+import com.brixavier.tskr.bloc.TaskEditorSave
+import com.brixavier.tskr.bloc.TaskEditorTarget
+import com.brixavier.tskr.model.WorkPeriodResult
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
+
 import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -1477,7 +1483,10 @@ fun ReminderScreen(
     onTabSelected: (Screen) -> Unit = {},
     activeActivity: @Composable () -> Unit = {},
     onOpenOccurrence: ((String) -> Unit)? = null,
-    onSheetClosed: () -> Unit = {}
+    onSheetClosed: () -> Unit = {},
+    initialEditingOccurrenceId: String? = null,
+    loadEditorTarget: suspend (String) -> TaskEditorTarget?,
+    saveEditorTask: suspend (TaskEditorSave) -> WorkPeriodResult
 ) {
     if (state == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1489,18 +1498,20 @@ fun ReminderScreen(
     val canRequestAds = adManager?.canRequestAds?.collectAsState()?.value ?: false
     val isSdkInitialized = adManager?.isInitialized?.collectAsState()?.value ?: false
 
-    var showBottomSheet by remember { mutableStateOf(initialShowBottomSheet) }
-    var editingReminder by remember {
-        mutableStateOf<Reminder?>(
-            if (initialEditingReminderId != null) state.reminders.find { it.id == initialEditingReminderId } else null
-        )
+    var showBottomSheet by rememberSaveable { mutableStateOf(initialShowBottomSheet) }
+    var editingReminderId by rememberSaveable { mutableStateOf(initialEditingReminderId) }
+    val editingReminder = state.reminders.firstOrNull { it.id == editingReminderId }
+    val editorOccurrenceId by rememberSaveable(editingReminderId, initialEditingOccurrenceId) {
+        mutableStateOf(initialEditingOccurrenceId ?: state.pendingOccurrences.singleOrNull {
+            (it.templateId ?: it.id) == editingReminderId
+        }?.id)
     }
-    var reminderPlanId by remember { mutableStateOf(preselectedPlanId) }
+    var reminderPlanId by rememberSaveable { mutableStateOf(preselectedPlanId) }
     var showPlanSheet by remember { mutableStateOf(false) }
     var editingPlan by remember { mutableStateOf<Plan?>(null) }
     var showCreateMenu by remember { mutableStateOf(false) }
     var isHistoryExpanded by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val planSheetState = rememberModalBottomSheetState()
     var currentScreen by remember(initialScreen) { mutableStateOf(initialScreen) }
     var tasksInitialFilter by remember { mutableStateOf(TaskFilter.ALL) }
@@ -1941,7 +1952,8 @@ fun ReminderScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = getRelativeTimeSpan(item.date, item.time),
+                                                        text = item.workPeriod?.let(::workPeriodLabel)
+                                                            ?: getRelativeTimeSpan(item.date, item.time),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.primary,
                                                         fontWeight = FontWeight.SemiBold,
@@ -2195,7 +2207,7 @@ fun ReminderScreen(
                         onEvent = onEvent,
                         onReminderClick = onReminderClick,
                         onEditTemplate = { reminder ->
-                            editingReminder = reminder
+                            editingReminderId = reminder.id
                             showBottomSheet = true
                         },
                         onOpenSettings = { currentScreen = Screen.Settings }
@@ -2419,7 +2431,7 @@ fun ReminderScreen(
                         Surface(
                             onClick = {
                                 showCreateMenu = false
-                                editingReminder = null
+                                editingReminderId = null
                                 reminderPlanId = null
                                 showBottomSheet = true
                             },
@@ -2541,62 +2553,15 @@ fun ReminderScreen(
                     sheetState = sheetState,
                     onDismiss = { 
                         showBottomSheet = false
-                        editingReminder = null
+                        editingReminderId = null
                         reminderPlanId = null
                         onSheetClosed()
                     },
-                    onSave = { title, date, time, priority, notes, subTasksRaw, motivation, recType, recInterval, planId, n7d, n24h, nNow, recDays, recMonthlyMode, recYearlyMode, recOrdinal, recWeekday, recYearlyMonth ->
-                        val editRem = editingReminder
-                        if (editRem != null) {
-                            onEvent(ReminderEvent.UpdateReminder(editRem.copy(
-                                title = title,
-                                date = date,
-                                time = time,
-                                priority = priority,
-                                notes = notes,
-                                subTasksRaw = subTasksRaw,
-                                motivation = motivation,
-                                recurrenceType = recType,
-                                recurrenceInterval = recInterval,
-                                planId = planId,
-                                notify7Days = n7d,
-                                notify24Hours = n24h,
-                                notifyDueNow = nNow,
-                                recurrenceDaysOfWeek = recDays,
-                                recurrenceMonthlyMode = recMonthlyMode,
-                                recurrenceYearlyMode = recYearlyMode,
-                                recurrenceOrdinal = recOrdinal,
-                                recurrenceWeekday = recWeekday,
-                                recurrenceYearlyMonth = recYearlyMonth
-                            )))
-                        } else {
-                            onEvent(ReminderEvent.AddReminder(
-                                title = title,
-                                date = date,
-                                time = time,
-                                priority = priority,
-                                notes = notes,
-                                subTasksRaw = subTasksRaw,
-                                motivation = motivation,
-                                recurrenceType = recType,
-                                recurrenceInterval = recInterval,
-                                planId = planId,
-                                notify7Days = n7d,
-                                notify24Hours = n24h,
-                                notifyDueNow = nNow,
-                                recurrenceDaysOfWeek = recDays,
-                                recurrenceMonthlyMode = recMonthlyMode,
-                                recurrenceYearlyMode = recYearlyMode,
-                                recurrenceOrdinal = recOrdinal,
-                                recurrenceWeekday = recWeekday,
-                                recurrenceYearlyMonth = recYearlyMonth
-                            ))
-                        }
-                        showBottomSheet = false
-                        editingReminder = null
-                        reminderPlanId = null
-                        onSheetClosed()
-                    }
+                    editorTemplateId = editingReminderId,
+                    editorOccurrenceId = editorOccurrenceId,
+                    loadEditorTarget = loadEditorTarget,
+                    deliveryLimited = !isExactAlarmAllowed,
+                    onSave = saveEditorTask
                 )
             }
 
@@ -2839,7 +2804,7 @@ fun ReminderCard(
                             )
                             Text(
                                 text = when {
-                                    workPeriod != null -> "Work Period"
+                                    workPeriod?.period != null -> workPeriodLabel(workPeriod.period)
                                     reminder.isActive -> getRelativeTimeSpan(reminder.date, reminder.time)
                                     else -> "${reminder.date} ${reminder.time}"
                                 },
@@ -3009,47 +2974,31 @@ fun AddReminderBottomSheet(
     preselectedPlanId: String? = null,
     sheetState: SheetState,
     onDismiss: () -> Unit,
-    onSave: (
-        title: String,
-        date: String,
-        time: String,
-        priority: String,
-        notes: String,
-        subTasksRaw: String,
-        motivation: String,
-        recurrenceType: String,
-        recurrenceInterval: Int,
-        planId: String?,
-        notify7Days: Boolean,
-        notify24Hours: Boolean,
-        notifyDueNow: Boolean,
-        recurrenceDaysOfWeek: String,
-        recurrenceMonthlyMode: String,
-        recurrenceYearlyMode: String,
-        recurrenceOrdinal: String,
-        recurrenceWeekday: String,
-        recurrenceYearlyMonth: Int
-    ) -> Unit
+    editorTemplateId: String? = reminderToEdit?.id,
+    editorOccurrenceId: String?,
+    loadEditorTarget: suspend (String) -> TaskEditorTarget?,
+    deliveryLimited: Boolean,
+    onSave: suspend (TaskEditorSave) -> WorkPeriodResult
 ) {
     val now = remember { Calendar.getInstance() }
     val defaultDate = remember(now) { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time) }
     val defaultTime = remember(now) { SimpleDateFormat("HH:mm", Locale.US).format(now.time) }
 
-    var taskName by remember { mutableStateOf(reminderToEdit?.title ?: "") }
-    var selectedDate by remember { mutableStateOf(reminderToEdit?.date ?: defaultDate) }
-    var selectedTime by remember { mutableStateOf(reminderToEdit?.time ?: defaultTime) }
-    var priority by remember { mutableStateOf(reminderToEdit?.priority ?: Reminder.PRIORITY_IMPORTANT) }
-    var notes by remember { mutableStateOf(reminderToEdit?.notes ?: "") }
-    var selectedPlanId by remember { mutableStateOf(reminderToEdit?.planId ?: preselectedPlanId) }
+    var taskName by rememberSaveable { mutableStateOf(reminderToEdit?.title ?: "") }
+    var selectedDate by rememberSaveable { mutableStateOf(reminderToEdit?.date ?: defaultDate) }
+    var selectedTime by rememberSaveable { mutableStateOf(reminderToEdit?.time ?: defaultTime) }
+    var priority by rememberSaveable { mutableStateOf(reminderToEdit?.priority ?: Reminder.PRIORITY_IMPORTANT) }
+    var notes by rememberSaveable { mutableStateOf(reminderToEdit?.notes ?: "") }
+    var selectedPlanId by rememberSaveable { mutableStateOf(reminderToEdit?.planId ?: preselectedPlanId) }
 
     val initialRule = remember(reminderToEdit) {
         reminderToEdit?.toRecurrenceRule() ?: RecurrenceRule()
     }
 
-    var recType by remember { mutableStateOf(initialRule.type) }
-    var recInterval by remember { mutableStateOf(initialRule.interval) }
-    var intervalInput by remember { mutableStateOf(recInterval.toString()) }
-    var recDaysOfWeek by remember {
+    var recType by rememberSaveable { mutableStateOf(initialRule.type) }
+    var recInterval by rememberSaveable { mutableStateOf(initialRule.interval) }
+    var intervalInput by rememberSaveable { mutableStateOf(recInterval.toString()) }
+    var recDaysOfWeek by rememberSaveable {
         mutableStateOf(
             if (initialRule.type == RecurrenceType.WEEKLY && initialRule.daysOfWeek.isEmpty()) {
                 val inferredDay = try {
@@ -3062,11 +3011,11 @@ fun AddReminderBottomSheet(
             }
         )
     }
-    var recMonthlyMode by remember { mutableStateOf(initialRule.monthlyMode) }
-    var recYearlyMode by remember { mutableStateOf(initialRule.yearlyMode) }
-    var recOrdinal by remember { mutableStateOf(initialRule.ordinal ?: RecurrenceOrdinal.FIRST) }
-    var recWeekday by remember { mutableStateOf(initialRule.weekday ?: RecurrenceDayOfWeek.MONDAY) }
-    var recYearlyMonth by remember {
+    var recMonthlyMode by rememberSaveable { mutableStateOf(initialRule.monthlyMode) }
+    var recYearlyMode by rememberSaveable { mutableStateOf(initialRule.yearlyMode) }
+    var recOrdinal by rememberSaveable { mutableStateOf(initialRule.ordinal ?: RecurrenceOrdinal.FIRST) }
+    var recWeekday by rememberSaveable { mutableStateOf(initialRule.weekday ?: RecurrenceDayOfWeek.MONDAY) }
+    var recYearlyMonth by rememberSaveable {
         mutableStateOf(
             if (initialRule.yearlyMonth in 1..12) initialRule.yearlyMonth
             else (try { LocalDate.parse(selectedDate).monthValue } catch (_: Exception) { 1 })
@@ -3096,17 +3045,17 @@ fun AddReminderBottomSheet(
         currentRecurrenceRule.validate() is RecurrenceRule.Result.Success
     }
 
-    var notify7Days by remember { mutableStateOf(reminderToEdit?.notify7Days ?: false) }
-    var notify24Hours by remember { mutableStateOf(reminderToEdit?.notify24Hours ?: false) }
-    var notifyDueNow by remember { mutableStateOf(reminderToEdit?.notifyDueNow ?: true) }
+    var notify7Days by rememberSaveable { mutableStateOf(reminderToEdit?.notify7Days ?: false) }
+    var notify24Hours by rememberSaveable { mutableStateOf(reminderToEdit?.notify24Hours ?: false) }
+    var notifyDueNow by rememberSaveable { mutableStateOf(reminderToEdit?.notifyDueNow ?: true) }
 
-    var subTasksList by remember {
+    var subTasksList by rememberSaveable {
         mutableStateOf(reminderToEdit?.subTasksRaw?.split("|")?.filter { it.isNotBlank() } ?: emptyList<String>())
     }
-    var newSubTask by remember { mutableStateOf("") }
+    var newSubTask by rememberSaveable { mutableStateOf("") }
 
-    var motivation by remember { mutableStateOf(reminderToEdit?.motivation ?: "") }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var motivation by rememberSaveable { mutableStateOf(reminderToEdit?.motivation ?: "") }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showPlanExplanation by remember { mutableStateOf(false) }
@@ -3118,12 +3067,115 @@ fun AddReminderBottomSheet(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    val editorScope = rememberCoroutineScope()
+    var original by remember { mutableStateOf<TaskEditorTarget?>(null) }
+    var originalSnapshot by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetLoaded by remember(editorOccurrenceId) { mutableStateOf(editorOccurrenceId == null) }
+    var mode by rememberSaveable { mutableStateOf(com.brixavier.tskr.model.SchedulingMode.POINT_IN_TIME) }
+    var draft by rememberSaveable { mutableStateOf<WorkPeriodDraft?>(null) }
+    var confirmConversion by rememberSaveable { mutableStateOf(false) }
+    var hydrated by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by rememberSaveable { mutableStateOf<String?>(null) }
+    val newId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+
+    LaunchedEffect(editorOccurrenceId) {
+        if (editorOccurrenceId != null) {
+            val target = try {
+                loadEditorTarget(editorOccurrenceId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                saveError = "Could not load the current task. Close and reopen the editor."
+                null
+            }
+            original = target
+            if (target == null) {
+                if (saveError == null) saveError = "This task occurrence is no longer available."
+            } else {
+                val snapshot = target.revision()
+                if (originalSnapshot != null && snapshot != originalSnapshot) {
+                    saveError = "The task changed. Close the editor and reopen it to save."
+                }
+                if (!hydrated) {
+                    originalSnapshot = snapshot
+                    mode = target.schedule.mode
+                    draft = target.schedule.period?.let {
+                        WorkPeriodDraft.from(target.schedule, LocalDate.parse(defaultDate))
+                    }
+                    selectedDate = if (target.schedule.period == null) target.template.date else ""
+                    selectedTime = if (target.schedule.period == null) target.template.time else ""
+                    subTasksList = target.occurrence.subTasksRaw.split("|").filter(String::isNotBlank)
+                    hydrated = true
+                }
+            }
+        }
+        targetLoaded = true
+    }
+
+    val clock = java.time.Clock.systemDefaultZone()
+    val periodMode = mode == com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
+    val periodValidation = if (periodMode) draft?.validate(clock) else null
+    val originalMode = original?.schedule?.mode
+    val converting = originalMode != null && originalMode != mode
+    val pointValid = selectedDate.isNotBlank() && selectedTime.isNotBlank() && (!converting || runCatching {
+        com.brixavier.tskr.model.futureOccurrenceEpoch(LocalDate.parse(selectedDate), java.time.LocalTime.parse(selectedTime),
+            clock.millis(), clock.zone) != null
+    }.getOrDefault(false))
+    val currentRevision = remember(original) { original?.revision() }
+    val sourceStillCurrent = editorOccurrenceId == null || currentRevision != null && currentRevision == originalSnapshot
+    val editingCompletedPeriod = original?.schedule?.period != null &&
+        original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.COMPLETED
+    val canSave = targetLoaded && sourceStillCurrent && !saving && !editingCompletedPeriod && taskName.isNotBlank() &&
+        if (periodMode) periodValidation is PeriodDraftValidation.Valid && recType == RecurrenceType.NONE
+        else pointValid && isRecurrenceValid
+
+    fun submit(confirmed: Boolean) {
+        if (!canSave) return
+        val selection = (periodValidation as? PeriodDraftValidation.Valid)?.selection
+        val task = Reminder(
+            id = editorTemplateId ?: newId, title = taskName, priority = priority,
+            date = selectedDate.ifBlank { original?.schedule?.pointDate ?: defaultDate },
+            time = selectedTime.ifBlank { original?.schedule?.pointTime ?: defaultTime },
+            notes = notes, subTasksRaw = subTasksList.joinToString("|"), motivation = motivation,
+            isActive = reminderToEdit?.isActive ?: true, planId = selectedPlanId,
+            recurrenceType = currentRecurrenceRule.type.name, recurrenceInterval = recInterval.coerceAtLeast(1),
+            notify7Days = notify7Days, notify24Hours = notify24Hours, notifyDueNow = notifyDueNow,
+            recurrenceDaysOfWeek = currentRecurrenceRule.getSerializedDaysOfWeek(),
+            recurrenceMonthlyMode = currentRecurrenceRule.monthlyMode.name,
+            recurrenceYearlyMode = currentRecurrenceRule.yearlyMode.name,
+            recurrenceOrdinal = currentRecurrenceRule.ordinal?.name.orEmpty(),
+            recurrenceWeekday = currentRecurrenceRule.weekday?.name.orEmpty(),
+            recurrenceYearlyMonth = currentRecurrenceRule.yearlyMonth
+        )
+        saving = true
+        saveError = null
+        confirmConversion = false
+        editorScope.launch {
+            try {
+                when (val result = onSave(TaskEditorSave(task, original, editorTemplateId != null, selection, confirmed))) {
+                    WorkPeriodResult.Success -> onDismiss()
+                    WorkPeriodResult.Conflict -> saveError = "This task or schedule changed. Close and reopen the editor."
+                    WorkPeriodResult.MissingOccurrence -> saveError = "This task occurrence is no longer available."
+                    is WorkPeriodResult.Ineligible -> saveError =
+                        if (result.reason == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
+                            "Work Periods are available for tasks that do not repeat."
+                        else "This task occurrence cannot be edited."
+                    is WorkPeriodResult.Invalid -> saveError = "Review the selected dates, times, and reminders."
+                    is WorkPeriodResult.PersistenceFailure -> saveError = "Could not save the task. Your draft is still here."
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     fun onPipeAttempt() {
         Toast.makeText(context, "Tsk.R doesn't allow | here. I use that little line to keep your checklist organized.", Toast.LENGTH_SHORT).show()
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -3139,7 +3191,11 @@ fun AddReminderBottomSheet(
             ) {
                 Column {
                     Text(
-                        text = if (reminderToEdit != null) "Edit Reminder" else "New Reminder",
+                        text = when {
+                            editorTemplateId == null -> "New Reminder"
+                            originalMode == com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD -> "Edit Work Period"
+                            else -> "Edit Reminder"
+                        },
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -3160,6 +3216,9 @@ fun AddReminderBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
 
+                    if (!targetLoaded) {
+                        Text("Loading schedule…")
+                    } else {
                     // 1. Task Title Input
                     TextField(
                         value = taskName,
@@ -3308,6 +3367,33 @@ fun AddReminderBottomSheet(
                         }
                     }
 
+                    run {
+                        ScheduleChoice(listOf("Single date", "Work Period"), if (periodMode) 1 else 0) { choice ->
+                            if (choice == 1 && (recType != RecurrenceType.NONE ||
+                                    original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
+                            ) {
+                                saveError = "Work Periods are available for tasks that do not repeat."
+                            } else {
+                                saveError = null
+                                mode = if (choice == 1) com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
+                                    else com.brixavier.tskr.model.SchedulingMode.POINT_IN_TIME
+                                if (choice == 1 && draft == null) {
+                                    val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.parse(defaultDate))
+                                    draft = WorkPeriodDraft(date)
+                                }
+                            }
+                        }
+                    }
+                    if (targetLoaded && !periodMode && (recType != RecurrenceType.NONE ||
+                            original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
+                    ) {
+                        Text("Work Periods are available for tasks that do not repeat.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (periodMode) {
+                        draft?.let { WorkPeriodEditor(it, { draft = it }, clock) }
+                        if (deliveryLimited) Text("Exact alarms are unavailable. Reminder delivery may be delayed.")
+                    } else {
                     // 3. When Section
                     Text(
                         text = "When",
@@ -3317,7 +3403,7 @@ fun AddReminderBottomSheet(
                     )
 
                     val formattedDateDisplay = remember(selectedDate) {
-                        try {
+                        if (selectedDate.isBlank()) "Choose date" else try {
                             val sdfSource = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                             val date = sdfSource.parse(selectedDate)
                             if (date != null) {
@@ -3332,7 +3418,7 @@ fun AddReminderBottomSheet(
                     }
 
                     val formattedTimeDisplay = remember(selectedTime, context) {
-                        try {
+                        if (selectedTime.isBlank()) "Choose time" else try {
                             val parts = selectedTime.split(":")
                             val hour = parts.getOrNull(0)?.toIntOrNull() ?: 12
                             val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
@@ -3475,6 +3561,8 @@ fun AddReminderBottomSheet(
                         }
                     }
 
+                    }
+
                     // 4. Urgency Section
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -3567,6 +3655,7 @@ fun AddReminderBottomSheet(
                         }
                     }
 
+                    if (!periodMode) {
                     // 5. Repeat / Recurrence 2.0 Section (Outlook-Inspired Material 3 Layout)
                     Column {
                         Row(
@@ -3928,6 +4017,8 @@ fun AddReminderBottomSheet(
                         }
                     }
 
+                    }
+
                     // 6. Advanced Settings Collapsible Section
                     Column {
                         TextButton(
@@ -3947,6 +4038,7 @@ fun AddReminderBottomSheet(
                                 modifier = Modifier.padding(top = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
+                                if (!periodMode) {
                                 // Early Warning Alerts
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
@@ -3977,6 +4069,8 @@ fun AddReminderBottomSheet(
                                         Text("7 days before", style = MaterialTheme.typography.bodyMedium)
                                         Switch(checked = notify7Days, onCheckedChange = { notify7Days = it })
                                     }
+                                }
+
                                 }
 
                                 // Notes
@@ -4091,6 +4185,11 @@ fun AddReminderBottomSheet(
                         }
                     }
 
+                    if (converting && !periodMode && !pointValid) {
+                        Text("Choose a new future date and time for this task.", color = MaterialTheme.colorScheme.error)
+                    }
+                    saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
                 } // End of scrollable column
 
                 // Action Buttons Row
@@ -4100,52 +4199,41 @@ fun AddReminderBottomSheet(
                 ) {
                     TextButton(
                         onClick = onDismiss,
+                        enabled = !saving,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel", color = MaterialTheme.colorScheme.outline, fontWeight = FontWeight.SemiBold)
                     }
 
                     Button(
-                        onClick = {
-                            if (taskName.isNotBlank() && isRecurrenceValid) {
-                                val combinedSubTasks = subTasksList.joinToString("|")
-                                val validInterval = if (recInterval > 0) recInterval else 1
-                                onSave(
-                                    taskName,
-                                    selectedDate,
-                                    selectedTime,
-                                    priority,
-                                    notes,
-                                    combinedSubTasks,
-                                    motivation,
-                                    currentRecurrenceRule.type.name,
-                                    validInterval,
-                                    selectedPlanId,
-                                    notify7Days,
-                                    notify24Hours,
-                                    notifyDueNow,
-                                    currentRecurrenceRule.getSerializedDaysOfWeek(),
-                                    currentRecurrenceRule.monthlyMode.name,
-                                    currentRecurrenceRule.yearlyMode.name,
-                                    currentRecurrenceRule.ordinal?.name ?: "",
-                                    currentRecurrenceRule.weekday?.name ?: "",
-                                    currentRecurrenceRule.yearlyMonth
-                                )
-                            }
-                        },
+                        onClick = { if (converting) confirmConversion = true else submit(false) },
                         modifier = Modifier.weight(1f),
-                        enabled = taskName.isNotBlank() && isRecurrenceValid,
+                        enabled = canSave,
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(if (reminderToEdit != null) "Save Changes" else "Schedule", fontWeight = FontWeight.SemiBold)
+                        Text(if (saving) "Saving…" else if (reminderToEdit != null) "Save Changes" else "Schedule", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
+        if (confirmConversion) {
+            val label = if (periodMode) "Convert to Work Period" else "Convert to Single date"
+            AlertDialog(
+                onDismissRequest = { confirmConversion = false },
+                title = { Text(label) },
+                text = { Text(if (periodMode) {
+                    "Replace the single date and its reminders with this Work Period. Task details, progress, and Activity Mode will be kept."
+                } else {
+                    "Remove the Work Period and cancel its remaining reminders. The date and time you selected will become active. Task details and progress will be kept."
+                }) },
+                confirmButton = { TextButton(onClick = { submit(true) }) { Text(label) } },
+                dismissButton = { TextButton(onClick = { confirmConversion = false }) { Text("Keep editing") } }
+            )
+        }
         if (showDatePicker) {
             M3ModalDatePicker(
-                initialDate = selectedDate,
+                initialDate = selectedDate.ifBlank { defaultDate },
                 onDateSelected = { selectedDate = it; showDatePicker = false },
                 onDismiss = { showDatePicker = false }
             )
@@ -4482,8 +4570,7 @@ fun M3ModalDatePicker(
 ) {
     val datePickerState = rememberDatePickerState(
         initialSelectedDateMillis = try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            sdf.parse(initialDate)?.time
+            LocalDate.parse(initialDate).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         } catch (_: Exception) {
             null
         }
@@ -4495,11 +4582,8 @@ fun M3ModalDatePicker(
             TextButton(onClick = {
                 val selectedMillis = datePickerState.selectedDateMillis
                 if (selectedMillis != null) {
-                    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                        timeInMillis = selectedMillis
-                    }
-                    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                    onDateSelected(sdf.format(cal.time))
+                    onDateSelected(java.time.Instant.ofEpochMilli(selectedMillis)
+                        .atZone(java.time.ZoneOffset.UTC).toLocalDate().toString())
                 }
             }) {
                 Text("OK")
@@ -4520,7 +4604,8 @@ fun M3ModalDatePicker(
 fun M3ModalTimePicker(
     initialTime: String,
     onTimeSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    startWithTextInput: Boolean = false
 ) {
     val parts = initialTime.split(":")
     val initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 12
@@ -4529,8 +4614,9 @@ fun M3ModalTimePicker(
     val timePickerState = rememberTimePickerState(
         initialHour = initialHour,
         initialMinute = initialMinute,
-        is24Hour = false
+        is24Hour = DateFormat.is24HourFormat(LocalContext.current)
     )
+    var textInput by rememberSaveable { mutableStateOf(startWithTextInput) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -4548,7 +4634,13 @@ fun M3ModalTimePicker(
             }
         },
         text = {
-            TimePicker(state = timePickerState)
+            Column {
+                if (textInput) androidx.compose.material3.TimeInput(state = timePickerState)
+                else TimePicker(state = timePickerState)
+                TextButton(onClick = { textInput = !textInput }) {
+                    Text(if (textInput) "Use clock" else "Enter time")
+                }
+            }
         }
     )
 }

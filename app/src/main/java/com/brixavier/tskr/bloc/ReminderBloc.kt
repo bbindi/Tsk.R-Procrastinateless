@@ -3,7 +3,8 @@ package com.brixavier.tskr.bloc
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.brixavier.tskr.data.ReminderDao
+import com.brixavier.tskr.data.ReminderDatabase
+import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.engine.RecurrenceEngine
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.PlanNoteSection
@@ -163,13 +164,34 @@ sealed class ReminderEvent {
  * Updated in V2-C C4 to support Plan ↔ Task assignment and movement transactions.
  */
 class ReminderBloc(
-    private val reminderDao: ReminderDao,
+    database: ReminderDatabase,
     private val reminderScheduler: ReminderScheduler,
-    private val context: Context,
-    workPeriodDao: com.brixavier.tskr.data.WorkPeriodDao
+    private val context: Context
 ) : ViewModel() {
 
-    val workPeriods = WorkPeriodLifecycle(workPeriodDao, reconcile = { reminderScheduler.reconcile() })
+    private val reminderDao = database.reminderDao()
+    private val taskEditor = TaskEditor(database)
+    private val editorSave = Mutex()
+    val workPeriods = WorkPeriodLifecycle(database.workPeriodDao(), reconcile = {
+        withContext(Dispatchers.IO) { reminderScheduler.reconcile() }
+    })
+
+    suspend fun loadTaskEditor(id: String) = withContext(Dispatchers.IO) { taskEditor.target(id) }
+
+    suspend fun saveTaskEditor(request: TaskEditorSave): WorkPeriodResult = withContext(Dispatchers.IO) {
+        if (!editorSave.tryLock()) return@withContext WorkPeriodResult.Conflict
+        try {
+            val result = taskEditor.save(request)
+            if (result == WorkPeriodResult.Success) {
+                runCatching { reminderScheduler.reconcile(); updateWidget() }
+                    .onFailure { if (it is CancellationException) throw it }
+                emitNotification(if (request.editingExisting) "Task updated." else "Task scheduled successfully.")
+            }
+            result
+        } finally {
+            editorSave.unlock()
+        }
+    }
 
     val activityLifecycle = ActivityLifecycle(
         reminderDao,
@@ -407,21 +429,7 @@ class ReminderBloc(
             recurrenceYearlyMonth = recurrenceYearlyMonth
         )
 
-        val initialOccurrence = ReminderOccurrence(
-            id = UUID.randomUUID().toString(),
-            templateId = templateId,
-            title = title,
-            priority = priority,
-            date = date,
-            nominalRecurrenceDate = date.takeIf { newReminder.isRecurring() },
-            time = time,
-            status = ReminderOccurrence.STATUS_PENDING,
-            subTasksRaw = resetChecklistFromTemplate(subTasksRaw),
-            notify7Days = notify7Days,
-            notify24Hours = notify24Hours,
-            notifyDueNow = notifyDueNow,
-            planId = planId
-        )
+        val initialOccurrence = initialTaskOccurrence(newReminder)
 
         withContext(Dispatchers.IO) {
             reminderDao.createReminderWithOccurrence(newReminder, initialOccurrence)
@@ -508,7 +516,7 @@ class ReminderBloc(
     suspend fun snoozeOccurrence(id: String, deadlineMs: Long, alert: AlarmDelivery? = null): Boolean =
         withContext(Dispatchers.IO) {
             if (alert != null) {
-                if (alert.identity.ownerId != id || alert.identity.kind != "occurrence" ||
+                if (alert.identity.ownerId != id || (alert.identity.kind != "occurrence" && alert.identity.purpose.period == null) ||
                     !reminderScheduler.performAction(alert, snooze = true, snoozeUntilMs = deadlineMs)
                 ) return@withContext false
             } else {
@@ -1037,6 +1045,14 @@ private fun mapToUiItems(
 
     return pendingUiItems + completedUiItems
 }
+
+internal fun initialTaskOccurrence(task: Reminder) = ReminderOccurrence(
+    templateId = task.id, title = task.title, priority = task.priority, date = task.date, time = task.time,
+    nominalRecurrenceDate = task.date.takeIf { task.isRecurring() },
+    subTasksRaw = resetChecklistFromTemplate(task.subTasksRaw),
+    notify7Days = task.notify7Days, notify24Hours = task.notify24Hours, notifyDueNow = task.notifyDueNow,
+    planId = task.planId
+)
 
 private fun resetChecklistFromTemplate(templateSubTasksRaw: String): String {
     if (templateSubTasksRaw.isBlank()) return ""

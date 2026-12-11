@@ -200,7 +200,7 @@ class PlanLifecycleTest {
 
     @Test
     fun reminderBloc_completeAndReopenPlan_updatesStateAndHandlesMissingPlanFailure() = runBlocking {
-        val bloc = ReminderBloc(dao, ReminderScheduler(context), context, db.workPeriodDao())
+        val bloc = ReminderBloc(db, ReminderScheduler(context), context)
         val plan = Plan(id = "plan-bloc", name = "Bloc Test Plan")
         dao.insertPlan(plan)
 

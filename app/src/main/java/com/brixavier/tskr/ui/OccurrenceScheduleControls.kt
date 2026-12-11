@@ -95,13 +95,14 @@ fun OccurrenceScheduleControls(
         }
     }
 
+    val workPeriod = task.workPeriod != null
     LaunchedEffect(openFromAlert, task.occurrenceId) {
-        if (openFromAlert && task.isPending()) open(ScheduleDialog.OPTIONS)
+        if (openFromAlert && task.isPending()) open(if (workPeriod) ScheduleDialog.SNOOZE else ScheduleDialog.OPTIONS)
     }
 
-    if (!task.isPending()) return
+    if (!task.isPending() || (workPeriod && !openFromAlert)) return
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (!workPeriod) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { open(ScheduleDialog.SNOOZE) }) { Text("Snooze") }
         OutlinedButton(onClick = {
             val scheduled = runCatching { LocalDateTime.parse("${task.date}T${task.time}") }.getOrNull()
@@ -134,7 +135,8 @@ fun OccurrenceScheduleControls(
                         OutlinedButton(onClick = { open(ScheduleDialog.MOVE) }) { Text("Reschedule this occurrence") }
                     }
                     ScheduleDialog.SNOOZE -> {
-                        Text("The task keeps its scheduled date and time.")
+                        Text(if (workPeriod) "Snoozing delays this reminder without changing your Work Period."
+                            else "The task keeps its scheduled date and time.")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (preset in listOf(5L, 15L, 30L, 60L)) {
                                 OutlinedButton(enabled = !busy, onClick = {

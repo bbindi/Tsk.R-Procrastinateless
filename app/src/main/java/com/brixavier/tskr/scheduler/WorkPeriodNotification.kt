@@ -33,8 +33,10 @@ internal fun publishWorkPeriodReminder(
         else -> "Your Work Period deadline is approaching or has arrived."
     }
     val open = PendingIntent.getActivity(context, 0, delivery.bind(
-        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_REMINDER_ID, delivery.identity.ownerId)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "open-period"
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "open-period"
+    ), PendingIntent.FLAG_IMMUTABLE)
+    val snooze = PendingIntent.getActivity(context, 0, delivery.bind(
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "snooze-period"
     ), PendingIntent.FLAG_IMMUTABLE)
     fun action(name: String, route: String) = PendingIntent.getBroadcast(context, 0,
         delivery.bind(Intent(context, NotificationActionReceiver::class.java).setAction(name), route),
@@ -51,7 +53,7 @@ internal fun publishWorkPeriodReminder(
         .setAutoCancel(true)
         .addAction(0, "Start Task", action(NotificationActionReceiver.ACTION_START_PERIOD_TASK, "start-period"))
         .addAction(0, "Complete", action(NotificationActionReceiver.ACTION_COMPLETE, "complete"))
-        .addAction(0, "Snooze", action(NotificationActionReceiver.ACTION_SNOOZE, "snooze"))
+        .addAction(0, "Snooze", snooze)
         .build()
     context.getSystemService(NotificationManager::class.java).notify(
         ReminderScheduler.notificationTag(delivery.identity), 0, notification)

@@ -730,7 +730,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-C-02 · Work Period persistence | ACCEPTED | Owner accepted C-02 with observations. |
 | 2 | TSKR-V3-C-03 · Work Period domain and lifecycle integration | ACCEPTED | Owner accepted C-03 with observations. |
 | 2 | TSKR-V3-C-04 · Work Period alarms and time-zone reconciliation | ACCEPTED | Owner accepted C-04 with observations and authorized C-05. |
-| 2 | V3-C, V3-D integration | PLANNED | Work Period editor, then Calendar and Plan integration. |
+| 2 | TSKR-V3-C-05 · Work Period creation and editing | ACCEPTED | Owner accepted C-05 as PASS WITH OBSERVATIONS and authorized C-06. |
+| 2 | V3-C, V3-D integration | PLANNED | Calendar range visualization, then Plan integration. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1004,6 +1005,32 @@ A zone change re-resolves local times and invalidates obsolete alarm generations
 Both debug APKs built. The final focused JVM suite passed 14 tests and the full JVM suite passed 576, with zero failures or skips. The final emulator APKs passed 32 selected checks, including clean schema-21 creation and populated migrations from schemas 14 through 20. The exported schema comparison found only the new table. Debug lint reported 0 errors, 33 warnings and 3 hints. Diagnostic IDs, severities, messages and files matched the accepted C-03 report. A disposable Pixel_4 API 35 emulator moved from Reykjavik to Paris and posted the end notification at the recalculated instant. The stored local range and reminder time were preserved, the epoch shifted by one hour, and the Activity Mode session ID and elapsed deadline were preserved. Returning to Reykjavik rotated the generation and retained the acknowledgement without a new pending alarm. The emulator also posted a scheduled end reminder after in-place APK replacement with its stored configuration and deadline intact. A verified reboot crossed one end deadline and recovered its missed notification. The second end reminder was reconstructed as an RTC wakeup at its original future epoch and later posted. Both were acknowledged after boot.
 
 The owner accepted C-04 as PASS WITH OBSERVATIONS. System time-zone change, delivery recalculation, Activity Mode timer preservation and acknowledgement replay prevention are resolved for the tested scenarios. Device-to-device restore carries forward to recovery verification and launcher-host widget refresh to P2-01. The installed upgrade floor and exact V2.2 Play-upload provenance remain open. The historical lint discrepancy is informational.
+
+## C-05 · Work Period creation and editing
+
+The C-04 checkpoint `91935c04709374c4dbbdcfa8476e2478477ed762` was pushed and verified on `v3-development`. Its owner-approved observation dispositions are recorded under C-04.
+
+The existing task bottom sheet defaults to Single date for new tasks and adds date-only and timed Work Periods. The editor keeps boundary times separate from reminder times, restores draft selections, and hydrates the actual saved reminder configuration. Date-only end reminders require an explicit time. Draft validation uses the canonical range and reminder rules, identifies local times in DST gaps and displays the earlier offset for repeated hours. An existing task requires explicit confirmation to switch modes. Returning to Single date requires a newly selected valid schedule.
+
+Room remains at schema 21. Creation and configuration commit atomically, and saves compare the exact occurrence, task content and schedule to the loaded revision. A repeated submission or stale edit cannot replace newer state. An unchanged period save preserves its reminder acknowledgement. The shared Task Details screen displays range, duration or inclusive day count, lifecycle, reminders and applicable delivery limitations. Home and Task Library use the period range in existing task summaries. The notification Snooze action opens the existing flexible chooser for its exact purpose and generation.
+
+The production editor on Pixel_4 API 35 created a single-day date-only task with an explicit end time. Android posted its notification. The flexible snooze action changed the stored snooze and alarm generation while preserving the local range and reminder time. A timed Activity Mode session retained its ID and elapsed deadline after the editor extended the range to two days. Completing the task retained that range and released the session. Live verification also covered all three explicitly configured date-only reminders, cancellation of a range edit with no persisted change, and reverse conversion. Dismissing the conversion confirmation preserved the period. Confirming saved the newly chosen date and time under the same occurrence ID.
+
+Four focused JVM tests and all 580 JVM regression tests passed. Both debug APKs built successfully, and all nine targeted instrumentation tests passed on the final APKs on Pixel_4 API 35. Debug lint matched C-04 with zero errors, 33 warnings and three hints. Visual checks covered the editor in light and dark themes, including a compact viewport at 1.3× font scale with the keyboard open. The save and cancel actions stayed visible. A full TalkBack review remains open.
+
+The owner accepted C-05 as PASS WITH OBSERVATIONS. Full TalkBack verification and launcher-host widget refresh carry forward to P2-01. Device-to-device restore carries forward to V3-I. The installed upgrade floor and exact V2.2 Play-upload provenance remain open. The historical lint discrepancy is informational. Owner usability review belongs to integrated Phase 2 testing.
+
+### Approved Calendar decisions
+
+- C-D16 · Display Work Periods as connected horizontal bars across the dates they occupy.
+- C-D17 · Split visual segments at week and month boundaries while retaining one underlying occurrence.
+- C-D18 · Assign overlapping periods to deterministic lanes.
+- C-D19 · Limit lanes to available space and expose hidden periods with a +N more indicator.
+- C-D20 · Show every intersecting Work Period alongside ordinary tasks for the selected date.
+- C-D21 · Open the exact task occurrence when a period is selected.
+- C-D22 · Retain completed periods' original ranges and use an accessible completion treatment.
+- C-D23 · Use authoritative Work Period boundaries, independently of snooze deadlines and inactive point schedules.
+- C-D24 · Preserve existing Calendar navigation and Material 3 Expressive design.
 
 ## Release acceptance
 
