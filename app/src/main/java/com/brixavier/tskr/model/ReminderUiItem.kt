@@ -24,7 +24,8 @@ data class ReminderUiItem(
     val planId: String? = null,
     val planName: String? = null,
     val planIcon: String? = null,
-    val snoozeCount: Int = 0
+    val snoozeCount: Int = 0,
+    val workPeriod: WorkPeriod? = null
 ) {
     fun isPending(): Boolean = status == ReminderOccurrence.STATUS_PENDING
     fun isCompleted(): Boolean = status == ReminderOccurrence.STATUS_COMPLETED

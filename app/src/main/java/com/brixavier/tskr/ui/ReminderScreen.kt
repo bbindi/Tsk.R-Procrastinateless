@@ -364,13 +364,20 @@ fun TasksPage(
         }
     }
 
-    val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap) {
+    val periodsByTask = (state.completedOccurrences + state.pendingOccurrences).mapNotNull { occurrence ->
+        state.workPeriods[occurrence.id]?.takeIf { it.period != null }
+            ?.let { (occurrence.templateId ?: occurrence.id) to it }
+    }.toMap()
+    fun overdue(reminder: Reminder): Boolean = reminder.isActive &&
+        (periodsByTask[reminder.id]?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
+            ?: ("${reminder.date} ${reminder.time}" < nowStr))
+    val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap, periodsByTask) {
         val baseList = when (selectedFilter) {
             TaskFilter.ALL -> displayReminders
             TaskFilter.ACTIVE -> displayReminders.filter { it.isActive }
             TaskFilter.RECURRING -> displayReminders.filter { it.isActive && it.isRecurring() }
             TaskFilter.COMPLETED -> displayReminders.filter { !it.isActive }
-            TaskFilter.OVERDUE -> displayReminders.filter { it.isActive && "${it.date} ${it.time}" < nowStr }
+            TaskFilter.OVERDUE -> displayReminders.filter(::overdue)
         }
 
         val searchedList = if (searchQuery.isBlank()) {
@@ -388,8 +395,8 @@ fun TasksPage(
 
         // Sorting: Group 0 = Active Overdue, Group 1 = Active Upcoming, Group 2 = Completed
         searchedList.sortedWith { r1, r2 ->
-            val group1 = if (!r1.isActive) 2 else if ("${r1.date} ${r1.time}" < nowStr) 0 else 1
-            val group2 = if (!r2.isActive) 2 else if ("${r2.date} ${r2.time}" < nowStr) 0 else 1
+            val group1 = if (!r1.isActive) 2 else if (overdue(r1)) 0 else 1
+            val group2 = if (!r2.isActive) 2 else if (overdue(r2)) 0 else 1
 
             if (group1 != group2) {
                 return@sortedWith group1.compareTo(group2)
@@ -479,7 +486,7 @@ fun TasksPage(
                     TaskFilter.ACTIVE -> "Active (${state.reminders.count { it.isActive }})"
                     TaskFilter.RECURRING -> "Recurring (${state.reminders.count { it.isActive && it.isRecurring() }})"
                     TaskFilter.COMPLETED -> "Completed (${state.reminders.count { !it.isActive }})"
-                    TaskFilter.OVERDUE -> "Overdue (${state.reminders.count { it.isActive && "${it.date} ${it.time}" < nowStr }})"
+                    TaskFilter.OVERDUE -> "Overdue (${state.reminders.count(::overdue)})"
                 }
                 FilterChip(
                     selected = selectedFilter == filter,
@@ -529,6 +536,7 @@ fun TasksPage(
                             ReminderCard(
                                 reminder = reminder,
                                 plans = state.plans,
+                                workPeriod = periodsByTask[reminder.id],
                                 onClick = { onReminderClick(reminder) },
                                 onToggle = { isActive ->
                                     onEvent(ReminderEvent.ToggleReminder(reminder.id, isActive))
@@ -1236,8 +1244,11 @@ fun CalendarPage(
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
     }
 
-    val calendarItems = remember(state.reminders, state.pendingOccurrences, state.plans, nowStr) {
-        CalendarUtils.mapToCalendarItems(state.reminders, state.pendingOccurrences, state.plans, nowStr)
+    val calendarItems = remember(state.reminders, state.pendingOccurrences, state.plans, state.workPeriods, nowStr) {
+        val workPeriodOccurrences = state.pendingOccurrences.filter { state.workPeriods[it.id]?.period != null }
+        val excluded = workPeriodOccurrences.mapTo(mutableSetOf()) { it.templateId ?: it.id }
+        CalendarUtils.mapToCalendarItems(state.reminders.filterNot { it.id in excluded },
+            state.pendingOccurrences.filterNot { state.workPeriods[it.id]?.period != null }, state.plans, nowStr)
     }
 
     val dateRange = remember(viewMode, selectedDate, displayedYearMonth) {
@@ -1517,15 +1528,16 @@ fun ReminderScreen(
         }
     }
 
-    // Split reminders into active list
-    val activeReminders = remember(state.reminders) {
-        state.reminders.filter { it.isActive }.sortedBy { "${it.date} ${it.time}" }
+    val periodTasks = (state.pendingOccurrences + state.completedOccurrences)
+        .filter { state.workPeriods[it.id]?.period != null }.mapTo(mutableSetOf()) { it.templateId ?: it.id }
+    val activeReminders = remember(state.reminders, periodTasks) {
+        state.reminders.filter { it.isActive && it.id !in periodTasks }.sortedBy { "${it.date} ${it.time}" }
     }
 
     // Daily progress calculation based on today's workload (and active overdue tasks)
     val todayDate = remember { LocalDate.now().toString() }
-    val todaysReminders = remember(state.reminders, todayDate) {
-        state.reminders.filter { it.date == todayDate || (it.isActive && it.date < todayDate) }
+    val todaysReminders = remember(state.reminders, todayDate, periodTasks) {
+        state.reminders.filter { it.id !in periodTasks && (it.date == todayDate || (it.isActive && it.date < todayDate)) }
     }
     val todaysTotal = todaysReminders.size
     val todaysActive = remember(todaysReminders) { todaysReminders.count { it.isActive } }
@@ -2691,10 +2703,12 @@ fun ReminderCard(
     nowStr: String = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()) },
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit = {}
+    onDelete: () -> Unit = {},
+    workPeriod: com.brixavier.tskr.model.WorkPeriodState? = null
 ) {
     val isCompleted = !reminder.isActive
-    val isOverdue = reminder.isActive && "${reminder.date} ${reminder.time}" < nowStr
+    val isOverdue = reminder.isActive && (workPeriod?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
+        ?: ("${reminder.date} ${reminder.time}" < nowStr))
     val isImportant = reminder.isImportant()
 
     val alpha = if (isCompleted) 0.6f else 1f
@@ -2824,7 +2838,11 @@ fun ReminderCard(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = if (reminder.isActive) getRelativeTimeSpan(reminder.date, reminder.time) else "${reminder.date} ${reminder.time}",
+                                text = when {
+                                    workPeriod != null -> "Work Period"
+                                    reminder.isActive -> getRelativeTimeSpan(reminder.date, reminder.time)
+                                    else -> "${reminder.date} ${reminder.time}"
+                                },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = if (isOverdue) FontWeight.Bold else FontWeight.Medium
                                 ),

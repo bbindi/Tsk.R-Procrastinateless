@@ -8,7 +8,7 @@ import java.time.ZonedDateTime
 
 enum class WorkPeriodStatus { UPCOMING, IN_PERIOD, OVERDUE, COMPLETED }
 enum class WorkPeriodEligibility { ELIGIBLE, RECURRING, COMPLETED, INELIGIBLE }
-enum class WorkPeriodIssue { START_IN_GAP, END_IN_GAP, INVALID_RANGE }
+enum class WorkPeriodIssue { START_IN_GAP, END_IN_GAP, INVALID_RANGE, INVALID_REMINDER_CONFIGURATION, INVALID_POINT_SCHEDULE }
 
 sealed interface WorkPeriodResult {
     data object Success : WorkPeriodResult

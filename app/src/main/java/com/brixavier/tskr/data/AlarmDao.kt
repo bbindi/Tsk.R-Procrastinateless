@@ -49,6 +49,20 @@ interface AlarmDao {
     suspend fun snoozeTemplate(id: String, deadline: Long): Int
 
     @Query("""
+        UPDATE alarm_state SET generation = lower(hex(randomblob(16))), dirty = 1,
+            claimed = CASE WHEN legacySnoozeMs IS NOT NULL THEN claimed ELSE claimed & published END
+        WHERE kind = :kind AND ownerId = :id AND generation = :generation
+    """)
+    suspend fun rotatePeriodResolution(kind: String, id: String, generation: String)
+
+    @Query("""
+        UPDATE alarm_state SET generation = lower(hex(randomblob(16))), dirty = 1,
+            legacySnoozeMs = :deadline, claimed = 0, published = 0
+        WHERE kind = :kind AND ownerId = :id
+    """)
+    suspend fun snoozePeriod(kind: String, id: String, deadline: Long)
+
+    @Query("""
         SELECT EXISTS (SELECT 1 FROM reminder_occurrences
             WHERE status = 'PENDING' AND (templateId = :id OR (id = :id AND templateId IS NULL)))
     """)

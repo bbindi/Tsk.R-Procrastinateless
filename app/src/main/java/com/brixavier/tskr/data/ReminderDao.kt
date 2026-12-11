@@ -51,6 +51,9 @@ interface ReminderDao {
     """)
     suspend fun hasWorkPeriod(templateId: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM work_periods WHERE occurrenceId = :id)")
+    suspend fun occurrenceHasWorkPeriod(id: String): Boolean
+
     @Upsert
     suspend fun upsertReminder(reminder: Reminder): Long
 
@@ -123,7 +126,7 @@ interface ReminderDao {
 
     @Transaction
     suspend fun snoozeOccurrenceNotification(id: String, deadlineMs: Long, nowMs: Long): ReminderOccurrence? {
-        if (deadlineMs <= nowMs) return null
+        if (deadlineMs <= nowMs || occurrenceHasWorkPeriod(id)) return null
         val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
         val snoozed = occurrence.copy(snoozedUntilMs = deadlineMs, snoozeCount = occurrence.snoozeCount + 1)
         writeOccurrence(snoozed)
@@ -139,6 +142,7 @@ interface ReminderDao {
     @Transaction
     suspend fun rescheduleOccurrence(id: String, date: LocalDate, time: java.time.LocalTime): ReminderOccurrence? {
         val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
+        if (occurrenceHasWorkPeriod(id)) return null
         require(time.second == 0 && time.nano == 0) { "Occurrence schedule has minute precision" }
         val moved = occurrence.copy(date = date.toString(), time = time.toString(), snoozedUntilMs = null)
         writeOccurrence(moved)
@@ -154,7 +158,11 @@ interface ReminderDao {
     @Query("SELECT * FROM reminder_occurrences WHERE status = 'PENDING' ORDER BY date ASC, time ASC")
     fun getPendingOccurrencesFlow(): Flow<List<ReminderOccurrence>>
 
-    @Query("SELECT * FROM reminder_occurrences WHERE status = 'PENDING' ORDER BY date ASC, time ASC")
+    @Query("""
+        SELECT * FROM reminder_occurrences o WHERE status = 'PENDING'
+            AND NOT EXISTS (SELECT 1 FROM work_periods p WHERE p.occurrenceId = o.id)
+        ORDER BY date ASC, time ASC
+    """)
     suspend fun getPendingOccurrences(): List<ReminderOccurrence>
 
     @Query("SELECT * FROM reminder_occurrences WHERE status = 'COMPLETED' ORDER BY completedAtMs DESC")

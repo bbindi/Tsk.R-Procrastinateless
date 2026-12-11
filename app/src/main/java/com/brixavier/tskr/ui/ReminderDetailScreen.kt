@@ -269,7 +269,7 @@ fun ReminderDetailScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(text = item.date, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(text = item.workPeriod?.let { "Work Period" } ?: item.date, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,10 +280,15 @@ fun ReminderDetailScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(text = item.time, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        val timing = when (val period = item.workPeriod) {
+                            is com.brixavier.tskr.model.WorkPeriod.DateOnly -> "${period.start} – ${period.endInclusive}"
+                            is com.brixavier.tskr.model.WorkPeriod.Timed -> "${period.start} – ${period.endExclusive}"
+                            null -> item.time
+                        }
+                        Text(text = timing, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
 
-                    if (item.isPending()) {
+                    if (item.isPending() && item.workPeriod == null) {
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -329,7 +334,7 @@ fun ReminderDetailScreen(
                 }
             }
 
-            if (item.isPending()) schedulingControls()
+            if (item.isPending() && item.workPeriod == null) schedulingControls()
 
             // Checklist / Steps Breakdown
             if (item.subTasksRaw.isNotBlank()) {

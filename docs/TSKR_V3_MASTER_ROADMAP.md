@@ -11,7 +11,7 @@ Foundation baseline inspected 2026-12-09. The approved Master Implementation Dir
 - Historical TSK-MAINT-10 results supplied by the owner include 552 JVM tests, six instrumentation tests, zero errors and warnings in debug/release lint, successful production AdMob validation, signed AAB and upload certificate checks, and a populated 14→15 upgrade. FND-01 ran no Gradle build, tests or device verification.
 - [Build](../app/build.gradle.kts), [project plugins](../build.gradle.kts), [settings](../settings.gradle.kts) and [wrapper](../gradle/wrapper/gradle-wrapper.properties) declare one module (`:app`), Gradle 9.5.0, AGP 9.3.1, Kotlin/Compose plugin 2.4.20 and KSP 2.3.12. Gradle daemon toolchain is JDK 21. Java source/target and Kotlin JVM target are 17. Build types are debug and release, with release R8 and resource shrinking. Preserve release rules, signing setup and consent configuration.
 - Declared dependencies include Compose BOM 2026.06.01 with Material 3 and Expressive UI, Room 2.8.4, Lifecycle 2.7.0, Activity Compose 1.8.2, Coroutines 1.7.3, Glance 1.1.1, WorkManager 2.9.0, rich editor 1.2.0, Google Mobile Ads 25.5.0, UMP 4.0.0, Play Updates 2.1.0 and Play Review 2.0.1. Versions are source declarations. Verify official compatibility and publishing requirements when a work item needs a dependency change.
-- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 20. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 20 after the additive Work Period persistence migration. FND-02 previously corrected the V2.2 reference from 6 to 15.
+- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 21. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 21 after the additive Work Period reminders migration. FND-02 previously corrected the V2.2 reference from 6 to 15.
 
 ## Approved product direction
 
@@ -729,7 +729,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-C-01 · Work Periods foundation | ACCEPTED | Owner accepted the local range model and focused tests with observations. |
 | 2 | TSKR-V3-C-02 · Work Period persistence | ACCEPTED | Owner accepted C-02 with observations. |
 | 2 | TSKR-V3-C-03 · Work Period domain and lifecycle integration | ACCEPTED | Owner accepted C-03 with observations. |
-| 2 | V3-C, V3-D integration | PLANNED | Work Period alarm and point-in-time coexistence policy, then Calendar and Plan integration. |
+| 2 | TSKR-V3-C-04 · Work Period alarms and time-zone reconciliation | ACCEPTED | Owner accepted C-04 with observations and authorized C-05. |
+| 2 | V3-C, V3-D integration | PLANNED | Work Period editor, then Calendar and Plan integration. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -987,6 +988,22 @@ The owner accepted C-03 as PASS WITH OBSERVATIONS and authorized C-04.
 - C-D13 · Recover missed start during the period and missed end while incomplete. Skip obsolete intermediate check-ins.
 - C-D14 · Snooze changes only the selected reminder deadline.
 - C-D15 · Zone changes preserve local commitments and acknowledgement history, invalidate obsolete generations, and suspend invalid local times.
+
+## C-04 · Work Period alarms and time-zone reconciliation
+
+The C-03 checkpoint `e5ce64ff31f08a5255651b1fda6822beb85d812b` was pushed and verified on the remote `v3-development` branch. C-D09 through C-D15 were approved with that checkpoint.
+
+Work Period ownership determines the primary scheduling mode. Explicit conversions compare the submitted schedule with current Room state and preserve the occurrence, related task data and Activity Mode session. Returning to point-in-time requires a new valid local schedule and updates the task's legacy scheduling fields. A Work Period suppresses ordinary alarm stages and point-only Calendar and widget entries. The task detail shows the period range. The C-03 attach and remove calls cannot bypass explicit conversion.
+
+Room schema 21 adds `work_period_reminders` with a key per occurrence and purpose. Schema-20 ranges migrate without reminder configuration. Each configured purpose keeps its original local time and most recent resolved delivery instant. Timed periods use the start and end boundaries. Date-only periods require selected times. One intermediate check-in is optional and must fit the resulting configuration. New configurations default to enabling an end reminder and can disable all reminders.
+
+The existing reconciliation worker schedules, cancels, claims and acknowledges the three period purposes. Obsolete intermediate reminders are skipped during reconstruction. A missed start can deliver while the period is ongoing. A missed end remains eligible while the task is incomplete. Snooze replaces the delivery of one purpose with an absolute deadline and can outlive the period. Edits, conversion, completion and deletion invalidate stale actions. Notification completion and Start Task use the canonical occurrence and Activity Mode transactions. The notification starts an untimed session.
+
+A zone change re-resolves local times and invalidates obsolete alarm generations. It preserves acknowledgement history, local range and reminder values, and elapsed Activity Mode timing. A gap suspends the affected schedule and exposes validation data. A repeated hour uses the earlier valid offset.
+
+Both debug APKs built. The final focused JVM suite passed 14 tests and the full JVM suite passed 576, with zero failures or skips. The final emulator APKs passed 32 selected checks, including clean schema-21 creation and populated migrations from schemas 14 through 20. The exported schema comparison found only the new table. Debug lint reported 0 errors, 33 warnings and 3 hints. Diagnostic IDs, severities, messages and files matched the accepted C-03 report. A disposable Pixel_4 API 35 emulator moved from Reykjavik to Paris and posted the end notification at the recalculated instant. The stored local range and reminder time were preserved, the epoch shifted by one hour, and the Activity Mode session ID and elapsed deadline were preserved. Returning to Reykjavik rotated the generation and retained the acknowledgement without a new pending alarm. The emulator also posted a scheduled end reminder after in-place APK replacement with its stored configuration and deadline intact. A verified reboot crossed one end deadline and recovered its missed notification. The second end reminder was reconstructed as an RTC wakeup at its original future epoch and later posted. Both were acknowledged after boot.
+
+The owner accepted C-04 as PASS WITH OBSERVATIONS. System time-zone change, delivery recalculation, Activity Mode timer preservation and acknowledgement replay prevention are resolved for the tested scenarios. Device-to-device restore carries forward to recovery verification and launcher-host widget refresh to P2-01. The installed upgrade floor and exact V2.2 Play-upload provenance remain open. The historical lint discrepancy is informational.
 
 ## Release acceptance
 

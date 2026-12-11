@@ -20,7 +20,9 @@ import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.model.WorkPeriodStatus
 import java.time.Clock
 import java.time.Instant
+import com.brixavier.tskr.model.WorkPeriodReminderConfig
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -65,8 +67,8 @@ class WorkPeriodPersistenceTest {
         val first = occurrence("date-only")
         val second = occurrence("timed")
         db.reminderDao().insertOccurrences(listOf(first, second))
-        db.workPeriodDao().change(first.id, null, dateOnly, clock)
-        db.workPeriodDao().change(second.id, null, timed, clock)
+        convertFixture(first.id, dateOnly)
+        convertFixture(second.id, timed)
         db.close()
         db = openDatabase()
 
@@ -77,8 +79,8 @@ class WorkPeriodPersistenceTest {
         assertEquals(timed, periods.get(first.id))
         assertEquals(timed, periods.get(second.id))
 
-        assertEquals(WorkPeriodResult.Success, periods.change(first.id, timed, null, clock))
-        assertEquals(WorkPeriodResult.Conflict, periods.change(first.id, timed, null, clock))
+        assertEquals(WorkPeriodResult.Success, removeFixture(first.id, timed))
+        assertEquals(WorkPeriodResult.Conflict, removeFixture(first.id, timed))
         assertNull(periods.get(first.id))
         assertEquals(first, db.reminderDao().getOccurrenceById(first.id))
         assertEquals(timed, periods.get(second.id))
@@ -96,19 +98,21 @@ class WorkPeriodPersistenceTest {
         assertNotNull(occurrenceAlarm)
         assertNotNull(checkAlarm)
 
-        periods.change(row.id, null, dateOnly, clock)
-        periods.change(row.id, dateOnly, null, clock)
-        periods.change(row.id, null, timed, clock)
+        convertFixture(row.id, dateOnly)
+        removeFixture(row.id, dateOnly)
+        convertFixture(row.id, timed)
+        val convertedAlarm = db.alarmDao().state("occurrence", row.id)
+        assertNotEquals(occurrenceAlarm?.generation, convertedAlarm?.generation)
         assertEquals(row, reminders.getOccurrenceById(row.id))
         assertEquals(session, reminders.getActiveSession())
-        assertEquals(occurrenceAlarm, db.alarmDao().state("occurrence", row.id))
+        assertEquals(convertedAlarm, db.alarmDao().state("occurrence", row.id))
         assertEquals(checkAlarm, db.alarmDao().state("activity", session.id))
 
         val renamed = row.copy(title = "Renamed")
         reminders.insertOccurrence(renamed)
         assertEquals(renamed, reminders.getOccurrenceById(row.id))
         assertEquals(timed, periods.get(row.id))
-        assertEquals(occurrenceAlarm, db.alarmDao().state("occurrence", row.id))
+        assertEquals(convertedAlarm, db.alarmDao().state("occurrence", row.id))
 
         val changedTime = renamed.copy(time = "15:00")
         reminders.insertOccurrences(listOf(changedTime))
@@ -145,8 +149,8 @@ class WorkPeriodPersistenceTest {
         val template = Reminder(id = "template", title = "One-off", date = day.toString(), time = "12:00", planId = plan.id)
         val owner = occurrence("owner").copy(templateId = template.id, planId = plan.id, subTasksRaw = "[x] Done")
         dao.createReminderWithOccurrence(template, owner)
-        assertEquals(WorkPeriodResult.MissingOccurrence, periods.attach(template.id) { dateOnly })
-        assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { dateOnly })
+        assertEquals(WorkPeriodResult.MissingOccurrence, periods.attachForTest(template.id, dateOnly))
+        assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, dateOnly))
         val conflict = runCatching {
             dao.editReminderWithSessionGuard(template.copy(recurrenceType = "DAILY", planId = null))
         }.exceptionOrNull()
@@ -154,31 +158,31 @@ class WorkPeriodPersistenceTest {
         assertEquals(template, dao.getReminderById(template.id))
         assertEquals(owner, dao.getOccurrenceById(owner.id))
         assertEquals(dateOnly, periods.get(owner.id)?.period)
-        assertEquals(WorkPeriodResult.Success, periods.remove(owner.id, dateOnly))
-        assertEquals(owner, dao.getOccurrenceById(owner.id))
+        assertEquals(WorkPeriodResult.Success, periods.removeForTest(owner.id, dateOnly))
+        assertEquals(owner.copy(date = "2028-11-07"), dao.getOccurrenceById(owner.id))
 
         dao.editReminderWithSessionGuard(template.copy(recurrenceType = "DAILY"))
         assertEquals(WorkPeriodResult.Ineligible(WorkPeriodEligibility.RECURRING),
-            periods.attach(owner.id) { dateOnly })
+            periods.attachForTest(owner.id, dateOnly))
         val skipped = occurrence("skipped").copy(status = ReminderOccurrence.STATUS_SKIPPED)
         dao.insertOccurrence(skipped)
         assertEquals(WorkPeriodResult.Ineligible(WorkPeriodEligibility.INELIGIBLE),
-            periods.attach(skipped.id) { dateOnly })
+            periods.attachForTest(skipped.id, dateOnly))
     }
 
     @Test fun concurrentEditsRejectTheLoserAndStaleRemoval() = runBlocking {
         val owner = occurrence("race")
         db.reminderDao().insertOccurrence(owner)
         val periods = WorkPeriodLifecycle(db.workPeriodDao()) { clock }
-        assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { dateOnly })
-        assertEquals(WorkPeriodResult.Conflict, periods.attach(owner.id) { timed })
+        assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, dateOnly))
+        assertEquals(WorkPeriodResult.Conflict, periods.attachForTest(owner.id, timed))
         val choices = listOf(timed, WorkPeriod.DateOnly(day, day))
         val results = choices.map { range ->
             async(Dispatchers.IO) { periods.update(owner.id, dateOnly) { range } }
         }.awaitAll()
         assertEquals(1, results.count { it == WorkPeriodResult.Success })
         assertEquals(1, results.count { it == WorkPeriodResult.Conflict })
-        assertEquals(WorkPeriodResult.Conflict, periods.remove(owner.id, dateOnly))
+        assertEquals(WorkPeriodResult.Conflict, periods.removeForTest(owner.id, dateOnly))
         assertEquals(choices[results.indexOf(WorkPeriodResult.Success)], periods.get(owner.id)?.period)
     }
 
@@ -196,7 +200,7 @@ class WorkPeriodPersistenceTest {
             val states = periods.observe(refresh.map { Unit }).produceIn(this)
             try {
                 assertNull(states.receive().getValue(owner.id).period)
-                assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { range })
+                assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, range))
                 assertEquals(range, states.receive().getValue(owner.id).period)
                 current = clock.withZone(ZoneId.of("America/New_York"))
                 refresh.value++
@@ -207,7 +211,7 @@ class WorkPeriodPersistenceTest {
                 assertEquals(WorkPeriodResult.Invalid(WorkPeriodIssue.START_IN_GAP),
                     periods.update(owner.id, range) { range })
                 assertEquals(range, db.workPeriodDao().get(owner.id))
-                assertEquals(WorkPeriodResult.Success, periods.remove(owner.id, range))
+                assertEquals(WorkPeriodResult.Success, periods.removeForTest(owner.id, range))
                 assertNull(states.receive().getValue(owner.id).period)
             } finally {
                 states.cancel()
@@ -221,7 +225,7 @@ class WorkPeriodPersistenceTest {
         dao.insertOccurrence(owner)
         var current = clock
         val periods = WorkPeriodLifecycle(db.workPeriodDao()) { current }
-        assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { dateOnly })
+        assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, dateOnly))
         val time = ActivitySessionTime(clock.millis(), 1_000, 1)
         val session = (dao.startActivitySession(owner.id, null, time) as StartActivitySessionResult.Started).session
         assertEquals(WorkPeriodResult.Success, periods.update(owner.id, dateOnly) { timed })
@@ -231,7 +235,7 @@ class WorkPeriodPersistenceTest {
         assertNull(dao.getActiveSession())
         assertEquals(timed, periods.get(owner.id)?.period)
         assertEquals(WorkPeriodStatus.COMPLETED, periods.get(owner.id)?.status)
-        assertEquals(WorkPeriodResult.Ineligible(WorkPeriodEligibility.COMPLETED), periods.remove(owner.id, timed))
+        assertEquals(WorkPeriodResult.Ineligible(WorkPeriodEligibility.COMPLETED), periods.removeForTest(owner.id, timed))
         current = Clock.fixed(day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
         dao.restoreOccurrenceTransaction(owner.id)
         assertEquals(WorkPeriodStatus.OVERDUE, periods.get(owner.id)?.status)
@@ -246,7 +250,7 @@ class WorkPeriodPersistenceTest {
         val periods = WorkPeriodLifecycle(db.workPeriodDao()) { current }
         val time = ActivitySessionTime(clock.millis(), 1_000, 1)
         val session = (dao.startActivitySession(owner.id, 5_000, time) as StartActivitySessionResult.Started).session
-        assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { timed })
+        assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, timed))
         current = Clock.fixed(day.plusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
         assertEquals(WorkPeriodStatus.OVERDUE, periods.get(owner.id)?.status)
         assertEquals(session, dao.getActiveSession())
@@ -255,9 +259,9 @@ class WorkPeriodPersistenceTest {
             ActivitySessionTime(time.epochMs + 5_000, 6_000, 1))
         val due = checkNotNull(dao.getActiveSession())
         assertEquals(ActivitySessionState.CHECK_DUE, due.state)
-        assertEquals(WorkPeriodResult.Success, periods.remove(owner.id, timed))
+        assertEquals(WorkPeriodResult.Success, periods.removeForTest(owner.id, timed))
         assertEquals(due, dao.getActiveSession())
-        assertEquals(WorkPeriodResult.Success, periods.attach(owner.id) { dateOnly })
+        assertEquals(WorkPeriodResult.Success, periods.attachForTest(owner.id, dateOnly))
         dao.deleteOccurrence(owner)
         assertNull(dao.getActiveSession())
         assertNull(db.workPeriodDao().get(owner.id))
@@ -271,9 +275,35 @@ class WorkPeriodPersistenceTest {
             CREATE TRIGGER reject_write BEFORE INSERT ON work_periods
             BEGIN SELECT RAISE(ABORT, 'Injected failure'); END
         """.trimIndent())
-        assertTrue(periods.attach(owner.id) { timed } is WorkPeriodResult.PersistenceFailure)
+        assertTrue(periods.attachForTest(owner.id, timed) is WorkPeriodResult.PersistenceFailure)
         assertNull(periods.get(owner.id)?.period)
         assertEquals(owner, db.reminderDao().getOccurrenceById(owner.id))
+    }
+
+    private suspend fun WorkPeriodLifecycle.attachForTest(id: String, range: WorkPeriod): WorkPeriodResult {
+        val before = schedule(id) ?: return WorkPeriodResult.MissingOccurrence
+        if (before.period != null) return WorkPeriodResult.Conflict
+        return configure(id, before, range, WorkPeriodReminderConfig(endEnabled = false), authorizeConversion = true)
+    }
+
+    private suspend fun WorkPeriodLifecycle.removeForTest(id: String, expected: WorkPeriod): WorkPeriodResult {
+        val before = schedule(id) ?: return WorkPeriodResult.MissingOccurrence
+        if (before.period != expected) return WorkPeriodResult.Conflict
+        return convertToPoint(id, before, LocalDateTime.parse("2028-11-07T12:00"), authorizeConversion = true)
+    }
+
+    private suspend fun convertFixture(id: String, range: WorkPeriod): WorkPeriodResult {
+        val dao = db.workPeriodDao()
+        return dao.configure(id, checkNotNull(dao.schedule(id)), range,
+            WorkPeriodReminderConfig(endEnabled = false), clock, authorizeConversion = true)
+    }
+
+    private suspend fun removeFixture(id: String, expected: WorkPeriod): WorkPeriodResult {
+        val dao = db.workPeriodDao()
+        val before = checkNotNull(dao.schedule(id))
+        if (before.period != expected) return WorkPeriodResult.Conflict
+        return dao.convertToPoint(id, before, LocalDateTime.parse("${before.pointDate}T${before.pointTime}"),
+            clock, authorizeConversion = true)
     }
 
     private fun openDatabase(): ReminderDatabase =

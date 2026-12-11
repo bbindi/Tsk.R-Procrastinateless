@@ -463,7 +463,14 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(navigationIntent) {
                             val request = navigationIntent ?: return@LaunchedEffect
                             val route = request.data?.getQueryParameter("route")
-                            if (route == ACTIVITY_START_ROUTE || route == SCHEDULE_OPTIONS_ROUTE) {
+                            if (route == "open-period") {
+                                val delivery = AlarmDelivery.read(request)
+                                if (delivery?.identity?.purpose?.period != null &&
+                                    ReminderScheduler(this@MainActivity).isCurrent(delivery)
+                                ) selectedReminderId = delivery.identity.ownerId
+                                request.data = null
+                                request.removeExtra(EXTRA_OPEN_REMINDER_ID)
+                            } else if (route == ACTIVITY_START_ROUTE || route == SCHEDULE_OPTIONS_ROUTE) {
                                 val delivery = AlarmDelivery.read(request)
                                 if (delivery?.identity?.kind == "occurrence" &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 
 class NotificationActionReceiver : BroadcastReceiver() {
     companion object {
+        const val ACTION_START_PERIOD_TASK = "com.brixavier.tskr.action.START_PERIOD_TASK"
         const val ACTION_COMPLETE = "com.brixavier.tskr.action.COMPLETE_NOTIFICATION_TASK"
         const val ACTION_SNOOZE = "com.brixavier.tskr.action.SNOOZE_NOTIFICATION_TASK"
         const val EXTRA_OCCURRENCE_ID = "EXTRA_OCCURRENCE_ID"
@@ -41,6 +42,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
         }
         val route = when (intent.action) {
+            ACTION_START_PERIOD_TASK -> "start-period"
             ACTION_COMPLETE -> "complete"
             ACTION_SNOOZE -> "snooze"
             else -> return
@@ -50,7 +52,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (ReminderScheduler(context).performAction(delivery, snooze = route == "snooze")) {
+                val scheduler = ReminderScheduler(context)
+                if (route == "start-period") {
+                    scheduler.startFromPeriod(delivery, durationMs = null)
+                } else if (scheduler.performAction(delivery, snooze = route == "snooze")) {
                     TskRWidget().updateAll(context)
                 }
             } catch (failure: Exception) {

@@ -10,7 +10,10 @@ import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodIssue
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.model.WorkPeriodState
+import com.brixavier.tskr.model.WorkPeriodReminderConfig
+import com.brixavier.tskr.model.WorkPeriodSchedule
 import java.time.Clock
+import java.time.LocalDateTime
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,9 +28,27 @@ import kotlinx.coroutines.flow.transformLatest
 
 class WorkPeriodLifecycle(
     private val dao: WorkPeriodDao,
+    private val reconcile: suspend () -> Unit = {},
     private val clock: () -> Clock = { Clock.systemDefaultZone() }
 ) {
     suspend fun get(occurrenceId: String): WorkPeriodState? = dao.owner(occurrenceId)?.state(clock())
+
+    suspend fun schedule(id: String) = dao.schedule(id)
+
+    suspend fun configure(
+        id: String,
+        expected: WorkPeriodSchedule,
+        period: WorkPeriod,
+        config: WorkPeriodReminderConfig = WorkPeriodReminderConfig(),
+        authorizeConversion: Boolean = false
+    ) = mutate { dao.configure(id, expected, period, config, clock(), authorizeConversion) }
+
+    suspend fun convertToPoint(
+        id: String,
+        expected: WorkPeriodSchedule,
+        local: LocalDateTime,
+        authorizeConversion: Boolean
+    ) = mutate { dao.convertToPoint(id, expected, local, clock(), authorizeConversion) }
 
     suspend fun attach(occurrenceId: String, range: () -> WorkPeriod) =
         change(occurrenceId, null, range)
@@ -48,13 +69,19 @@ class WorkPeriodLifecycle(
         } catch (_: IllegalArgumentException) {
             return WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_RANGE)
         }
-        return try {
-            dao.change(occurrenceId, expected, replacement, clock())
+        return mutate { dao.change(occurrenceId, expected, replacement, clock()) }
+    }
+
+    private suspend fun mutate(operation: suspend () -> WorkPeriodResult): WorkPeriodResult {
+        val result = try {
+            operation()
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
             WorkPeriodResult.PersistenceFailure(failure)
         }
+        if (result == WorkPeriodResult.Success) reconcile()
+        return result
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -169,7 +169,7 @@ class ReminderBloc(
     workPeriodDao: com.brixavier.tskr.data.WorkPeriodDao
 ) : ViewModel() {
 
-    val workPeriods = WorkPeriodLifecycle(workPeriodDao)
+    val workPeriods = WorkPeriodLifecycle(workPeriodDao, reconcile = { reminderScheduler.reconcile() })
 
     val activityLifecycle = ActivityLifecycle(
         reminderDao,
@@ -235,7 +235,7 @@ class ReminderBloc(
                 @Suppress("UNCHECKED_CAST") val completedList = tuple[2] as List<ReminderOccurrence>
                 @Suppress("UNCHECKED_CAST") val plansList = tuple[3] as List<Plan>
 
-                val items = mapToUiItems(templates, pendingList, completedList, plansList)
+                val items = mapToUiItems(templates, pendingList, completedList, plansList, periods)
                 val streak = sharedPrefs.getInt("streak_count", 0)
 
                 val (monStr, sunStr) = WeeklyProgressCalculator.getWeekBounds()
@@ -998,7 +998,8 @@ private fun mapToUiItems(
     templates: List<Reminder>,
     pendingOccurrences: List<ReminderOccurrence>,
     completedOccurrences: List<ReminderOccurrence>,
-    plans: List<Plan>
+    plans: List<Plan>,
+    periods: Map<String, com.brixavier.tskr.model.WorkPeriodState>
 ): List<ReminderUiItem> {
     val templateMap = templates.associateBy { it.id }
     val planMap = plans.associateBy { it.id }
@@ -1026,7 +1027,8 @@ private fun mapToUiItems(
             planId = plan?.id,
             planName = plan?.name,
             planIcon = plan?.icon,
-            snoozeCount = occ.snoozeCount
+            snoozeCount = occ.snoozeCount,
+            workPeriod = periods[occ.id]?.period
         )
     }
 

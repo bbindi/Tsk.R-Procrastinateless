@@ -16,6 +16,11 @@ import com.brixavier.tskr.model.WorkPeriodEligibility
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.model.workPeriodState
 import kotlinx.coroutines.flow.Flow
+import com.brixavier.tskr.model.WorkPeriodIssue
+import com.brixavier.tskr.model.WorkPeriodReminderConfig
+import com.brixavier.tskr.model.WorkPeriodReminderPurpose
+import com.brixavier.tskr.model.WorkPeriodSchedule
+import com.brixavier.tskr.model.futureOccurrenceEpoch
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -80,6 +85,99 @@ abstract class WorkPeriodDao {
     @Query(OWNER_QUERY + " WHERE o.id = :occurrenceId")
     abstract suspend fun owner(occurrenceId: String): WorkPeriodOwner?
 
+    @Query("SELECT * FROM work_period_reminders WHERE occurrenceId = :id ORDER BY purpose")
+    abstract suspend fun reminders(id: String): List<WorkPeriodReminder>
+
+    @Query("SELECT * FROM work_period_reminders WHERE occurrenceId = :id AND purpose = :purpose")
+    abstract suspend fun reminder(id: String, purpose: WorkPeriodReminderPurpose): WorkPeriodReminder?
+
+    @Query("UPDATE work_period_reminders SET resolvedMs = :epoch WHERE occurrenceId = :id AND purpose = :purpose")
+    abstract suspend fun rememberResolution(id: String, purpose: WorkPeriodReminderPurpose, epoch: Long?)
+
+    @Upsert
+    protected abstract suspend fun writeReminder(row: WorkPeriodReminder)
+
+    @Query("DELETE FROM work_period_reminders WHERE occurrenceId = :id AND purpose = :purpose")
+    protected abstract suspend fun deleteReminder(id: String, purpose: WorkPeriodReminderPurpose)
+
+    @Query("SELECT * FROM reminder_occurrences WHERE id = :id")
+    protected abstract suspend fun occurrence(id: String): ReminderOccurrence?
+
+    @Transaction
+    open suspend fun schedule(id: String): WorkPeriodSchedule? {
+        val row = occurrence(id) ?: return null
+        return WorkPeriodSchedule(row.date, row.time, row.snoozedUntilMs,
+            listOf(row.notify7Days, row.notify24Hours, row.notifyDueNow), get(id),
+            reminders(id).associate { it.purpose to LocalDateTime.parse(it.localTime) })
+    }
+
+    @Query("""
+        UPDATE reminder_occurrences SET date = :date, time = :time, snoozedUntilMs = NULL
+        WHERE id = :id
+    """)
+    protected abstract suspend fun restorePointSchedule(id: String, date: String, time: String)
+
+    @Transaction
+    open suspend fun configure(
+        id: String,
+        expected: WorkPeriodSchedule,
+        period: WorkPeriod,
+        config: WorkPeriodReminderConfig,
+        clock: Clock,
+        authorizeConversion: Boolean = false
+    ): WorkPeriodResult {
+        val current = owner(id) ?: return WorkPeriodResult.MissingOccurrence
+        val eligibility = current.eligibility()
+        if (eligibility != WorkPeriodEligibility.ELIGIBLE) return WorkPeriodResult.Ineligible(eligibility)
+        if (schedule(id) != expected || (expected.period == null && !authorizeConversion)) {
+            return WorkPeriodResult.Conflict
+        }
+        val issue = workPeriodState(id, eligibility, period, clock).issue
+        if (issue != null) return WorkPeriodResult.Invalid(issue)
+        val times = config.localTimes(period, clock.zone)
+            ?: return WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_REMINDER_CONFIGURATION)
+        set(id, period)
+        for (purpose in WorkPeriodReminderPurpose.entries) {
+            val local = times[purpose]
+            if (local == expected.reminders[purpose]) continue
+            if (local == null) deleteReminder(id, purpose)
+            else writeReminder(WorkPeriodReminder(id, purpose, local.toString()))
+        }
+        return WorkPeriodResult.Success
+    }
+
+    @Query("""
+        UPDATE reminders SET date = :date, time = :time
+        WHERE id = (SELECT COALESCE(templateId, id) FROM reminder_occurrences WHERE id = :id)
+    """)
+    protected abstract suspend fun restorePointTemplate(id: String, date: String, time: String)
+
+    @Transaction
+    open suspend fun convertToPoint(
+        id: String,
+        expected: WorkPeriodSchedule,
+        local: LocalDateTime,
+        clock: Clock,
+        authorizeConversion: Boolean
+    ): WorkPeriodResult {
+        val current = owner(id) ?: return WorkPeriodResult.MissingOccurrence
+        val eligibility = current.eligibility()
+        if (eligibility != WorkPeriodEligibility.ELIGIBLE) return WorkPeriodResult.Ineligible(eligibility)
+        if (!authorizeConversion || expected.period == null || schedule(id) != expected) {
+            return WorkPeriodResult.Conflict
+        }
+        if (local.second != 0 || local.nano != 0 || futureOccurrenceEpoch(
+                local.toLocalDate(), local.toLocalTime(), clock.millis(), clock.zone
+            ) == null
+        ) return WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE)
+        remove(id)
+        val date = local.toLocalDate().toString()
+        val time = local.toLocalTime().toString()
+        restorePointSchedule(id, date, time)
+        restorePointTemplate(id, date, time)
+        return WorkPeriodResult.Success
+    }
+
     @Transaction
     open suspend fun change(
         occurrenceId: String,
@@ -90,16 +188,14 @@ abstract class WorkPeriodDao {
         val current = owner(occurrenceId) ?: return WorkPeriodResult.MissingOccurrence
         val eligibility = current.eligibility()
         if (eligibility != WorkPeriodEligibility.ELIGIBLE) return WorkPeriodResult.Ineligible(eligibility)
-        if (current.record?.range() != expected || (replacement == null && expected == null)) {
+        if (current.record?.range() != expected || replacement == null || expected == null ||
+            reminders(occurrenceId).isNotEmpty()
+        ) {
             return WorkPeriodResult.Conflict
         }
-        if (replacement == null) {
-            remove(occurrenceId)
-        } else {
-            val issue = workPeriodState(occurrenceId, eligibility, replacement, clock).issue
-            if (issue != null) return WorkPeriodResult.Invalid(issue)
-            set(occurrenceId, replacement)
-        }
+        val issue = workPeriodState(occurrenceId, eligibility, replacement, clock).issue
+        if (issue != null) return WorkPeriodResult.Invalid(issue)
+        set(occurrenceId, replacement)
         return WorkPeriodResult.Success
     }
     @Query("SELECT * FROM work_periods WHERE occurrenceId = :occurrenceId")

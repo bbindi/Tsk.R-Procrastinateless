@@ -27,14 +27,25 @@ import com.brixavier.tskr.receiver.AlarmReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
+import com.brixavier.tskr.data.WorkPeriodReminder
+import com.brixavier.tskr.model.WorkPeriodEligibility
+import com.brixavier.tskr.model.WorkPeriodReminderPurpose
+import com.brixavier.tskr.model.WorkPeriodStatus
+import com.brixavier.tskr.model.StartActivitySessionResult
+import com.brixavier.tskr.model.workPeriodInstant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+
+private const val PERIOD_SKIPPED = 256
 
 class ReminderScheduler(
     context: Context,
     private val database: ReminderDatabase = ReminderDatabase.getDatabase(context),
     private val sessionClock: () -> ActivitySessionTime = { ActivitySessionTime.now(context) },
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val context = context.applicationContext
@@ -42,6 +53,7 @@ class ReminderScheduler(
     private val notifications = this.context.getSystemService(NotificationManager::class.java)
     private val alarmDao = database.alarmDao()
     private val reminders = database.reminderDao()
+    private val periods = database.workPeriodDao()
 
     companion object {
         const val EXTRA_OCCURRENCE_ID = "EXTRA_OCCURRENCE_ID"
@@ -98,6 +110,7 @@ class ReminderScheduler(
 
     private suspend fun desired(state: AlarmState): Desired? {
         if (state.kind == "occurrence") {
+            if (reminders.occurrenceHasWorkPeriod(state.ownerId)) return null
             val occurrence = reminders.getOccurrenceById(state.ownerId)?.takeIf { it.isPending() } ?: return null
             val owner = occurrence.templateId?.let { reminders.getReminderById(it) }
                 ?: reminders.getReminderById(occurrence.id)
@@ -113,7 +126,8 @@ class ReminderScheduler(
 
     suspend fun recoverOnForeground() {
         val exact = canScheduleExact()
-        val configuration = "${ZoneId.systemDefault().id}:$exact:${ActivityCheckNotification.canPost(context)}"
+        val configuration = "${zone().id}:$exact:${ActivityCheckNotification.canPost(context)}:" +
+            canPostWorkPeriodReminder(context)
         reconcile(recover = foregroundConfiguration.getAndSet(configuration) != configuration)
     }
 
@@ -124,6 +138,7 @@ class ReminderScheduler(
 
     suspend fun isCurrent(delivery: AlarmDelivery): Boolean = database.withTransaction {
         val id = delivery.identity
+        if (id.purpose.period != null) return@withTransaction currentPeriod(delivery) != null
         val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
         state.generation == delivery.generation && state.claimed and id.purpose.bit != 0 && desired(state) != null
     }
@@ -167,6 +182,11 @@ class ReminderScheduler(
     }
 
     private suspend fun applyState(state: AlarmState) {
+        val purpose = AlarmPurpose.entries.find { it.period != null && it.name == state.kind }
+        if (purpose != null) {
+            applyPeriodState(state, purpose)
+            return
+        }
         if (state.kind == "activity") {
             applyActivityState(state)
             return
@@ -184,7 +204,7 @@ class ReminderScheduler(
         }
         retireLegacyAlarms(state.ownerId)
         val now = clock()
-        for (purpose in AlarmPurpose.entries.filter { it != AlarmPurpose.ACTIVITY_CHECK }) {
+        for (purpose in AlarmPurpose.entries.filter { it != AlarmPurpose.ACTIVITY_CHECK && it.period == null }) {
             val id = AlarmIdentity(state.kind, state.ownerId, purpose)
             val deadline = deadlines[purpose]
             val claimed = state.claimed and purpose.bit != 0
@@ -211,6 +231,10 @@ class ReminderScheduler(
         if (intent.action != ALARM_ACTION || intent.data != delivery.identity.uri()) return
         val id = delivery.identity
         val trigger = intent.getLongExtra(AlarmDelivery.EXTRA_TRIGGER_MS, Long.MIN_VALUE)
+        if (id.purpose.period != null) {
+            receivePeriod(delivery, trigger)
+            return
+        }
         if (id.purpose == AlarmPurpose.ACTIVITY_CHECK) {
             receiveActivityCheck(delivery, trigger)
             return
@@ -225,6 +249,124 @@ class ReminderScheduler(
             alarmDao.claim(id.kind, id.ownerId, state.generation, id.purpose.bit) == 1
         }
         if (claimed) reconcile()
+    }
+
+    private data class PeriodAlarm(
+        val title: String,
+        val status: WorkPeriodStatus?,
+        val deadline: Long?
+    )
+
+    private suspend fun periodAlarm(id: AlarmIdentity, row: WorkPeriodReminder): PeriodAlarm? {
+        val owner = periods.owner(id.ownerId) ?: return null
+        if (owner.eligibility() != WorkPeriodEligibility.ELIGIBLE) return null
+        val occurrence = reminders.getOccurrenceById(id.ownerId) ?: return null
+        val time = Clock.fixed(Instant.ofEpochMilli(clock()), zone())
+        val state = owner.state(time)
+        val configured = LocalDateTime.parse(row.localTime)
+        val deadline = if (state.issue == null) configured.workPeriodInstant(time.zone)?.toEpochMilli() else null
+        return PeriodAlarm(occurrence.title, state.status, deadline)
+    }
+
+    private suspend fun currentPeriod(delivery: AlarmDelivery): PeriodAlarm? {
+        val id = delivery.identity
+        val purpose = id.purpose.period ?: return null
+        val state = alarmDao.state(id.kind, id.ownerId) ?: return null
+        if (state.generation != delivery.generation || state.claimed and id.purpose.bit == 0 ||
+            state.published and PERIOD_SKIPPED != 0
+        ) return null
+        val row = periods.reminder(id.ownerId, purpose) ?: return null
+        val current = periodAlarm(id, row) ?: return null
+        return current.takeIf { it.deadline != null && it.deadline == row.resolvedMs }
+    }
+
+    private suspend fun applyPeriodState(state: AlarmState, purpose: AlarmPurpose) {
+        val id = AlarmIdentity(state.kind, state.ownerId, purpose)
+        val configured = checkNotNull(purpose.period)
+        val resolved = database.withTransaction {
+            if (alarmDao.state(id.kind, id.ownerId) != state) return@withTransaction null
+            val row = periods.reminder(id.ownerId, configured)
+            if (row == null) return@withTransaction Triple(state, null, false)
+            val plan = periodAlarm(id, row)
+            var current = state
+            if (plan?.deadline != row.resolvedMs) {
+                periods.rememberResolution(id.ownerId, configured, plan?.deadline)
+                alarmDao.rotatePeriodResolution(id.kind, id.ownerId, state.generation)
+                current = checkNotNull(alarmDao.state(id.kind, id.ownerId))
+            }
+            Triple(current, plan, true)
+        } ?: return
+        val (current, plan, retained) = resolved
+        val deadline = plan?.deadline?.let { current.legacySnoozeMs ?: it }
+        val expiredStart = configured == WorkPeriodReminderPurpose.START && current.legacySnoozeMs == null &&
+            plan?.status == WorkPeriodStatus.OVERDUE && current.published and purpose.bit == 0
+        if (expiredStart) {
+            cancel(id)
+            notifications.cancel(notificationTag(id), 0)
+            alarmDao.published(id.kind, id.ownerId, current.generation, PERIOD_SKIPPED)
+        } else if (deadline == null || current.published and (purpose.bit or PERIOD_SKIPPED) != 0) {
+            cancel(id)
+            if (current.claimed and purpose.bit == 0 || current.generation != state.generation || deadline == null) {
+                notifications.cancel(notificationTag(id), 0)
+            }
+        } else if (current.claimed and purpose.bit != 0) {
+            cancel(id)
+            if (!canPostWorkPeriodReminder(context)) {
+                // Permission recovery marks this row dirty again without losing its claim.
+                alarmDao.applied(id.kind, id.ownerId, current.generation, current.claimed)
+                return
+            }
+            val delivery = AlarmDelivery(id, current.generation)
+            val confirmed = database.withTransaction { currentPeriod(delivery) }
+            if (confirmed != null) {
+                publishWorkPeriodReminder(context, delivery, confirmed.title, confirmed.status)
+                if (alarmDao.published(id.kind, id.ownerId, current.generation, purpose.bit) == 0) {
+                    notifications.cancel(notificationTag(id), 0)
+                }
+            }
+        } else {
+            notifications.cancel(notificationTag(id), 0)
+            val elapsed = deadline <= clock()
+            val obsolete = elapsed && current.legacySnoozeMs == null &&
+                (configured == WorkPeriodReminderPurpose.CHECK_IN ||
+                    configured == WorkPeriodReminderPurpose.START && plan.status == WorkPeriodStatus.OVERDUE)
+            if (obsolete) {
+                cancel(id)
+                alarmDao.published(id.kind, id.ownerId, current.generation, PERIOD_SKIPPED)
+            } else {
+                schedule(id, current.generation, deadline)
+            }
+        }
+        if (retained) alarmDao.applied(id.kind, id.ownerId, current.generation, current.claimed)
+        else alarmDao.remove(id.kind, id.ownerId, current.generation)
+    }
+
+    private suspend fun receivePeriod(delivery: AlarmDelivery, trigger: Long) {
+        val id = delivery.identity
+        val claimed = database.withTransaction {
+            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+            if (state.generation != delivery.generation || state.published and PERIOD_SKIPPED != 0 ||
+                clock() < trigger
+            ) return@withTransaction false
+            val row = periods.reminder(id.ownerId, checkNotNull(id.purpose.period)) ?: return@withTransaction false
+            val plan = periodAlarm(id, row) ?: return@withTransaction false
+            val deadline = plan.deadline ?: return@withTransaction false
+            if (deadline != row.resolvedMs || trigger != (state.legacySnoozeMs ?: deadline)) return@withTransaction false
+            if (id.purpose.period == WorkPeriodReminderPurpose.START &&
+                state.legacySnoozeMs == null && plan.status == WorkPeriodStatus.OVERDUE
+            ) return@withTransaction false
+            alarmDao.claim(id.kind, id.ownerId, state.generation, id.purpose.bit) == 1
+        }
+        if (claimed) reconcile()
+    }
+
+    suspend fun startFromPeriod(delivery: AlarmDelivery, durationMs: Long?): StartActivitySessionResult {
+        val result = database.withTransaction {
+            if (currentPeriod(delivery) == null) return@withTransaction StartActivitySessionResult.IneligibleOccurrence
+            reminders.startActivitySession(delivery.identity.ownerId, durationMs, sessionClock())
+        }
+        if (result is StartActivitySessionResult.Started) reconcile()
+        return result
     }
 
     private suspend fun applyActivityState(state: AlarmState) {
@@ -292,8 +434,7 @@ class ReminderScheduler(
 
     private suspend fun receiveActivityCheck(delivery: AlarmDelivery, trigger: Long) {
         val id = delivery.identity
-        val accepted = database.withTransaction {
-            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
+        val accepted = database.withTransaction {            val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
             val session = eligibleSession(id.ownerId) ?: return@withTransaction false
             if (state.generation != delivery.generation || session.state != ActivitySessionState.WORKING) {
                 return@withTransaction false
@@ -364,6 +505,18 @@ class ReminderScheduler(
     suspend fun performAction(delivery: AlarmDelivery, snooze: Boolean, snoozeUntilMs: Long? = null): Boolean {
         val id = delivery.identity
         val accepted = database.withTransaction {
+            if (id.purpose.period != null) {
+                if (currentPeriod(delivery) == null) return@withTransaction false
+                val now = clock()
+                if (snooze) {
+                    val until = snoozeUntilMs ?: now + 300_000L
+                    if (until <= now) return@withTransaction false
+                    alarmDao.snoozePeriod(id.kind, id.ownerId, until)
+                } else {
+                    reminders.completeOccurrenceTransaction(id.ownerId, now)
+                }
+                return@withTransaction true
+            }
             val state = alarmDao.state(id.kind, id.ownerId) ?: return@withTransaction false
             if (state.generation != delivery.generation || state.claimed and id.purpose.bit == 0 ||
                 desired(state) == null

@@ -55,6 +55,9 @@ class PopulatedRoomMigration14To15Test {
     @Test
     fun populatedV19Database_preservesTheAlarmLedgerAndStartsWithNoPeriods() = verifyPopulatedUpgrade(19)
 
+    @Test
+    fun populatedV20Database_preservesPeriodWithoutConfiguringReminders() = verifyPopulatedUpgrade(20)
+
     private fun seedPreAlarmSchema(version: Int, untimed: Boolean) {
         val configuration = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(testDbName)
@@ -85,6 +88,12 @@ class PopulatedRoomMigration14To15Test {
                         db.execSQL("""
                             UPDATE alarm_state SET generation = 'existing-check', dirty = 0, published = 16
                             WHERE kind = 'activity' AND ownerId = 'active'
+                        """.trimIndent())
+                    }
+                    if (version >= 20) {
+                        MIGRATION_19_20.migrate(db)
+                        db.execSQL("""
+                            INSERT INTO work_periods VALUES ('occ-overdue', 'DATE_ONLY', '2020-01-01', '2020-01-03')
                         """.trimIndent())
                     }
                     if (untimed) {
@@ -280,7 +289,7 @@ class PopulatedRoomMigration14To15Test {
 
         // 2. Open through the production migrations and validate the resulting schema with Room.
         val roomDb = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
             .allowMainThreadQueries()
             .build()
 
@@ -319,7 +328,11 @@ class PopulatedRoomMigration14To15Test {
             assertNull(roomDb.alarmDao().state("occurrence", "occ-done"))
             roomDb.openHelper.writableDatabase.query("SELECT COUNT(*) FROM work_periods").use {
                 assertTrue(it.moveToFirst())
-                assertEquals(0, it.getInt(0))
+                assertEquals(if (fromVersion >= 20) 1 else 0, it.getInt(0))
+            }
+            if (fromVersion >= 20) {
+                assertNotNull(roomDb.workPeriodDao().get("occ-overdue"))
+                assertTrue(roomDb.workPeriodDao().reminders("occ-overdue").isEmpty())
             }
             if (fromVersion >= 19) {
                 assertEquals(AlarmState("occurrence", occ.id, "existing-occurrence", true, 0, 0, null),
@@ -377,9 +390,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 20
+        // Verify PRAGMA user_version is now 21
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(20, checkDb.version)
+        assertEquals(21, checkDb.version)
         checkDb.close()
     }
 }
