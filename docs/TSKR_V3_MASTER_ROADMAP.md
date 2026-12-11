@@ -11,7 +11,7 @@ Foundation baseline inspected 2026-12-09. The approved Master Implementation Dir
 - Historical TSK-MAINT-10 results supplied by the owner include 552 JVM tests, six instrumentation tests, zero errors and warnings in debug/release lint, successful production AdMob validation, signed AAB and upload certificate checks, and a populated 14→15 upgrade. FND-01 ran no Gradle build, tests or device verification.
 - [Build](../app/build.gradle.kts), [project plugins](../build.gradle.kts), [settings](../settings.gradle.kts) and [wrapper](../gradle/wrapper/gradle-wrapper.properties) declare one module (`:app`), Gradle 9.5.0, AGP 9.3.1, Kotlin/Compose plugin 2.4.20 and KSP 2.3.12. Gradle daemon toolchain is JDK 21. Java source/target and Kotlin JVM target are 17. Build types are debug and release, with release R8 and resource shrinking. Preserve release rules, signing setup and consent configuration.
 - Declared dependencies include Compose BOM 2026.06.01 with Material 3 and Expressive UI, Room 2.8.4, Lifecycle 2.7.0, Activity Compose 1.8.2, Coroutines 1.7.3, Glance 1.1.1, WorkManager 2.9.0, rich editor 1.2.0, Google Mobile Ads 25.5.0, UMP 4.0.0, Play Updates 2.1.0 and Play Review 2.0.1. Versions are source declarations. Verify official compatibility and publishing requirements when a work item needs a dependency change.
-- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 19. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 19 after the additive Activity Mode and alarm migrations. FND-02 previously corrected the V2.2 reference from 6 to 15.
+- Existing docs are root-level README, release checklist, privacy policy and AGENTS.md. This requested roadmap lives under `docs/`. [AGENTS.md](../AGENTS.md) records current Room schema 20. [Database source](../app/src/main/java/com/brixavier/tskr/data/ReminderDatabase.kt) declares 20 after the additive Work Period persistence migration. FND-02 previously corrected the V2.2 reference from 6 to 15.
 
 ## Approved product direction
 
@@ -727,6 +727,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 1 | TSKR-V3-B-01 · Persist the Activity Mode session invariant | ACCEPTED | Owner accepted B-01 with observations. |
 | 1 | V3-B, V3-G | ACCEPTED | Owner accepted P1-01 integrated Phase 1 verification with observations. |
 | 2 | TSKR-V3-C-01 · Work Periods foundation | ACCEPTED | Owner accepted the local range model and focused tests with observations. |
+| 2 | TSKR-V3-C-02 · Work Period persistence | ACCEPTED | Owner accepted C-02 with observations. |
 | 2 | V3-C, V3-D integration | PLANNED | Owner-approved period ownership, time-zone and Plan progress semantics. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
@@ -937,9 +938,30 @@ The owner accepted P1-01 as PASS WITH OBSERVATIONS. Its checkpoint `436ab6daf24f
 
 C-01 adds a local Work Period value model. Date-only periods include both calendar dates and support a single day. Timed periods require the end to be strictly after the start and use an exclusive end. A period ending at midnight covers the preceding day through midnight. A timed boundary that falls in a daylight-saving gap is invalid in the supplied zone. Both offsets in a repeated local hour remain available to a future scheduling policy. The owner accepted C-01 as PASS WITH OBSERVATIONS and authorized C-02 Work Period persistence.
 
-The task occurrence remains the authority for completion. A planning window is independent of Activity Mode timing. The foundation contains no persisted period rows or user-facing scheduling. Before writing a migration, decide occurrence ownership, time-zone and repeated-hour policy, and recurrence eligibility. Existing occurrence inserts use SQLite REPLACE, so a related period row with cascading deletion would need protection from replacement writes. A future migration must preserve populated schema-19 tasks, sessions and alarm state. Calendar presentation, Plan integration, and alarm behavior for early completion, cancellation and overdue windows remain follow-up work.
+The task occurrence remains the authority for completion. A planning window is independent of Activity Mode timing. C-01 scoped its implementation to the value model. It identified that SQLite REPLACE could delete a related period through a cascading foreign key. C-02 implements occurrence ownership and verifies the populated schema-19 upgrade below.
 
 The focused debug Gradle check compiled the app and passed nine JVM tests with zero skips. Seven covered Work Period boundaries, invalid ranges and DST cases. Two exercised the existing point-in-time scheduling helpers.
+
+## C-02 · Work Period persistence
+
+The accepted C-01 checkpoint `1658e701514088778eedb0a7420571fb2e7d79be` was pushed and verified on GitHub's `v3-development`.
+
+Room 19→20 adds an empty `work_periods` table. C-02 stores one period per exact occurrence, with a kind and two ISO local boundaries. The occurrence owns task completion, Plan association and identity. A foreign key rejects an unknown occurrence and removes its period on deletion. An existing occurrence ID is updated in place on an upsert so its period survives. Existing tasks carry no period after migration.
+
+Both debug APKs built. All 569 JVM tests and 25 selected Pixel_4 API 35 checks passed. The exported schema comparison found only the new table. The emulator verified clean schema-20 creation, populated upgrades from schemas 14 through 19, and preservation of existing task, Plan, recurrence, Activity Mode and alarm records. The schema-19 fixture retained its alarm generations and acknowledged check-in. Both range forms survived reopening the database. Tests also verified period replacement, removal, orphan rejection, occurrence upsert, completion retention and cascading deletion.
+
+The owner accepted C-02 as PASS WITH OBSERVATIONS and authorized C-03 domain and lifecycle integration.
+
+### Owner-approved Work Period decisions
+
+- C-D01 · Only non-recurring tasks are eligible initially.
+- C-D02 · Preserve local dates and times across time-zone changes.
+- C-D03 · A date-only reminder requires an explicit user-selected time. Configuration and delivery follow in C-04 and C-05.
+- C-D04 · Reject missing local times in daylight-saving gaps and explain which boundary failed.
+- C-D05 · Resolve a repeated hour using the earlier offset and expose the selection.
+- C-D06 · An incomplete occurrence becomes overdue at expiry and requires explicit completion.
+- C-D07 · Permit early completion and invalidate remaining period alerts when implemented.
+- C-D08 · Allow independent timed and untimed Activity Mode sessions.
 
 ## Release acceptance
 

@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import com.brixavier.tskr.engine.RecurrenceEngine
 import com.brixavier.tskr.model.ActivitySession
 import com.brixavier.tskr.model.ActivitySessionOutcome
@@ -73,10 +74,10 @@ interface ReminderDao {
 
     // --- Occurrence Queries ---
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOccurrence(occurrence: ReminderOccurrence): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOccurrences(occurrences: List<ReminderOccurrence>)
 
     @Update

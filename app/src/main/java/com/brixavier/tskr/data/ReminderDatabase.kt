@@ -330,14 +330,15 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
 }
 
 @Database(
-    entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class, ActivitySession::class, AlarmState::class],
-    version = 19,
+    entities = [Plan::class, Reminder::class, ReminderOccurrence::class, PlanNoteSection::class, PlanStep::class, ActivitySession::class, AlarmState::class, WorkPeriodRecord::class],
+    version = 20,
     exportSchema = true
 )
 abstract class ReminderDatabase : RoomDatabase() {
 
     abstract fun reminderDao(): ReminderDao
     abstract fun alarmDao(): AlarmDao
+    abstract fun workPeriodDao(): WorkPeriodDao
 
     companion object {
         val ALARM_SCHEMA_CALLBACK = object : Callback() {
@@ -357,7 +358,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                     ReminderDatabase::class.java,
                     "reminder_database"
                 )
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                 .addCallback(ALARM_SCHEMA_CALLBACK)
                 .build()
                 INSTANCE = instance
