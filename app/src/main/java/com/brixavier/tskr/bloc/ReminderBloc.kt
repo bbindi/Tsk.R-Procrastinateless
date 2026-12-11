@@ -88,7 +88,8 @@ data class ReminderState(
     val noteSections: List<PlanNoteSection> = emptyList(),
     val pendingNoteSectionIds: Set<String> = emptySet(),
     val planSteps: List<PlanStep> = emptyList(),
-    val activeSession: com.brixavier.tskr.model.ActivitySession? = null
+    val activeSession: com.brixavier.tskr.model.ActivitySession? = null,
+    val workPeriods: Map<String, com.brixavier.tskr.model.WorkPeriodState> = emptyMap()
 )
 
 /**
@@ -164,8 +165,11 @@ sealed class ReminderEvent {
 class ReminderBloc(
     private val reminderDao: ReminderDao,
     private val reminderScheduler: ReminderScheduler,
-    private val context: Context
+    private val context: Context,
+    workPeriodDao: com.brixavier.tskr.data.WorkPeriodDao
 ) : ViewModel() {
+
+    val workPeriods = WorkPeriodLifecycle(workPeriodDao)
 
     val activityLifecycle = ActivityLifecycle(
         reminderDao,
@@ -222,8 +226,10 @@ class ReminderBloc(
                 reminderDao.getAllPlanProgressFlow(),
                 reminderDao.getAllNoteSectionsFlow(),
                 reminderDao.getAllPlanStepsFlow(),
-                activityLifecycle.activeSession
-            ) { tuple, progressList, sectionsList, stepsList, session ->
+                combine(activityLifecycle.activeSession, workPeriods.observe(workPeriodClockChanges(context))) {
+                    session, periods -> session to periods
+                }
+            ) { tuple, progressList, sectionsList, stepsList, (session, periods) ->
                 @Suppress("UNCHECKED_CAST") val templates = tuple[0] as List<Reminder>
                 @Suppress("UNCHECKED_CAST") val pendingList = tuple[1] as List<ReminderOccurrence>
                 @Suppress("UNCHECKED_CAST") val completedList = tuple[2] as List<ReminderOccurrence>
@@ -248,7 +254,8 @@ class ReminderBloc(
                     weeklyProgress = weeklyProg,
                     noteSections = sectionsList,
                     planSteps = stepsList,
-                    activeSession = session
+                    activeSession = session,
+                    workPeriods = periods
                 )
             }.collect { newState ->
                 latestRoomNoteSections = newState.noteSections
@@ -612,6 +619,9 @@ class ReminderBloc(
 
         try {
             withContext(Dispatchers.IO) { reminderDao.editReminderWithSessionGuard(reminder) }
+        } catch (_: com.brixavier.tskr.data.WorkPeriodRecurrenceConflict) {
+            emitError("This task has a Work Period and cannot repeat.")
+            return
         } catch (_: com.brixavier.tskr.data.ActiveSessionEditConflict) {
             emitError("Stop the active session before deactivating this task.")
             return

@@ -40,7 +40,7 @@ class SnackbarEventIntegrityTest {
             .allowMainThreadQueries()
             .build()
         dao = db.reminderDao()
-        bloc = ReminderBloc(dao, ReminderScheduler(context), context)
+        bloc = ReminderBloc(dao, ReminderScheduler(context), context, db.workPeriodDao())
     }
 
     @After

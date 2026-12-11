@@ -249,7 +249,7 @@ class NoteSectionAutosaveCoordinatorTest {
             .build()
         try {
             val dao = db.reminderDao()
-            val bloc = ReminderBloc(dao, ReminderScheduler(context), context)
+            val bloc = ReminderBloc(dao, ReminderScheduler(context), context, db.workPeriodDao())
 
             val plan = Plan(id = "p-del-c02", name = "Delete With Pending Notes")
             val sec1 = PlanNoteSection(id = "sec-del-1", planId = plan.id, title = "Notes 1", content = "Old 1", sortOrder = 0)
@@ -363,7 +363,7 @@ class NoteSectionAutosaveCoordinatorTest {
             .build()
         try {
             val dao = db.reminderDao()
-            val bloc = ReminderBloc(dao, ReminderScheduler(context), context)
+            val bloc = ReminderBloc(dao, ReminderScheduler(context), context, db.workPeriodDao())
 
             val plan = Plan(id = "p-c03-bloc", name = "C03 Plan")
             val sec = PlanNoteSection(id = "sec-c03-bloc", planId = plan.id, title = "Notes", content = "SENTINEL_A")

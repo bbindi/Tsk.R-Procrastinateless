@@ -843,7 +843,7 @@ class ReminderViewModelFactory(
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ReminderBloc::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return ReminderBloc(database.reminderDao(), scheduler, context) as T
+            return ReminderBloc(database.reminderDao(), scheduler, context, database.workPeriodDao()) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

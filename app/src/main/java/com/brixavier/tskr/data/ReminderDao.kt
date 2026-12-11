@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
 
+class WorkPeriodRecurrenceConflict : IllegalStateException("Work Periods require a non-recurring task")
+
 /**
  * Data Access Object (DAO) for Room database operations on Reminders and Occurrences.
  */
@@ -40,8 +42,27 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1")
     suspend fun getReminderById(id: String): Reminder?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertReminder(reminder: Reminder): Long
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM work_periods p
+            JOIN reminder_occurrences o ON o.id = p.occurrenceId
+            WHERE COALESCE(o.templateId, o.id) = :templateId
+        )
+    """)
+    suspend fun hasWorkPeriod(templateId: String): Boolean
+
+    @Upsert
+    suspend fun upsertReminder(reminder: Reminder): Long
+
+    @Transaction
+    suspend fun insertReminder(reminder: Reminder): Long {
+        guardRecurrence(reminder)
+        return upsertReminder(reminder)
+    }
+
+    private suspend fun guardRecurrence(reminder: Reminder) {
+        if (reminder.isRecurring() && hasWorkPeriod(reminder.id)) throw WorkPeriodRecurrenceConflict()
+    }
 
     @Transaction
     suspend fun updateReminder(reminder: Reminder) = update(reminder)
@@ -51,6 +72,7 @@ interface ReminderDao {
 
     @Transaction
     suspend fun update(reminder: Reminder) {
+        guardRecurrence(reminder)
         writeReminder(reminder)
         if (!reminder.isActive) {
             invalidateSessionForTemplate(reminder.id, System.currentTimeMillis())

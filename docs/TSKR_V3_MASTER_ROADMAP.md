@@ -728,7 +728,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 1 | V3-B, V3-G | ACCEPTED | Owner accepted P1-01 integrated Phase 1 verification with observations. |
 | 2 | TSKR-V3-C-01 · Work Periods foundation | ACCEPTED | Owner accepted the local range model and focused tests with observations. |
 | 2 | TSKR-V3-C-02 · Work Period persistence | ACCEPTED | Owner accepted C-02 with observations. |
-| 2 | V3-C, V3-D integration | PLANNED | Owner-approved period ownership, time-zone and Plan progress semantics. |
+| 2 | TSKR-V3-C-03 · Work Period domain and lifecycle integration | ACCEPTED | Owner accepted C-03 with observations. |
+| 2 | V3-C, V3-D integration | PLANNED | Work Period alarm and point-in-time coexistence policy, then Calendar and Plan integration. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -962,6 +963,30 @@ The owner accepted C-02 as PASS WITH OBSERVATIONS and authorized C-03 domain and
 - C-D06 · An incomplete occurrence becomes overdue at expiry and requires explicit completion.
 - C-D07 · Permit early completion and invalidate remaining period alerts when implemented.
 - C-D08 · Allow independent timed and untimed Activity Mode sessions.
+
+## C-03 · Work Period domain and lifecycle integration
+
+The owner accepted C-02 as PASS WITH OBSERVATIONS. The remote `v3-development` branch was verified at `77930034335bbb464c1dea581e2f95415ab9f89c` before C-03 work began.
+
+`ReminderBloc.workPeriods` exposes attach, update, remove and exact-occurrence lookup. A joined Room Flow projects eligibility, local range, lifecycle, zone, resolved offsets and validation into `ReminderState.workPeriods` by occurrence ID. An absent period is eligible for attachment only on an active, pending, non-recurring task. Room checks ownership, eligibility and the expected prior range in one transaction. Competing updates and stale removals return a conflict. A missing owner, ineligible owner, invalid range, missing local boundary or failed write has an explicit result. The template edit transaction rejects conversion to recurrence while a period exists. Template upserts preserve the occurrence link. Existing recurrence anchors and legacy cutoffs count as recurrence evidence.
+
+Date-only ranges cover the entire final local date. A timed range includes its start and excludes its end. The earlier offset resolves a repeated hour. If a zone change puts an endpoint in a gap, the original local values stay stored and the projection identifies the unresolved endpoint. Incomplete tasks progress from UPCOMING to IN_PERIOD to OVERDUE. The projection refreshes on Room changes, clock and zone broadcasts, screen wake and the next boundary. Completion takes precedence and retains the original range. Reopening derives status again. Expiry leaves Activity Mode running. Period changes preserve WORKING and CHECK_DUE sessions, while explicit completion or deletion releases ownership.
+
+Room stays at schema 20. The database holds the period with its occurrence. Android backup is enabled and no separate app backup or import path was found. Database reopen and populated upgrades were tested. Platform backup and restore on a new device remain unverified. Earlier Phase 1 observations remain open, including launcher widget refresh, live system zone change, the installed upgrade floor and Play upload provenance.
+
+Verification on 2026-12-11 passed 11 focused Work Period JVM tests, 573 tests in the full JVM suite and 28 selected Room and alarm checks on a disposable Pixel_4 API 35 emulator, with zero failures or skips. The focused tests are included in the full suite. Both debug APKs built. The Room checks included competing edits, injected write failure, recurrence rollback, zone changes via an injected clock, early completion and reopening, timed and untimed sessions, and deletion. Debug lint reported 0 errors, 33 warnings and 3 hints. The diagnostic comparison matched the measured C-02 checkpoint.
+
+The owner accepted C-03 as PASS WITH OBSERVATIONS and authorized C-04.
+
+### Owner-approved Work Period alarm decisions
+
+- C-D09 · Each task has one primary scheduling mode. Activity Mode remains independent.
+- C-D10 · Conversion is explicit and preserves task data and valid sessions. Returning to point-in-time requires a new valid schedule.
+- C-D11 · Start and one check-in are optional. The end reminder defaults to enabled for new configurations. All reminders may be disabled.
+- C-D12 · Timed start and end use period boundaries. Date-only reminders require selected local times and preserve the inclusive final day.
+- C-D13 · Recover missed start during the period and missed end while incomplete. Skip obsolete intermediate check-ins.
+- C-D14 · Snooze changes only the selected reminder deadline.
+- C-D15 · Zone changes preserve local commitments and acknowledgement history, invalidate obsolete generations, and suspend invalid local times.
 
 ## Release acceptance
 
