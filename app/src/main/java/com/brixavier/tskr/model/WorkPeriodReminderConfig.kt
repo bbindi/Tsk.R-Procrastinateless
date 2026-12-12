@@ -66,8 +66,8 @@ sealed interface WorkPeriodReminderValidation {
 enum class SchedulingMode { POINT_IN_TIME, WORK_PERIOD }
 
 data class WorkPeriodSchedule(
-    val pointDate: String,
-    val pointTime: String,
+    val pointDate: String?,
+    val pointTime: String?,
     val pointSnoozeMs: Long?,
     val pointStages: List<Boolean>,
     val period: WorkPeriod?,

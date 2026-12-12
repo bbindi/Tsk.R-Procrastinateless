@@ -316,7 +316,7 @@ fun ReminderDetailScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(text = item.workPeriod?.let { "Work Period" } ?: item.date, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(text = item.workPeriod?.let { "Work Period" } ?: item.date ?: "Unscheduled", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     val period = item.workPeriod
@@ -325,7 +325,7 @@ fun ReminderDetailScreen(
                         if (deliveryLimited && item.isPending()) {
                             Text("Android may delay or suppress reminder notifications.", style = MaterialTheme.typography.bodySmall)
                         }
-                    } else {
+                    } else if (item.date != null && item.time != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Schedule,

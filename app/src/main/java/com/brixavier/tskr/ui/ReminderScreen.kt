@@ -155,7 +155,8 @@ enum class Screen {
  * Helper to calculate relative time human-readable string.
  * Supports an optional [now] parameter for deterministic unit testing.
  */
-fun getRelativeTimeSpan(dateStr: String, timeStr: String, now: Date = Date()): String {
+fun getRelativeTimeSpan(dateStr: String?, timeStr: String?, now: Date = Date()): String {
+    if (dateStr == null || timeStr == null) return "Unscheduled"
     try {
         val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         val targetDate = sdf.parse("$dateStr $timeStr") ?: return "$dateStr $timeStr"
@@ -404,7 +405,7 @@ fun TasksPage(
     }.toMap()
     fun overdue(reminder: Reminder): Boolean = reminder.isActive &&
         (periodsByTask[reminder.id]?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
-            ?: ("${reminder.date} ${reminder.time}" < nowStr))
+            ?: (reminder.date != null && reminder.time != null && "${reminder.date} ${reminder.time}" < nowStr))
     val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap, periodsByTask) {
         val baseList = when (selectedFilter) {
             TaskFilter.ALL -> displayReminders
@@ -1560,13 +1561,13 @@ fun ReminderScreen(
     val periodTasks = (state.pendingOccurrences + state.completedOccurrences)
         .filter { state.workPeriods[it.id]?.period != null }.mapTo(mutableSetOf()) { it.templateId ?: it.id }
     val activeReminders = remember(state.reminders, periodTasks) {
-        state.reminders.filter { it.isActive && it.id !in periodTasks }.sortedBy { "${it.date} ${it.time}" }
+        state.reminders.filter { it.isActive && it.id !in periodTasks && it.date != null && it.time != null }.sortedBy { "${it.date} ${it.time}" }
     }
 
     // Daily progress calculation based on today's workload (and active overdue tasks)
     val todayDate = remember { LocalDate.now().toString() }
     val todaysReminders = remember(state.reminders, todayDate, periodTasks) {
-        state.reminders.filter { it.id !in periodTasks && (it.date == todayDate || (it.isActive && it.date < todayDate)) }
+        state.reminders.filter { it.id !in periodTasks && it.date != null && it.time != null && (it.date == todayDate || (it.isActive && it.date < todayDate)) }
     }
     val todaysTotal = todaysReminders.size
     val todaysActive = remember(todaysReminders) { todaysReminders.count { it.isActive } }
@@ -1928,7 +1929,8 @@ fun ReminderScreen(
                         }
 
                         // 4. Coming Up Next Section
-                        val upcomingItems = state.uiItems.filter { it.isPending() }.take(2)
+                        val upcomingItems = state.uiItems.filter { it.isPending() &&
+                            (it.workPeriod != null || it.date != null && it.time != null) }.take(2)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -2703,7 +2705,7 @@ fun ReminderCard(
 ) {
     val isCompleted = !reminder.isActive
     val isOverdue = reminder.isActive && (workPeriod?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
-        ?: ("${reminder.date} ${reminder.time}" < nowStr))
+        ?: (reminder.date != null && reminder.time != null && "${reminder.date} ${reminder.time}" < nowStr))
     val isImportant = reminder.isImportant()
 
     val alpha = if (isCompleted) 0.6f else 1f
@@ -2850,6 +2852,7 @@ fun ReminderCard(
                                 text = when {
                                     workPeriod?.period != null -> workPeriodLabel(workPeriod.period)
                                     reminder.isActive -> getRelativeTimeSpan(reminder.date, reminder.time)
+                                    reminder.date == null || reminder.time == null -> "Unscheduled"
                                     else -> "${reminder.date} ${reminder.time}"
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
@@ -3148,8 +3151,8 @@ fun AddReminderBottomSheet(
                     draft = target.schedule.period?.let {
                         WorkPeriodDraft.from(target.schedule, LocalDate.parse(defaultDate))
                     }
-                    selectedDate = if (target.schedule.period == null) target.template.date else ""
-                    selectedTime = if (target.schedule.period == null) target.template.time else ""
+                    selectedDate = if (target.schedule.period == null) target.template.date.orEmpty() else ""
+                    selectedTime = if (target.schedule.period == null) target.template.time.orEmpty() else ""
                     subTasksList = target.occurrence.subTasksRaw.split("|").filter(String::isNotBlank)
                     hydrated = true
                 }
@@ -3159,6 +3162,8 @@ fun AddReminderBottomSheet(
     }
 
     val clock = java.time.Clock.systemDefaultZone()
+    val unscheduledEdit = original?.let { it.schedule.period == null && it.schedule.pointDate == null }
+        ?: (reminderToEdit != null && reminderToEdit.date == null)
     val periodMode = mode == com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
     val periodValidation = if (periodMode) draft?.validate(clock) else null
     val originalMode = original?.schedule?.mode
@@ -3171,21 +3176,22 @@ fun AddReminderBottomSheet(
     val sourceStillCurrent = editorOccurrenceId == null || currentRevision != null && currentRevision == originalSnapshot
     val editingCompletedPeriod = original?.schedule?.period != null &&
         original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.COMPLETED
-    val canSave = targetLoaded && sourceStillCurrent && !saving && !editingCompletedPeriod && taskName.isNotBlank() &&
+    val canSave = targetLoaded && sourceStillCurrent && !saving && !editingCompletedPeriod && com.brixavier.tskr.bloc.validTaskTitle(taskName) &&
         if (periodMode) periodValidation is PeriodDraftValidation.Valid && recType == RecurrenceType.NONE
-        else pointValid && isRecurrenceValid
+        else unscheduledEdit || pointValid && isRecurrenceValid
 
     fun submit(confirmed: Boolean) {
         if (!canSave) return
         val selection = (periodValidation as? PeriodDraftValidation.Valid)?.selection
         val task = Reminder(
             id = editorTemplateId ?: newId, title = taskName, priority = priority,
-            date = selectedDate.ifBlank { original?.schedule?.pointDate ?: defaultDate },
-            time = selectedTime.ifBlank { original?.schedule?.pointTime ?: defaultTime },
+            date = if (unscheduledEdit) null else selectedDate.ifBlank { original?.schedule?.pointDate ?: defaultDate },
+            time = if (unscheduledEdit) null else selectedTime.ifBlank { original?.schedule?.pointTime ?: defaultTime },
             notes = notes, subTasksRaw = subTasksList.joinToString("|"), motivation = motivation,
             isActive = reminderToEdit?.isActive ?: true, planId = selectedPlanId,
             recurrenceType = currentRecurrenceRule.type.name, recurrenceInterval = recInterval.coerceAtLeast(1),
-            notify7Days = notify7Days, notify24Hours = notify24Hours, notifyDueNow = notifyDueNow,
+            notify7Days = !unscheduledEdit && notify7Days, notify24Hours = !unscheduledEdit && notify24Hours,
+            notifyDueNow = !unscheduledEdit && notifyDueNow,
             recurrenceDaysOfWeek = currentRecurrenceRule.getSerializedDaysOfWeek(),
             recurrenceMonthlyMode = currentRecurrenceRule.monthlyMode.name,
             recurrenceYearlyMode = currentRecurrenceRule.yearlyMode.name,
@@ -3412,7 +3418,7 @@ fun AddReminderBottomSheet(
                         }
                     }
 
-                    run {
+                    if (!unscheduledEdit) {
                         ScheduleChoice(listOf("Single date", "Work Period"), if (periodMode) 1 else 0) { choice ->
                             if (choice == 1 && (recType != RecurrenceType.NONE ||
                                     original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
@@ -3435,7 +3441,9 @@ fun AddReminderBottomSheet(
                         Text("Work Periods are available for tasks that do not repeat.",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    if (periodMode) {
+                    if (unscheduledEdit) {
+                        Text("Unscheduled", style = MaterialTheme.typography.bodySmall)
+                    } else if (periodMode) {
                         draft?.let { WorkPeriodEditor(it, { draft = it }, clock) }
                         if (deliveryLimited) Text("Exact alarms are unavailable. Reminder delivery may be delayed.")
                     } else {
@@ -3700,7 +3708,7 @@ fun AddReminderBottomSheet(
                         }
                     }
 
-                    if (!periodMode) {
+                    if (!periodMode && !unscheduledEdit) {
                     // 5. Repeat / Recurrence 2.0 Section (Outlook-Inspired Material 3 Layout)
                     Column {
                         Row(

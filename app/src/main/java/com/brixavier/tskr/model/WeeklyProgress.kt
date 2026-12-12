@@ -42,7 +42,7 @@ object WeeklyProgressCalculator {
         sundayStr: String
     ): WeeklyProgress {
         val weekOccurrences = occurrences.filter { occ ->
-            occ.date in mondayStr..sundayStr
+            occ.date?.let { it in mondayStr..sundayStr } == true
         }
         val completed = weekOccurrences.count { it.status == ReminderOccurrence.STATUS_COMPLETED }
         val total = weekOccurrences.size

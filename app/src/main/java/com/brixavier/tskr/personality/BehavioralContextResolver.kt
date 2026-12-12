@@ -38,10 +38,11 @@ object BehavioralContextResolver {
      * Calculates the overdue duration in minutes relative to a given local timestamp string ("yyyy-MM-dd HH:mm").
      */
     fun calculateOverdueMinutes(
-        dateStr: String,
-        timeStr: String,
+        dateStr: String?,
+        timeStr: String?,
         nowStr: String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
     ): Int {
+        if (dateStr == null || timeStr == null) return 0
         try {
             val scheduled = LocalDateTime.parse("$dateStr $timeStr", formatter)
             val now = LocalDateTime.parse(nowStr, formatter)
@@ -55,7 +56,8 @@ object BehavioralContextResolver {
     /**
      * Helper to convert date and time strings to epoch milliseconds.
      */
-    fun parseScheduledEpochMs(dateStr: String, timeStr: String): Long? {
+    fun parseScheduledEpochMs(dateStr: String?, timeStr: String?): Long? {
+        if (dateStr == null || timeStr == null) return null
         return try {
             val dt = LocalDateTime.parse("$dateStr $timeStr", formatter)
             dt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

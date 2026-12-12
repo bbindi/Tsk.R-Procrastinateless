@@ -56,6 +56,9 @@ fun installWorkPeriodAlarmTriggers(db: SupportSQLiteDatabase) {
     for ((event, row) in listOf("INSERT" to "NEW", "DELETE" to "OLD")) {
         db.execSQL("""
             CREATE TRIGGER IF NOT EXISTS alarm_period_mode_${event.lowercase()} AFTER $event ON work_periods
+            WHEN EXISTS (SELECT 1 FROM reminder_occurrences WHERE id = $row.occurrenceId
+                AND date IS NOT NULL AND time IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM alarm_state WHERE kind = 'occurrence' AND ownerId = $row.occurrenceId)
             BEGIN
                 INSERT OR REPLACE INTO alarm_state VALUES ('occurrence', $row.occurrenceId,
                     lower(hex(randomblob(16))), 1, 0, 0, NULL);

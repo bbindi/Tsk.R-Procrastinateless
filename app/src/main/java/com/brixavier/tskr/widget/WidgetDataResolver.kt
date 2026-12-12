@@ -201,7 +201,7 @@ object WidgetDataResolver {
         nowStr: String = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
     ): List<WidgetTaskItem> {
         val widgetItems = pendingOccurrences.mapNotNull { occ ->
-            if (isCompleting(occ.id)) return@mapNotNull null
+            if (isCompleting(occ.id) || occ.date == null || occ.time == null) return@mapNotNull null
 
             val tmpl = occ.templateId?.let { templateMap[it] }
             if (tmpl == null || !tmpl.isActive) return@mapNotNull null

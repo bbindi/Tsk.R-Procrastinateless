@@ -737,6 +737,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-D-01 · Work Period and Plan integration | ACCEPTED | Owner accepted D-01 as PASS WITH OBSERVATIONS. Checkpoint `96cecb5` was verified on `origin/v3-development`. |
 | 2 | TSKR-V3-P2-01 · Integrated Phase 2 acceptance | ACCEPTED | Owner accepted the revised PASS WITH OBSERVATIONS verdict and closed Phase 2. The original BLOCKED verdict remains below. |
 | 2 | TSKR-V3-P2-01-R01 · Mission Mode voice removal and closure readiness | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Full live TalkBack remains a release-readiness requirement. |
+| 3 | TSKR-V3-F-01 · Quick Capture domain and persistence foundation | ACCEPTED | Revised PASS WITH OBSERVATIONS accepted. The original schema-21 BLOCKED verdict remains below. |
+| 3 | TSKR-V3-F-01-R01 · Room 22 migration and Quick Capture foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the consolidated checkpoint. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1158,6 +1160,80 @@ The focused JVM run passed 38 tests and the full JVM run passed all 594. Both de
 **Revised P2-01 recommendation · PASS WITH OBSERVATIONS, pending owner acceptance.** R01 confirms the voice removal and preserves the evidence for populated migrations, launcher-host widget refresh, representative RTL, and real time-zone reconciliation. The 262 dp Calendar visibility and Plan interaction observation remains open. Device-to-device restore remains with V3-I. The installed upgrade floor and full live TalkBack remain with release readiness. Exact Play upload provenance remains open, and dependency advisories remain deferred maintenance.
 
 The owner accepted R01 and revised P2-01 as PASS WITH OBSERVATIONS and formally closed Phase 2. The historical BLOCKED verdict, the corrected warning-dismissal assertion, and all outstanding observations remain on record. Direct audible alarm verification requires an audio-capable run. The owner authorized the consolidated Phase 2 checkpoint and bounded F-01 Quick Capture foundation.
+
+## F-01 · Quick Capture domain and persistence foundation
+
+Phase 2 is closed by owner acceptance. The consolidated checkpoint `4de39ebd5b921b39584ec6d69abdbc52ebb8ff0b` was pushed and its exact SHA was verified on `origin/v3-development`. Both accepted Phase 2 verdicts and the historical P2-01 BLOCKED verdict remain on record.
+
+**F-01 verdict · BLOCKED.** Schema 21 requires both date and time in the canonical `reminders` and `reminder_occurrences` tables. The app has no explicit unscheduled state. An in-memory SQLite check instantiated the exported Room 21 tables, rejected all four missing date/time probes, and preserved the two scheduled controls with no foreign-key violations. F-01 leaves Room at 21 and adds no capture operation.
+
+### Verified architecture findings
+
+| Path | Current behavior and consequence |
+| --- | --- |
+| Creation and validation | `ReminderBloc.saveTaskEditor` uses the transactional `TaskEditor` and `createReminderWithOccurrence`. The initial occurrence copies the template date, time and alarm flags. The editor rejects blank titles and ordinarily requires date and time. Inspection found no task-title length cap in this path. The proposed API can share the nonblank validation without rewriting Unicode or imposing a new limit. The older add path also uses `TASK_CREATED` Personality Engine feedback. |
+| Alarms and recovery | Room triggers create ledger entries when an active template or pending occurrence is inserted, independent of its enabled reminder stages. The point scheduler parses local date/time before evaluating the stages. Boot, package replacement, time-zone and exact-alarm permission changes use the same durable recovery path. An empty or invented schedule would enter these paths and violate the approved zero-ledger/zero-alarm contract. |
+| Projections | Home selects pending items for Coming Up Next. Task Library compares point date/time strings for overdue ordering. Calendar projects an active occurrence or its template into a dated item. Glance’s pending ordinary task projection also sorts/classifies by date/time. Each needs an explicit unscheduled branch or exclusion. The existing Tasks projection is the eventual discovery path. |
+| Lifecycle and ownership | Membership writes update the template and pending occurrences. Plan progress follows explicit completion. The nonrecurring completion path writes status and completion time without consulting a schedule, while recurrence requires its existing date anchor. Activity Mode eligibility currently uses an exact pending occurrence and owner activity without testing date/time. Capture should leave the Activity Mode slot empty and any later explicit start should preserve the existing eligibility and single-session rules. |
+| Backup and serialization | The manifest enables Android platform backup. Inspection found no application task export, task serializer, or restore path. The existing document serializer handles Plan documents. Preserve Room data through the database upgrade, prove platform restore separately, and encode absent scheduling explicitly when V3-I defines portable task data. |
+
+### Migration proposal for owner approval
+
+- Authorize a bounded Room 21→22 migration that makes `date` and `time` nullable on both canonical tables. Both values absent represent a genuinely unscheduled task and both present retain the existing date/time format. Reject partial points. Newly captured rows would be active, pending, nonrecurring, and have all reminder stages disabled, no snooze or Work Period, and optional Plan membership. Completion time and any future creation metadata remain independent of scheduling.
+- Rebuild the two tables transactionally with their existing keys, indexes and relationships. Preserve IDs, recurrence anchors and cutoffs, historical timestamps, checklists and Plan links. Stage dependent `work_periods` and `work_period_reminders` rows safely around the rebuild so their cascading foreign keys cannot erase data. Keep Activity Mode rows and ledger generations, claimed/published bits and snooze deadlines intact. Reinstall trigger definitions and verify row parity, ownership, foreign-key integrity and stale-delivery protection on populated upgrades and clean installs. Keep tests exercising earlier supported upgrade paths through the new migration.
+- Gate ordinary ledger creation and invalidation on explicit schedule eligibility across inserts, edits, deletes and template fallback, while retaining cancellation for existing scheduled generations. Guard reconciliation, delivery and recovery before parsing a point. Preserve Work Period and session alarm paths. Use an explicit unscheduled Flow for Tasks, keep such rows out of Home’s upcoming section, Calendar and Glance’s reminder list, and give the existing task/Plan views a schedule-free display.
+- Extend canonical creation to accept a typed title-only request. A stable request identity would make repeated submission idempotent while still allowing separate tasks with identical titles. Return the persisted identity after the transaction succeeds. First scheduling should update the same pending occurrence and owner in place, preserving checklist, history and membership, and should only configure the reminder stages the user explicitly selects. Scheduled-to-unscheduled conversion requires a separate product decision if introduced.
+
+### Verification at the blocker
+
+The exported-schema SQLite probe passed. Gradle confirmed the unchanged 594-test JVM baseline and both debug APKs were current. Debug lint matched R01 by ID, severity, message and source path, with zero errors, 51 warnings and three hints. On verified Pixel_4 API 35, the retry passed 10 baseline instrumentation tests, including eight populated Room upgrades and representative Work Period alarm and Activity Mode ownership checks. The first emulator attempt reported an instrumentation process crash before test results were available. The retry waited for full boot, dismissed keyguard and granted exact-alarm access to the disposable install. The synthetic packages and emulator state were removed. These checks establish the current baseline and the blocker. F-01 behavior requires the approved migration.
+
+The next bounded item is **F-01 migration and foundation continuation**, after explicit schema approval. Its acceptance checks are populated upgrade preservation, title-only persistence after reopen, no ordinary ledger or alarms after reconciliation/recovery, exact edit/complete/delete/Plan behavior, and first scheduling under the same identity. After the foundation is accepted, add in-app Quick Capture and the Tasks filter in subsequent increments, then evaluate external Android entry points. F-02 has not started.
+
+## F-01-R01 · Room 22 migration and canonical Quick Capture foundation
+
+The owner accepted the historical F-01 BLOCKED assessment and authorized migration 21→22 and the bounded foundation. The Phase 2 checkpoint remains `4de39ebd5b921b39584ec6d69abdbc52ebb8ff0b`. The original F-01 findings remain above.
+
+### Owner-approved Quick Capture decisions
+
+| ID | Decision |
+| --- | --- |
+| F-D01 | A title is the sole mandatory user-entered field. |
+| F-D02 | Ordinary point dates and times are jointly optional. Date-only and timed Work Period rules remain distinct. |
+| F-D03 | Unscheduled tasks have no reminder alarms or active reminder ledger entries. |
+| F-D04 | First scheduling updates the existing task and occurrence. |
+| F-D05 | Unscheduled tasks support editing, deletion, explicit completion and optional Plan association. |
+| F-D06 | Unscheduled tasks have no overdue or upcoming classification and no dated Calendar placement. |
+| F-D07 | Migration preserves scheduled commitments, recurrence anchors, Work Periods, history and Activity Mode ownership. |
+| F-D08 | Capture is local-first and uses the canonical task model. |
+| F-D09 | Outstanding unscheduled commitments remain discoverable on Home. |
+| F-D10 | Home presentation uses contextual Personality Engine messages. |
+| F-D11 | Existing widgets can show pending unscheduled commitments where practical. |
+| F-D12 | Unscheduled commitments generate zero automatic alarms or reminder notifications. |
+| F-D13 | Capture age can inform Personality Engine messages while overdue status requires a schedule. |
+| F-D14 | Captured tasks can be completed while unscheduled. |
+| F-D15 | Personality Engine messages stay supportive, contextual and nonintrusive. |
+| F-D16 | Personality Engine modernization is a separate increment. |
+
+F-D09 through F-D16 set product direction. R01 supplies the underlying persistence, creation times and reactive access. “Loose Ends” remains a proposed label. The sequence is F-01 assessment, F-01-R01 migration and foundation, F-02 in-app Quick Capture, F-03 unscheduled management and contextual Home visibility, F-04 scheduling shortcuts, F-05 incremental Android entry points and Glance commitment visibility, and F-06 integrated verification. The downstream V3 workstreams and previously recorded observations retain their existing scope.
+
+### Implementation
+
+Room 22 represents absence with null date and time on both canonical rows. Domain validation and SQLite triggers enforce the paired fields. The migration stages and rebuilds the two canonical tables and their Work Period children, restores their indexes and foreign keys, and leaves existing Activity Mode sessions and ledger records in place. Capture records the actual creation time on the canonical task. Older task rows carry an unknown creation time because schema 21 has no task creation timestamp.
+
+The internal BLoC API routes typed capture and first scheduling through the canonical task editor and Room transactions. The request's stable ID protects against duplicate submissions and independent equal titles remain permitted. First scheduling updates the exact pending occurrence, preserves checklist progress, creation time and Plan membership, and enables only the selected reminder stages. Pending unscheduled commitments and their count are exposed as flows. Existing task editing, completion and deletion use the same lifecycle. Activity Mode keeps its existing eligibility and separate timer ownership.
+
+Ordinary alarm triggers and delivery eligibility require a point schedule, and existing cancellation paths retain their generation fences. Work Period reminders use the existing range-specific path. Home's upcoming lists, Calendar, weekly scheduled progress and Glance reminder selection exclude absent schedules. Existing task content views can display “Unscheduled” while the new capture entry point remains internal. Android platform backup configuration is unchanged. There is no app-owned task serialization or restore pathway to modify. V3-I remains responsible for portable backup and restore validation.
+
+### R01 verification
+
+Both focused JVM checks passed. All 596 JVM tests passed. Both debug APKs built. Debug lint matched the baseline by diagnostic ID, severity, message and path, with zero errors, 51 warnings and three hints. Git whitespace checks passed. The exported Room 22 schema changes only the two canonical task tables. On verified Pixel_4 API 35, all 21 targeted tests passed on the final APKs. That set includes fresh schema-22 capture and reopen, a representative synthetic version-6 database through the declared chain, and populated versions 14–21 through schema 22. Assertions covered the task and occurrence IDs, exact schedule values, Plan and checklist data, recurrence anchors, completion history, Work Period configuration and ledger preservation, active Activity Mode ownership, acknowledged completion checks, foreign keys, paired field constraints, and capture rollback. R01 retains F-01’s initial instrumentation crash as a historical stability observation. The installed upgrade floor remains open.
+
+The AlarmManager integration test verified that capture and reconciliation produce zero ordinary alarm tokens or ledger rows. First scheduling kept the same occurrence and produced the selected due token, which deletion cancelled. A separate live check installed an APK replacement and performed an actual reboot with one captured task and one scheduled control. Android showed one app wakeup for the control at the same epoch before replacement, after replacement and after reboot. Reboot inspection found the same captured task and occurrence IDs, capture time, and absent schedule and reminder ledger. Synthetic records were removed.
+
+**R01 verdict · PASS WITH OBSERVATIONS.** The Room 22 migration and canonical capture foundation are ready for owner review. The populated version-6 fixture is a test of the declared migration chain. Platform device-to-device restore and app-owned portable backup validation remain with the existing V3-I and release-readiness observations.
+
+**Revised F-01 owner verdict · ACCEPTED AS PASS WITH OBSERVATIONS.** The authorized Room 22 migration resolves the schema-21 blocker. The owner accepted F-01-R01 and the revised F-01 verdict as PASS WITH OBSERVATIONS and authorized the consolidated foundation checkpoint and F-02. Legacy creation times remain unknown. Portable backup and device-to-device restore remain with V3-I, and the supported installed upgrade floor and full live TalkBack remain release-readiness checks. The 262 dp layout, audible alarm verification, Play upload provenance, dependency advisories and instrumentation stability observations retain their existing dispositions.
 
 ## Release acceptance
 

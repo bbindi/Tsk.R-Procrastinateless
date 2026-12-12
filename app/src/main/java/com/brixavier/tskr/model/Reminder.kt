@@ -47,8 +47,8 @@ data class Reminder(
     @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
     val title: String,
-    val date: String,
-    val time: String,
+    val date: String?,
+    val time: String?,
     val isActive: Boolean = true,
     val priority: String = PRIORITY_NORMAL,
     val notes: String = "",
@@ -65,7 +65,8 @@ data class Reminder(
     val recurrenceYearlyMode: String = YEARLY_MODE_SPECIFIC_DATE,
     val recurrenceOrdinal: String = "",
     val recurrenceWeekday: String = "",
-    val recurrenceYearlyMonth: Int = 0
+    val recurrenceYearlyMonth: Int = 0,
+    val createdAtMs: Long? = null
 ) {
     companion object {
         const val PRIORITY_IMPORTANT = "IMPORTANT"

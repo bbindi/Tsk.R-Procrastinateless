@@ -115,12 +115,12 @@ class ReminderScheduler(
             val owner = occurrence.templateId?.let { reminders.getReminderById(it) }
                 ?: reminders.getReminderById(occurrence.id)
             if (owner?.isActive == false) return null
-            return Desired(occurrence.title, occurrence.priority, occurrence.date, occurrence.time,
+            return Desired(occurrence.title, occurrence.priority, occurrence.date ?: return null, occurrence.time ?: return null,
                 occurrence.notify7Days, occurrence.notify24Hours, occurrence.notifyDueNow, occurrence.snoozedUntilMs)
         }
         val template = reminders.getReminderById(state.ownerId)?.takeIf { it.isActive } ?: return null
         if (alarmDao.hasPendingOccurrence(template.id)) return null
-        return Desired(template.title, template.priority, template.date, template.time,
+        return Desired(template.title, template.priority, template.date ?: return null, template.time ?: return null,
             template.notify7Days, template.notify24Hours, template.notifyDueNow, state.legacySnoozeMs)
     }
 

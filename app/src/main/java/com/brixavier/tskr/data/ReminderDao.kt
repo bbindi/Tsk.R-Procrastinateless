@@ -26,6 +26,14 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
 
+data class PendingUnscheduledTask(
+    val taskId: String,
+    val occurrenceId: String,
+    val title: String,
+    val createdAtMs: Long?,
+    val planId: String?
+)
+
 class WorkPeriodRecurrenceConflict : IllegalStateException("Work Periods require a non-recurring task")
 
 /**
@@ -76,7 +84,7 @@ interface ReminderDao {
     @Transaction
     suspend fun update(reminder: Reminder) {
         guardRecurrence(reminder)
-        writeReminder(reminder)
+        writeReminder(reminder.copy(createdAtMs = getReminderById(reminder.id)?.createdAtMs ?: reminder.createdAtMs))
         if (!reminder.isActive) {
             invalidateSessionForTemplate(reminder.id, System.currentTimeMillis())
         }
@@ -128,6 +136,7 @@ interface ReminderDao {
     suspend fun snoozeOccurrenceNotification(id: String, deadlineMs: Long, nowMs: Long): ReminderOccurrence? {
         if (deadlineMs <= nowMs || occurrenceHasWorkPeriod(id)) return null
         val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
+        if (occurrence.date == null || occurrence.time == null) return null
         val snoozed = occurrence.copy(snoozedUntilMs = deadlineMs, snoozeCount = occurrence.snoozeCount + 1)
         writeOccurrence(snoozed)
         return snoozed
@@ -135,14 +144,14 @@ interface ReminderDao {
 
     @Transaction
     suspend fun createReminderWithOccurrence(reminder: Reminder, occurrence: ReminderOccurrence) {
-        insertReminder(reminder)
+        insertReminder(reminder.copy(createdAtMs = reminder.createdAtMs ?: System.currentTimeMillis()))
         insertOccurrence(occurrence)
     }
 
     @Transaction
     suspend fun rescheduleOccurrence(id: String, date: LocalDate, time: java.time.LocalTime): ReminderOccurrence? {
         val occurrence = getOccurrenceById(id)?.takeIf { it.isPending() } ?: return null
-        if (occurrenceHasWorkPeriod(id)) return null
+        if (occurrenceHasWorkPeriod(id) || occurrence.date == null || occurrence.time == null) return null
         require(time.second == 0 && time.nano == 0) { "Occurrence schedule has minute precision" }
         val moved = occurrence.copy(date = date.toString(), time = time.toString(), snoozedUntilMs = null)
         writeOccurrence(moved)
@@ -159,11 +168,22 @@ interface ReminderDao {
     fun getPendingOccurrencesFlow(): Flow<List<ReminderOccurrence>>
 
     @Query("""
-        SELECT * FROM reminder_occurrences o WHERE status = 'PENDING'
+        SELECT * FROM reminder_occurrences o WHERE status = 'PENDING' AND date IS NOT NULL AND time IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM work_periods p WHERE p.occurrenceId = o.id)
         ORDER BY date ASC, time ASC
     """)
     suspend fun getPendingOccurrences(): List<ReminderOccurrence>
+
+    @Query("""
+        SELECT r.id AS taskId, MIN(o.id) AS occurrenceId, r.title, r.createdAtMs, r.planId
+        FROM reminders r JOIN reminder_occurrences o ON COALESCE(o.templateId, o.id) = r.id
+        WHERE r.isActive = 1 AND o.status = 'PENDING'
+            AND r.date IS NULL AND r.time IS NULL AND o.date IS NULL AND o.time IS NULL
+            AND NOT EXISTS (SELECT 1 FROM work_periods p WHERE p.occurrenceId = o.id)
+        GROUP BY r.id
+        ORDER BY r.createdAtMs DESC, r.id
+    """)
+    fun observePendingUnscheduledTasks(): Flow<List<PendingUnscheduledTask>>
 
     @Query("SELECT * FROM reminder_occurrences WHERE status = 'COMPLETED' ORDER BY completedAtMs DESC")
     fun getCompletedOccurrencesFlow(): Flow<List<ReminderOccurrence>>
@@ -522,9 +542,9 @@ interface ReminderDao {
 
         // 6. Calculate single next future occurrence date using RecurrenceEngine 2.0
         val nextDueDateStr = RecurrenceEngine.calculateNextDueDate(
-            baseDateStr = template.date,
+            baseDateStr = template.date ?: return null,
             rule = template.toRecurrenceRule(),
-            afterDateStr = occurrence.nominalRecurrenceDate ?: occurrence.legacyRecurrenceCutoff ?: occurrence.date
+            afterDateStr = occurrence.nominalRecurrenceDate ?: occurrence.legacyRecurrenceCutoff ?: occurrence.date ?: return null
         ) ?: return null
 
         // 7. Reset checklist from master template definition
@@ -747,7 +767,7 @@ interface ReminderDao {
             existingPending.date
         } else if (reminder.isRecurring()) {
             RecurrenceEngine.calculateFirstDueDate(
-                baseDateStr = reminder.date,
+                baseDateStr = checkNotNull(reminder.date),
                 rule = reminder.toRecurrenceRule(),
                 searchFromDateStr = today.toString()
             ) ?: reminder.date

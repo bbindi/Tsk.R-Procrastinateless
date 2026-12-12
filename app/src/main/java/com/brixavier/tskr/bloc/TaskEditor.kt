@@ -12,8 +12,31 @@ import com.brixavier.tskr.model.WorkPeriodReminderConfig
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.model.WorkPeriodSchedule
 import java.time.Clock
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+
+internal data class QuickCaptureRequest(val title: String, val taskId: String = UUID.randomUUID().toString())
+
+internal sealed interface QuickCaptureResult {
+    data class Created(val taskId: String, val occurrenceId: String) : QuickCaptureResult
+    data object InvalidTitle : QuickCaptureResult
+    data object Conflict : QuickCaptureResult
+    data class PersistenceFailure(val cause: Exception) : QuickCaptureResult
+}
+
+internal data class FirstTaskSchedule(
+    val occurrenceId: String,
+    val date: LocalDate,
+    val time: LocalTime,
+    val notify7Days: Boolean = false,
+    val notify24Hours: Boolean = false,
+    val notifyDueNow: Boolean = false
+)
+
+internal fun validTaskTitle(title: String): Boolean = title.isNotBlank()
 
 data class TaskEditorTarget(
     val template: Reminder,
@@ -42,6 +65,42 @@ internal class TaskEditor(
     private val tasks = database.reminderDao()
     private val periods = database.workPeriodDao()
 
+    suspend fun capture(request: QuickCaptureRequest): QuickCaptureResult {
+        if (!validTaskTitle(request.title)) return QuickCaptureResult.InvalidTitle
+        return try {
+            database.withTransaction {
+                if (tasks.getReminderById(request.taskId) != null) return@withTransaction QuickCaptureResult.Conflict
+                val task = Reminder(id = request.taskId, title = request.title, date = null, time = null,
+                    notifyDueNow = false, createdAtMs = clock().millis())
+                val occurrence = create(task)
+                QuickCaptureResult.Created(task.id, occurrence.id)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            QuickCaptureResult.PersistenceFailure(failure)
+        }
+    }
+
+    suspend fun firstSchedule(request: FirstTaskSchedule): WorkPeriodResult {
+        if (request.time.second != 0 || request.time.nano != 0) {
+            return WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE)
+        }
+        val original = target(request.occurrenceId) ?: return WorkPeriodResult.MissingOccurrence
+        if (!original.occurrence.isPending() || !original.template.isActive || original.schedule.period != null ||
+            original.schedule.pointDate != null || original.schedule.pointTime != null ||
+            original.template.date != null || original.template.time != null) return WorkPeriodResult.Conflict
+        val task = original.template.copy(date = request.date.toString(), time = request.time.toString(),
+            notify7Days = request.notify7Days, notify24Hours = request.notify24Hours, notifyDueNow = request.notifyDueNow)
+        return save(TaskEditorSave(task, original, true, null))
+    }
+
+    private suspend fun create(task: Reminder): ReminderOccurrence {
+        val occurrence = initialTaskOccurrence(task)
+        tasks.createReminderWithOccurrence(task, occurrence)
+        return occurrence
+    }
+
     suspend fun target(exactId: String): TaskEditorTarget? = database.withTransaction {
         val occurrence = tasks.getOccurrenceById(exactId) ?: return@withTransaction null
         val template = tasks.getReminderById(occurrence.templateId ?: occurrence.id)
@@ -57,13 +116,22 @@ internal class TaskEditor(
             val original = request.original
             val selection = request.period
             val clock = clock()
+            if (!validTaskTitle(task.title)) reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_TITLE))
+            if ((task.date == null) != (task.time == null) ||
+                task.date == null && (task.isRecurring() || selection != null || task.notify7Days ||
+                    task.notify24Hours || task.notifyDueNow)) {
+                reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE))
+            }
+            if (task.date != null && (task.date != original?.template?.date || task.time != original?.template?.time) &&
+                runCatching { LocalDateTime.parse("${task.date}T${task.time}") }.isFailure) {
+                reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE))
+            }
             if (selection != null && task.isRecurring()) {
                 reject(WorkPeriodResult.Ineligible(WorkPeriodEligibility.RECURRING))
             }
             if (!request.editingExisting) {
                 if (tasks.getReminderById(task.id) != null) reject(WorkPeriodResult.Conflict)
-                val occurrence = initialTaskOccurrence(task)
-                tasks.createReminderWithOccurrence(task, occurrence)
+                val occurrence = create(task)
                 if (selection != null) {
                     val current = checkNotNull(periods.schedule(occurrence.id))
                     requireSuccess(periods.configure(occurrence.id, current, selection.range,
@@ -73,15 +141,24 @@ internal class TaskEditor(
                 // Existing ordinary templates can still be edited when they have no occurrence.
                 val template = tasks.getReminderById(task.id) ?: reject(WorkPeriodResult.MissingOccurrence)
                 if (selection != null || tasks.hasWorkPeriod(template.id)) reject(WorkPeriodResult.Conflict)
+                if (template.date != null && task.date == null) reject(WorkPeriodResult.Conflict)
                 tasks.editReminderWithSessionGuard(task)
             } else {
                 val id = original.occurrence.id
                 val current = target(id) ?: reject(WorkPeriodResult.MissingOccurrence)
                 if (current != original || current.template.id != task.id) reject(WorkPeriodResult.Conflict)
                 val existingPeriod = current.schedule.period
+                if (task.date == null && (current.schedule.pointDate != null || existingPeriod != null)) {
+                    reject(WorkPeriodResult.Conflict)
+                }
                 if (selection == null && existingPeriod == null) {
+                    val firstPoint = current.schedule.pointDate == null && task.date != null
+                    if (firstPoint && (!current.template.isActive ||
+                            tasks.getOccurrencesForTemplate(task.id).singleOrNull { it.isPending() }?.id != id)) {
+                        reject(WorkPeriodResult.Conflict)
+                    }
                     tasks.editReminderWithSessionGuard(task)
-                    if (current.occurrence.isPending()) {
+                    if (current.occurrence.isPending() && !firstPoint) {
                         tasks.updateOccurrenceChecklist(id, task.subTasksRaw)
                     }
                 } else {

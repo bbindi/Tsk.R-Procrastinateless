@@ -200,10 +200,11 @@ object CalendarUtils {
         val pendingOccMap = pendingOccurrences.associateBy { it.templateId }
         val planMap = plans.associateBy { it.id }
 
-        return reminders.map { rem ->
+        return reminders.mapNotNull { rem ->
             val pendingOcc = pendingOccMap[rem.id]
             val effectiveDate = if (rem.isActive && pendingOcc != null) pendingOcc.date else rem.date
             val effectiveTime = if (rem.isActive && pendingOcc != null) pendingOcc.time else rem.time
+            if (effectiveDate == null || effectiveTime == null) return@mapNotNull null
             val effectiveSubTasks = if (rem.isActive && pendingOcc != null) pendingOcc.subTasksRaw else rem.subTasksRaw
             val plan = rem.planId?.let { planMap[it] }
 

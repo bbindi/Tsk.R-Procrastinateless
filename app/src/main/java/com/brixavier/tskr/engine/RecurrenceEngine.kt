@@ -28,7 +28,7 @@ object RecurrenceEngine {
      * Backward-compatible calculation operating on legacy recurrenceType string constants.
      */
     fun calculateNextDueDate(
-        baseDateStr: String,
+        baseDateStr: String?,
         recurrenceType: String,
         recurrenceInterval: Int,
         afterDateStr: String? = null
@@ -41,7 +41,7 @@ object RecurrenceEngine {
 
         val safeInterval = if (recurrenceInterval < 1) 1 else recurrenceInterval
 
-        val baseDate = parseDateOrNull(baseDateStr)
+        val baseDate = baseDateStr?.let(::parseDateOrNull)
         val daysOfWeek = if (typeEnum == RecurrenceType.WEEKLY && baseDate != null) {
             setOf(toRecurrenceDayOfWeek(baseDate.dayOfWeek))
         } else {
@@ -61,14 +61,14 @@ object RecurrenceEngine {
      * Calculates the next scheduled recurrence date string (YYYY-MM-DD) strictly AFTER [afterDateStr].
      */
     fun calculateNextDueDate(
-        baseDateStr: String,
+        baseDateStr: String?,
         rule: RecurrenceRule,
         afterDateStr: String? = null
     ): String? {
         if (!rule.isRecurring()) return null
         if (rule.validate() !is RecurrenceRule.Result.Success) return null
 
-        val baseDate = parseDateOrNull(baseDateStr) ?: return null
+        val baseDate = baseDateStr?.let(::parseDateOrNull) ?: return null
         val afterDate = if (!afterDateStr.isNullOrBlank()) {
             parseDateOrNull(afterDateStr) ?: baseDate
         } else {
@@ -83,14 +83,14 @@ object RecurrenceEngine {
      * Calculates the first scheduled occurrence date string (YYYY-MM-DD) on or after [searchFromDateStr].
      */
     fun calculateFirstDueDate(
-        baseDateStr: String,
+        baseDateStr: String?,
         rule: RecurrenceRule,
         searchFromDateStr: String? = null
     ): String? {
         if (!rule.isRecurring()) return null
         if (rule.validate() !is RecurrenceRule.Result.Success) return null
 
-        val baseDate = parseDateOrNull(baseDateStr) ?: return null
+        val baseDate = baseDateStr?.let(::parseDateOrNull) ?: return null
         val searchFromDate = if (!searchFromDateStr.isNullOrBlank()) {
             parseDateOrNull(searchFromDateStr) ?: baseDate
         } else {

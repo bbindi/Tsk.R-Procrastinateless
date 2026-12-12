@@ -96,6 +96,7 @@ fun OccurrenceScheduleControls(
     }
 
     val workPeriod = task.workPeriod != null
+    if (!workPeriod && (task.date == null || task.time == null)) return
     LaunchedEffect(openFromAlert, task.occurrenceId) {
         if (openFromAlert && task.isPending()) open(if (workPeriod) ScheduleDialog.SNOOZE else ScheduleDialog.OPTIONS)
     }

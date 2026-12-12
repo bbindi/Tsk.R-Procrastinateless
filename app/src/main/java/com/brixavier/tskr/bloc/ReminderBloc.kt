@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -180,6 +182,22 @@ class ReminderBloc(
 
     internal fun observeCalendarPeriods(range: com.brixavier.tskr.model.CalendarDateRange) =
         workPeriodDao.observeCalendarPeriods(range.startDate.toString(), range.endDate.toString())
+
+    internal val pendingUnscheduledTasks = reminderDao.observePendingUnscheduledTasks()
+    internal val pendingUnscheduledCount = pendingUnscheduledTasks.map { it.size }.distinctUntilChanged()
+
+    internal suspend fun captureTask(request: QuickCaptureRequest): QuickCaptureResult = withContext(Dispatchers.IO) {
+        taskEditor.capture(request)
+    }
+
+    internal suspend fun scheduleCapturedTask(request: FirstTaskSchedule): WorkPeriodResult = withContext(Dispatchers.IO) {
+        val result = taskEditor.firstSchedule(request)
+        if (result == WorkPeriodResult.Success) {
+            runCatching { reminderScheduler.reconcile(); updateWidget() }
+                .onFailure { if (it is CancellationException) throw it }
+        }
+        result
+    }
 
     suspend fun loadTaskEditor(id: String) = withContext(Dispatchers.IO) { taskEditor.target(id) }
 

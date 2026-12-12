@@ -58,6 +58,41 @@ class PopulatedRoomMigration14To15Test {
     @Test
     fun populatedV20Database_preservesPeriodWithoutConfiguringReminders() = verifyPopulatedUpgrade(20)
 
+    @Test
+    fun populatedV21Database_preservesPeriodReminderAndLedger() = verifyPopulatedUpgrade(21)
+
+    @Test
+    fun representativeV6Database_traversesTheDeclaredMigrationChain() = runBlocking<Unit> {
+        val file = context.getDatabasePath(testDbName)
+        file.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { raw ->
+            raw.execSQL("""
+                CREATE TABLE reminders (
+                    id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, time TEXT NOT NULL,
+                    isActive INTEGER NOT NULL, priority TEXT NOT NULL, notes TEXT NOT NULL,
+                    subTasksRaw TEXT NOT NULL, motivation TEXT NOT NULL
+                )
+            """.trimIndent())
+            raw.execSQL("INSERT INTO reminders VALUES ('legacy', 'Scheduled', '2030-01-04', '09:15', 1, 'NORMAL', '', 'Check', '')")
+            raw.version = 6
+        }
+        val room = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
+            .addMigrations(*ReminderDatabase.MIGRATIONS).build()
+        try {
+            val task = checkNotNull(room.reminderDao().getReminderById("legacy"))
+            assertEquals("2030-01-04", task.date)
+            assertEquals("09:15", task.time)
+            assertNull(task.createdAtMs)
+            val occurrence = checkNotNull(room.reminderDao().getOccurrenceById("legacy"))
+            assertEquals(task.date, occurrence.date)
+            assertEquals("Check", occurrence.subTasksRaw)
+            assertTrue(occurrence.notify7Days && occurrence.notify24Hours && occurrence.notifyDueNow)
+            assertEquals(22, room.openHelper.writableDatabase.version)
+        } finally {
+            room.close()
+        }
+    }
+
     private fun seedPreAlarmSchema(version: Int, untimed: Boolean) {
         val configuration = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(testDbName)
@@ -94,6 +129,17 @@ class PopulatedRoomMigration14To15Test {
                         MIGRATION_19_20.migrate(db)
                         db.execSQL("""
                             INSERT INTO work_periods VALUES ('occ-overdue', 'DATE_ONLY', '2020-01-01', '2020-01-03')
+                        """.trimIndent())
+                    }
+                    if (version >= 21) {
+                        MIGRATION_20_21.migrate(db)
+                        db.execSQL("""
+                            INSERT INTO work_period_reminders VALUES
+                            ('occ-overdue', 'END', '2020-01-03T16:00', 1578067200000)
+                        """.trimIndent())
+                        db.execSQL("""
+                            UPDATE alarm_state SET generation = 'period-end', dirty = 0, claimed = 128, published = 128
+                            WHERE kind = 'WORK_PERIOD_END' AND ownerId = 'occ-overdue'
                         """.trimIndent())
                     }
                     if (untimed) {
@@ -289,7 +335,7 @@ class PopulatedRoomMigration14To15Test {
 
         // 2. Open through the production migrations and validate the resulting schema with Room.
         val roomDb = Room.databaseBuilder(context, ReminderDatabase::class.java, testDbName)
-            .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+            .addMigrations(*ReminderDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
@@ -332,7 +378,13 @@ class PopulatedRoomMigration14To15Test {
             }
             if (fromVersion >= 20) {
                 assertNotNull(roomDb.workPeriodDao().get("occ-overdue"))
-                assertTrue(roomDb.workPeriodDao().reminders("occ-overdue").isEmpty())
+                val reminders = roomDb.workPeriodDao().reminders("occ-overdue")
+                if (fromVersion == 21) {
+                    assertEquals("2020-01-03T16:00", reminders.single().localTime)
+                    assertEquals(1578067200000L, reminders.single().resolvedMs)
+                    assertEquals(AlarmState("WORK_PERIOD_END", "occ-overdue", "period-end", false, 128, 128, null),
+                        roomDb.alarmDao().state("WORK_PERIOD_END", "occ-overdue"))
+                } else assertTrue(reminders.isEmpty())
             }
             if (fromVersion >= 19) {
                 assertEquals(AlarmState("occurrence", occ.id, "existing-occurrence", true, 0, 0, null),
@@ -390,9 +442,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 21
+        // Verify PRAGMA user_version is now 22
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(21, checkDb.version)
+        assertEquals(22, checkDb.version)
         checkDb.close()
     }
 }
