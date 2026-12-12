@@ -12,7 +12,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -73,7 +72,6 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.*
 
 val Cookie9Polygon = RoundedPolygon.star(
     numVerticesPerRadius = 9,
@@ -188,12 +186,10 @@ fun rememberMissionModePalette(alarmStage: String, isCompleted: Boolean): Missio
  * Striking, full-screen Alarm Overlay Activity - MISSION MODE.
  * Updated in V2-H.1 with hybrid palette & ambient background shapes.
  */
-class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class AlarmActivity : ComponentActivity() {
 
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
-    private var tts: TextToSpeech? = null
-    private var missionQuote: String = ""
     
     private val database by lazy { ReminderDatabase.getDatabase(this) }
     private val scheduler by lazy { ReminderScheduler(this) }
@@ -241,9 +237,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             timeOfDayHour = LocalTime.now().hour
         )
         val personalityEngine = PersonalityEngine()
-        missionQuote = personalityEngine.getMessage(ctx).text
-        
-        tts = TextToSpeech(this, this)
+        val missionQuote = personalityEngine.getMessage(ctx).text
 
         startAlarmSignals()
 
@@ -410,13 +404,6 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {}
     }
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.US
-            tts?.speak(missionQuote, TextToSpeech.QUEUE_FLUSH, null, null)
-        }
-    }
-
     /**
      * Appends flags to display over secure lock screen, turn screen on, and unlock keyguard.
      */
@@ -488,8 +475,6 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
             }
             vibrator?.cancel()
-            tts?.stop()
-            tts?.shutdown()
         } catch (e: Exception) {
             e.printStackTrace()
         }

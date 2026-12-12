@@ -734,7 +734,9 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-C-06 · Calendar Work Period range visualization | ACCEPTED | Consolidated Calendar delivery accepted with observations. |
 | 2 | TSKR-V3-C-06-UI-01 · Hybrid Calendar visual redesign | ACCEPTED | Hybrid design accepted with observations. |
 | 2 | TSKR-V3-C-06-UI-02 · Calendar final polish | ACCEPTED | Final polish accepted with observations. |
-| 2 | TSKR-V3-D-01 · Work Period and Plan integration | ACCEPTED | Owner accepted D-01 as PASS WITH OBSERVATIONS. |
+| 2 | TSKR-V3-D-01 · Work Period and Plan integration | ACCEPTED | Owner accepted D-01 as PASS WITH OBSERVATIONS. Checkpoint `96cecb5` was verified on `origin/v3-development`. |
+| 2 | TSKR-V3-P2-01 · Integrated Phase 2 acceptance | ACCEPTED | Owner accepted the revised PASS WITH OBSERVATIONS verdict and closed Phase 2. The original BLOCKED verdict remains below. |
+| 2 | TSKR-V3-P2-01-R01 · Mission Mode voice removal and closure readiness | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Full live TalkBack remains a release-readiness requirement. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1094,9 +1096,73 @@ Both debug APKs built. All 10 focused JVM checks and 594 full-suite JVM tests pa
 
 The owner accepted D-01 as PASS WITH OBSERVATIONS, authorized the D-01 checkpoint and approved targeted Plan polish and integrated Phase 2 verification. P2-01 should exercise the complete Calendar to Plan to Task Details flow alongside Activity Mode and Work Period reminders. It should verify TalkBack, app-wide RTL, launcher-host widget refresh and live time-zone regression. Keep device-to-device restore with V3-I and the installed upgrade floor with release readiness.
 
+## P2-01 · Integrated Phase 2 acceptance
+
+D-01 was accepted as PASS WITH OBSERVATIONS. Checkpoint `96cecb56a85c54ccef2c80af163ac17ba1895353` was pushed and its SHA was independently verified on `origin/v3-development`. P2-01 remains uncommitted. Room remains at schema 21.
+
+Plan Details stacks the Connected Tasks heading and completion count for narrow layouts, formats date-only ranges with Android ICU using the app locale, and uses the theme error color with explicit overdue text. Timed ranges retain the full date and time information. The existing Complete Plan action updates the Plan status and timestamp while preserving its tasks, steps and progress. Android RTL support was enabled after the production Arabic probe localized weekdays while retaining left-to-right layout.
+
+### Verified integration evidence
+
+| Scenario | Integrated evidence |
+| --- | --- |
+| A · Standalone date-only period | Fresh editor and persistence coverage exercised explicit reminder time, retained range, and exact completion. Calendar exercised edit, snooze, conversion, deletion and completed history. Reuse C-05 production evidence for date-only creation and C-04 for obsolete delivery cancellation. |
+| B · Timed Plan period and Activity Mode | Fresh Plan tests checked originating Plan, exact occurrence navigation, saved range propagation to Calendar, progress and session release. Reuse C-05 production evidence for editing a timed range with the session active and completing it through the authoritative path. |
+| C · Expired period | Plan Details showed overdue with unchanged progress until explicit task completion, which advanced the count once. Persistence coverage exercised an expired range independently of Activity Mode. |
+| D · Membership and conversion | Production Plan and editor tests exercised assignment, reassignment or removal, confirmation, and exact-item navigation. Room transactions verified retained identity, checklist, Plan, alarm ledger, and Activity Mode session where applicable. |
+| E · Mixed Calendar | Fresh production Calendar checks exercised overlap, overflow, complete agenda, final card clearance, midnight exclusion, historical range retention across months and exact-item routing. The Compose RTL range and touch checks passed separately. |
+
+C-04 and accepted Phase 1 evidence cover reboot, package replacement, process death, permission recovery, scheduler failures and DST cases. Those platform transitions were not rerun in P2-01.
+
+The Pixel_4 API 35 populated Room fixture suite passed all eight tests. The fixture set covers schemas 14 through 20, with assertions for the records supported by each source schema, including ordinary and recurring tasks, Plans and membership, checklist and completion history, Activity Mode, alarm acknowledgements and Work Period boundaries. The schema 20 fixture also checks initialization of the new reminder configuration table. This establishes fixture-based upgrade evidence. The installed upgrade floor belongs to release readiness, and exact Play upload provenance remains open.
+
+The Reykjavik-to-Paris system change advanced the reminder instant by one hour and replaced the three alarm generations. Stored dates, local times, occurrence IDs, Calendar placement, Plan association and the active session's elapsed deadline stayed stable. The old 12:56 local end became due in the past. The system showed one active notification for each of the two unacknowledged occurrences and none for the pre-acknowledged occurrence, including after the old due instant. A separate future-due run confirmed two exact RTC wakeups at the new Paris instant. The notification list was empty before that instant and then showed the two expected occurrence identities. The pre-acknowledged occurrence stayed silent. Its acknowledgement, the local coordinates, exact ownership and Activity Mode elapsed deadline persisted. The original time zone was restored and the synthetic records were removed. The first fixture launch failed because JUnit required a void signature. The corrected fixture completed both live runs.
+
+### Regression and responsive layout
+
+Passed 22 focused integration checks, 21 focused widget JVM checks, and all 594 JVM regression tests. Pixel_4 API 35 passed eight populated Room migration tests, 17 lifecycle and alarm tests, seven production Calendar and Plan UI tests, four Work Period editor tests, three compact UI cases, and the live widget observation regression. Both debug APKs built. Debug lint matched the D-01 baseline by diagnostic ID, severity, message and source file, with zero errors, 51 warnings and three hints. The initial lifecycle command included an invalid class selector. The 17 valid cases passed again with the corrected selector.
+
+On the 720 × 1520 dark viewport at 360 dp, Calendar overflow, agenda clearance and Plan interactions passed at 1.3× text. Plan interactions also passed at 1.6×, with a readable Connected Tasks heading and completion count. An exploratory 262 dp viewport at physical density exposed Calendar overflow visibility and Plan interaction failures. The 360 dp results leave the narrower observation open. Keyboard access uses accepted C-05 evidence.
+
+The production Arabic locale check after remediation verified mirrored navigation, Home, Task Library, Calendar Month, Week and Day, Plan, Task Details, the Work Period editor the Plan completion dialog, and the Activity Mode dialog. Mixed-direction date and time text and the tested completion controls were visible. The locale was restored.
+
+### Launcher-host remediation
+
+On the real Pixel Launcher, a widget-created ordinary task rendered and opened its exact Task Details. An editor save updated the title in Task Details while the installed widget retained the previous title. The Glance composition held a snapshot for the lifetime of that session. It now observes the existing Room projection and the existing optimistic-completion state while the session is active. Existing update calls still start an inactive widget session. The new active collector regression passed through creation, edit, schedule change, optimistic completion and conversion. With the fixed APK, the same installed widget reflected two successive saved titles and still opened the exact Task Details. A reschedule from December 12 to December 13 changed the launcher text from overdue to “In 24 hours.” The automation initially expected “Tomorrow,” so the recorded host text and selected date were checked directly. On the fixed APK, explicit completion from the widget and deletion through Task Details each removed the correct task and revealed the other pending task on the launcher. The confirmed date-only conversion left the task accessible from Task Library and changed the launcher to “All clear.” An earlier conversion probe reached the editor’s required reminder-time validation. The final run disabled the optional end reminder before confirming. The post-replacement check used a normal app save to start a fresh host session. [Android GlanceAppWidget reference](https://developer.android.com/reference/kotlin/androidx/glance/appwidget/GlanceAppWidget)
+
+### Observation disposition and recommendation
+
+- **Live time-zone regression · resolved.** Both catch-up and future-due delivery were observed on the authorized emulator. The tested acknowledged reminder did not rearm.
+- **App-wide RTL · remediated and verified on representative surfaces.** Android Arabic locale exercised the mirrored production screens and Activity Mode dialog. The Calendar lane and touch checks also ran in Compose.
+- **Plan presentation · remediated and verified.** Light and compact dark layouts retained explicit overdue status, readable progress and complete range information. The exploratory 262 dp results remain open.
+- **Launcher-host widget refresh · remediated and verified.** The real Pixel Launcher exercised creation, exact navigation, edit, reschedule, conversion, completion and deletion.
+- **Full TalkBack · blocked on verification.** Android Accessibility Suite bound the real service and drew its focus outline on Calendar and Home headings. The available injected touch and keyboard inputs did not establish traversal through the critical actions, and the headless run had audio disabled. Spoken labels, action traversal and focus restoration remain unverified. The automated UI checks remain separate evidence.
+- **Deferred and open release observations.** Device-to-device restore stays with V3-I. The installed upgrade floor belongs to release readiness. Exact Play upload provenance remains open and dependency-version advisories stay deferred.
+
+**P2-01 verdict · BLOCKED.** Full live TalkBack is a required acceptance criterion. Keep the candidate uncommitted for review and complete the spoken and actionable TalkBack journeys before recommending Phase 2 acceptance. After owner acceptance and separate authorization, recommend a bounded V3-F Quick Capture foundation work item to define the canonical creation path, unscheduled task representation, zero-alarm behavior and Activity Mode eligibility. Phase 3 has not started.
+
+## P2-01-R01 · Mission Mode voice removal and closure readiness
+
+The owner approved permanent removal of Mission Mode automatic speech. The original P2-01 **BLOCKED** verdict above records the earlier acceptance criteria and evidence. Under the revised criteria, the owner deferred full live Android TalkBack verification to release readiness. The outstanding spoken-label, traversal, and focus-restoration checks remain open.
+
+Mission Mode initialized Android `TextToSpeech` in `AlarmActivity` and spoke the opening Personality Engine quote from its initialization callback. R01 removes that engine, callback, utterance request, and speech-only cleanup. The visual quote and existing accessibility semantics stay in place. Source inspection found no dedicated speech preference, voice resources, speech worker, manifest query, or external speech dependency to remove. Existing user settings continue to use their existing paths, and Room stays at schema 21.
+
+### R01 verification and reassessment
+
+The Pixel_4 API 35 tests exercised warning acknowledgement, due Mission Mode, background and resume, activity recreation, exact-occurrence completion, and the enabled Start Task and Snooze or reschedule controls. The targeted suite also exercised Work Period AlarmManager delivery, stale and obsolete alarm handling, snooze and reschedule, and Activity Mode ownership and lifecycle. Android reported active alarm playback under Tsk.R’s UID and the app’s vibration waveform. The headless emulator had audio disabled, so audible output and physical vibration were not directly observed. The earlier P2-01 TalkBack focus smoke remains historical evidence. Full live TalkBack remains a release requirement.
+
+The focused JVM run passed 38 tests and the full JVM run passed all 594. Both debug APKs built. Across the device run and its corrected rerun, all 18 distinct targeted tests passed. The initial warning dismissal assertion attempted to query Compose after its root had closed. Both Mission Mode tests passed after the assertion switched to the activity lifecycle. Debug lint matched P2-01 by diagnostic ID, severity, message and source path, with zero errors, 51 warnings and three hints. Git whitespace checks passed. The emulator’s debug packages and synthetic state were removed.
+
+**R01 verdict · PASS WITH OBSERVATIONS.** The application-controlled voice path is removed and the affected behavior passed targeted regression checks. Direct listening remains outside the headless evidence.
+
+**Revised P2-01 recommendation · PASS WITH OBSERVATIONS, pending owner acceptance.** R01 confirms the voice removal and preserves the evidence for populated migrations, launcher-host widget refresh, representative RTL, and real time-zone reconciliation. The 262 dp Calendar visibility and Plan interaction observation remains open. Device-to-device restore remains with V3-I. The installed upgrade floor and full live TalkBack remain with release readiness. Exact Play upload provenance remains open, and dependency advisories remain deferred maintenance.
+
+The owner accepted R01 and revised P2-01 as PASS WITH OBSERVATIONS and formally closed Phase 2. The historical BLOCKED verdict, the corrected warning-dismissal assertion, and all outstanding observations remain on record. Direct audible alarm verification requires an audio-capable run. The owner authorized the consolidated Phase 2 checkpoint and bounded F-01 Quick Capture foundation.
+
 ## Release acceptance
 
 - Run populated upgrades from supported installed versions and clean installs. Verify preserved UUIDs, recurrence templates and history, Plans/notes/checklists, recoverable committed documents and database integrity. Never resolve an incompatibility with destructive migration.
 - Verify core offline operation across Tasks, Home, Calendar, Plans and widgets. Exercise add/edit/start/extend/stop/complete/delete, three reminder stages, recurring occurrence isolation, flexible snooze versus reschedule, work-period edge cases and alarms across reboot, update, process death, permission changes, DST and restore. Check duplicate and stale delivery.
+- Perform full live Android TalkBack verification with spoken labels, actionable controls, traversal and focus restoration. This release-readiness check was deferred from P2-01 by owner authorization.
 - Verify accessible Material 3 UI, calendar overlap and non-color range cues, performance, privacy, local export/transactional restoration, interruption handling and account boundaries. If connected features ship, test isolation, sync conflicts and reconciliation, subscription purchase/restore/expiry, hold/grace/refunds/revocation and access to existing data.
 - Verify applicable Play/Android policies, exact alarm/full-screen behavior, billing and consent if shipped, release lint and R8/resource shrinking, versioning, signed bundle and upload provenance. Require owner review and controlled rollout authorization. Assistant preview or mascot availability does not gate core V3.

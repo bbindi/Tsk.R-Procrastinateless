@@ -1,6 +1,10 @@
 package com.brixavier.tskr.ui
 
 import android.icu.text.MeasureFormat
+import android.icu.text.DateIntervalFormat
+import android.icu.util.DateInterval
+import android.icu.util.TimeZone
+import java.time.ZoneOffset
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.compose.foundation.layout.Arrangement
@@ -202,6 +206,14 @@ internal fun WorkPeriodDetails(state: WorkPeriodState?, period: WorkPeriod, sche
         repeatedOffset(period.endExclusive, state.zone)?.let { Text("End time uses $it.") }
     }
     if (schedule != null) PeriodReminderSummary(schedule.reminders, state?.zone ?: ZoneId.systemDefault())
+}
+
+internal fun compactPlanPeriodLabel(period: WorkPeriod, locale: Locale): String = when (period) {
+    is WorkPeriod.DateOnly -> DateIntervalFormat.getInstance("yMMMd", locale).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(DateInterval(period.start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        period.endInclusive.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()))
+    is WorkPeriod.Timed -> workPeriodLabel(period)
 }
 
 internal fun workPeriodLabel(period: WorkPeriod): String = when (period) {

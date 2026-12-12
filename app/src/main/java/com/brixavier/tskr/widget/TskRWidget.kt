@@ -3,6 +3,8 @@ package com.brixavier.tskr.widget
 import android.R as AndroidR
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,9 +52,11 @@ class TskRWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val database = ReminderDatabase.getDatabase(context)
-        val widgetState = WidgetDataResolver.resolveWidgetState(database, limit = 5)
+        val initialState = WidgetDataResolver.resolveWidgetState(database, limit = 5)
+        val widgetStates = WidgetDataResolver.observeWidgetState(database, limit = 5)
 
         provideContent {
+            val widgetState by widgetStates.collectAsState(initialState)
             GlanceTheme {
                 TskRWidgetContent(widgetState)
             }

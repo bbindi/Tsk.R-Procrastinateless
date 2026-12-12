@@ -13,7 +13,13 @@ import com.brixavier.tskr.personality.PersonalityIntensity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlin.math.round
 
 /**
@@ -63,23 +69,30 @@ data class WidgetUiState(
  */
 object WidgetDataResolver {
 
-    private val completingOccurrenceIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val completingOccurrenceIds = MutableStateFlow<Set<String>>(emptySet())
 
-    fun markCompleting(occurrenceId: String): Boolean {
-        return completingOccurrenceIds.add(occurrenceId)
-    }
+    fun markCompleting(occurrenceId: String): Boolean =
+        occurrenceId !in completingOccurrenceIds.getAndUpdate { it + occurrenceId }
 
     fun clearCompleting(occurrenceId: String) {
-        completingOccurrenceIds.remove(occurrenceId)
+        completingOccurrenceIds.update { it - occurrenceId }
     }
 
-    fun isCompleting(occurrenceId: String): Boolean {
-        return completingOccurrenceIds.contains(occurrenceId)
-    }
+    fun isCompleting(occurrenceId: String): Boolean = occurrenceId in completingOccurrenceIds.value
 
     fun clearAllCompleting() {
-        completingOccurrenceIds.clear()
+        completingOccurrenceIds.value = emptySet()
     }
+
+    internal fun observeWidgetState(database: ReminderDatabase, limit: Int): Flow<WidgetUiState> =
+        combine(
+            database.invalidationTracker.createFlow(
+                "reminders", "reminder_occurrences", "work_periods", "plans", "plan_steps"
+            ),
+            completingOccurrenceIds
+        ) { _, _ ->
+            resolveWidgetState(database, limit)
+        }.flowOn(Dispatchers.IO)
 
     suspend fun resolveWidgetState(
         database: ReminderDatabase,

@@ -2820,8 +2820,12 @@ fun ReminderCard(
                             val lifecycle = if (workPeriod.issue != null) "Local time needs review"
                                 else workPeriod.status?.labelForTask()
                             Text(listOfNotNull("Work Period", lifecycle).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium)
-                            Text(workPeriodLabel(range), style = MaterialTheme.typography.bodySmall)
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (workPeriod.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE)
+                                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            val locale = LocalConfiguration.current.locales[0]
+                            val compactLabel = remember(range, locale) { compactPlanPeriodLabel(range, locale) }
+                            Text(compactLabel, style = MaterialTheme.typography.bodySmall)
                         }
                     }
 

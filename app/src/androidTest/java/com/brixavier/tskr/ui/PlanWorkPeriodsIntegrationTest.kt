@@ -149,7 +149,7 @@ class PlanWorkPeriodsIntegrationTest {
             chooseDateInPicker(newEnd)
             compose.onNodeWithText("Save Changes").performSemanticsAction(SemanticsActions.OnClick)
             await(hasText("Connected Tasks"))
-            compose.onNodeWithText(workPeriodLabel(newRange)).assertExists()
+            compose.onNodeWithText(compactPlanPeriodLabel(newRange, context.resources.configuration.locales[0])).assertExists()
             assertEquals(newRange, runBlocking { db.workPeriodDao().get(id) })
             assertEquals(plan.id, runBlocking { dao.getOccurrenceById(id)?.planId })
             back()
