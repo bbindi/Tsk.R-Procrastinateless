@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
     private val isBatteryOptimizationIgnored = mutableStateOf(true)
 
     private var pendingSoundPickerType: SoundType? = null
-    private var returnToPlanIdAfterTaskSheet: String? = null
+
     private var soundStateVersion by mutableStateOf(0)
 
     private val soundPickerLauncher = registerForActivityResult(
@@ -375,11 +375,12 @@ class MainActivity : ComponentActivity() {
 
                         var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
-                        var selectedPlanId by remember { mutableStateOf<String?>(null) }
+                        var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+                        var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
                         var showPlanSheet by remember { mutableStateOf(false) }
                         val planSheetState = rememberModalBottomSheetState()
-                        var taskPreselectedPlanId by remember { mutableStateOf<String?>(null) }
+                        var taskPreselectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
@@ -631,7 +632,10 @@ class MainActivity : ComponentActivity() {
                                                 !getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled(),
                                             personalityEngine = personalityEngine,
                                             onEvent = { reminderBloc.onEvent(it) },
+                                            plans = state?.plans.orEmpty(),
                                             onEditTask = { templateId ->
+                                                returnToPlanIdAfterTaskSheet = selectedPlanId
+                                                selectedPlanId = null
                                                 selectedReminderId = null
                                                 taskPreselectedReminderId = templateId
                                                 taskPreselectedOccurrenceId = selectedUiItem.occurrenceId
@@ -680,6 +684,8 @@ class MainActivity : ComponentActivity() {
                                                 taskPreselectedPlanId = planId
                                                 initialSheetShow = true
                                             },
+                                            onReminderClick = { selectedReminderId = it.id },
+                                            onOpenOccurrence = { selectedReminderId = it },
                                             onBack = { selectedPlanId = null }
                                         )
                                     } else {

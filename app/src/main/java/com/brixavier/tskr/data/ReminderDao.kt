@@ -622,6 +622,20 @@ interface ReminderDao {
         }
     }
 
+    /** Changes only membership for the exact pending Work Period selected by the user. */
+    @Transaction
+    suspend fun changeWorkPeriodPlan(occurrenceId: String, expectedPlanId: String?, newPlanId: String?): Boolean {
+        val occurrence = getOccurrenceById(occurrenceId)?.takeIf { it.isPending() } ?: return false
+        val template = getReminderById(occurrence.templateId ?: occurrence.id) ?: return false
+        if (!template.isActive || template.isRecurring() || !occurrenceHasWorkPeriod(occurrenceId) ||
+            template.planId != expectedPlanId || occurrence.planId != expectedPlanId
+        ) return false
+        if (newPlanId == expectedPlanId) return true
+        if (newPlanId != null && getPlanById(newPlanId)?.isActive() != true) return false
+        assignTaskToPlanTransaction(template.id, newPlanId)
+        return true
+    }
+
     /**
      * Atomically detaches a task from any Plan and nullifies pending occurrence associations.
      */

@@ -48,6 +48,9 @@ import kotlin.math.roundToInt
 import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.bloc.ReminderState
 import com.brixavier.tskr.model.Plan
+import com.brixavier.tskr.model.PlanColor
+import com.brixavier.tskr.model.planConnectedTasks
+import androidx.compose.ui.graphics.luminance
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.document.DocumentBlock
 import com.brixavier.tskr.model.document.PlanDocument
@@ -76,15 +79,18 @@ fun PlanDetailScreen(
     onEditPlan: (Plan) -> Unit,
     onCreateTaskForPlan: (String) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
+    onOpenOccurrence: ((String) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     val scrollState = rememberScrollState()
     val plan = state.plans.find { it.id == planId }
-    val associatedTasks = state.reminders.filter { it.planId == planId }
+    val associatedTasks = remember(planId, state.reminders, state.uiItems, state.workPeriods) {
+        planConnectedTasks(planId, state.reminders, state.uiItems, state.workPeriods)
+    }
     val totalConnectedTasks = associatedTasks.size
-    val completedConnectedTasks = remember(associatedTasks) { associatedTasks.count { !it.isActive } }
+    val completedConnectedTasks = associatedTasks.count { it.completed }
     val connectedTaskProgressRatio = if (totalConnectedTasks > 0) completedConnectedTasks.toFloat() / totalConnectedTasks.toFloat() else 0f
 
     val sections = remember(planId, state.noteSections) {
@@ -143,7 +149,7 @@ fun PlanDetailScreen(
 
     val isProcessingPlanLifecycle = plan != null && plan.id in state.processingPlanIds
     val unfinishedStepsCount = remember(steps) { steps.count { !it.isCompleted } }
-    val incompleteTasksCount = remember(associatedTasks) { associatedTasks.count { it.isActive } }
+    val incompleteTasksCount = totalConnectedTasks - completedConnectedTasks
 
     LaunchedEffect(plan?.status, state.errorMessage, pendingCompletionNavBack) {
         if (pendingCompletionNavBack) {
@@ -632,19 +638,29 @@ fun PlanDetailScreen(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         } else {
-                            associatedTasks.forEach { reminder ->
-                                ReminderCard(
-                                    reminder = reminder,
-                                    onClick = {
-                                        onReminderClick(reminder)
-                                    },
-                                    onToggle = { isActive ->
-                                        onEvent(ReminderEvent.ToggleReminder(reminder.id, isActive))
-                                    },
-                                    onDelete = {
-                                        onEvent(ReminderEvent.DeleteReminder(reminder.id))
-                                    }
-                                )
+                            val accent = PlanColorResolver.resolve(PlanColor.fromString(plan.color),
+                                MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+                            associatedTasks.forEach { task ->
+                                key(task.template.id) {
+                                    val reminder = task.template
+                                    val exactPeriod = task.occurrence?.takeIf { task.workPeriod != null }
+                                    ReminderCard(
+                                        reminder = if (exactPeriod == null) reminder else reminder.copy(
+                                            isActive = !task.completed, subTasksRaw = exactPeriod.subTasksRaw
+                                        ),
+                                        workPeriod = task.workPeriod,
+                                        workPeriodPlanAccent = accent.takeIf { exactPeriod != null },
+                                        onClick = {
+                                            val exact = task.occurrence?.occurrenceId
+                                            if (exact != null && onOpenOccurrence != null) onOpenOccurrence(exact)
+                                            else onReminderClick(reminder)
+                                        },
+                                        onToggle = { isActive ->
+                                            onEvent(ReminderEvent.ToggleReminder(exactPeriod?.occurrenceId ?: reminder.id, isActive))
+                                        },
+                                        onDelete = { onEvent(ReminderEvent.DeleteReminder(reminder.id)) }
+                                    )
+                                }
                             }
                         }
 

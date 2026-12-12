@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.model.ReminderUiItem
+import com.brixavier.tskr.model.Plan
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
@@ -35,12 +38,15 @@ fun ReminderDetailScreen(
     onBack: () -> Unit,
     periodState: com.brixavier.tskr.model.WorkPeriodState? = null,
     periodSchedule: com.brixavier.tskr.model.WorkPeriodSchedule? = null,
-    deliveryLimited: Boolean = false
+    deliveryLimited: Boolean = false,
+    plans: List<Plan> = emptyList()
 ) {
     BackHandler(onBack = onBack)
 
     val scrollState = rememberScrollState()
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var showPlanPicker by remember(item.occurrenceId) { mutableStateOf(false) }
+    var expectedPlanId by remember(item.occurrenceId) { mutableStateOf<String?>(null) }
 
     val randomMotivation = remember(item.occurrenceId) {
         val ctx = PersonalityContext(
@@ -49,6 +55,41 @@ fun ReminderDetailScreen(
             isRecurring = item.isRecurring()
         )
         personalityEngine.getMessage(ctx).text
+    }
+
+    if (showPlanPicker) {
+        var destination by remember { mutableStateOf(expectedPlanId) }
+        val available = plans.filter { it.isActive() || it.id == expectedPlanId }
+        AlertDialog(
+            onDismissRequest = { showPlanPicker = false },
+            title = { Text("Change Plan") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = destination == null, onClick = { destination = null })
+                            TextButton(onClick = { destination = null }) { Text("No Plan") }
+                        }
+                    }
+                    items(available, key = { it.id }) { plan ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = destination == plan.id, onClick = { destination = plan.id })
+                            TextButton(onClick = { destination = plan.id }) { Text(plan.name) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = destination != expectedPlanId && (destination == null || available.any { it.id == destination }),
+                    onClick = {
+                        onEvent(ReminderEvent.ChangeWorkPeriodPlan(item.occurrenceId, expectedPlanId, destination))
+                        showPlanPicker = false
+                    }
+                ) { Text("Save Plan") }
+            },
+            dismissButton = { TextButton(onClick = { showPlanPicker = false }) { Text("Cancel") } }
+        )
     }
 
     if (showDeleteConfirmation) {
@@ -315,6 +356,14 @@ fun ReminderDetailScreen(
             }
 
             // Connected Plan Card
+            if (item.workPeriod != null && item.isPending() && (plans.any { it.isActive() } || item.planId != null)) {
+                TextButton(onClick = {
+                    expectedPlanId = item.planId
+                    showPlanPicker = true
+                }) {
+                    Text(if (item.planId == null) "Assign to Plan" else "Change Plan")
+                }
+            }
             if (!item.planName.isNullOrBlank()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

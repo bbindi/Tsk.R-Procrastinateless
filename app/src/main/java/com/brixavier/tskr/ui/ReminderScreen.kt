@@ -2698,7 +2698,8 @@ fun ReminderCard(
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit = {},
-    workPeriod: com.brixavier.tskr.model.WorkPeriodState? = null
+    workPeriod: com.brixavier.tskr.model.WorkPeriodState? = null,
+    workPeriodPlanAccent: Color? = null
 ) {
     val isCompleted = !reminder.isActive
     val isOverdue = reminder.isActive && (workPeriod?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
@@ -2709,7 +2710,7 @@ fun ReminderCard(
     val strikeThrough = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
 
     val isDark = isSystemInDarkTheme()
-    val statusColor = when {
+    val statusColor = workPeriodPlanAccent ?: when {
         isCompleted -> getStatusCompletedColor(isDark)
         isOverdue || isImportant -> getStatusOverdueColor(isDark)
         else -> getStatusUpcomingColor(isDark)
@@ -2814,6 +2815,16 @@ fun ReminderCard(
                         )
                     }
 
+                    if (workPeriodPlanAccent != null) {
+                        workPeriod?.period?.let { range ->
+                            val lifecycle = if (workPeriod.issue != null) "Local time needs review"
+                                else workPeriod.status?.labelForTask()
+                            Text(listOfNotNull("Work Period", lifecycle).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium)
+                            Text(workPeriodLabel(range), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
                     // Metadata Row: Date/Time + Recurrence + Plan + Checklist
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2821,7 +2832,7 @@ fun ReminderCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         // Date / Relative Time
-                        Row(
+                        if (workPeriodPlanAccent == null) Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -2945,7 +2956,8 @@ fun ReminderCard(
                 ) {
                     Icon(
                         imageVector = if (isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                        contentDescription = "Toggle completion",
+                        contentDescription = if (workPeriodPlanAccent == null) "Toggle completion"
+                            else if (isCompleted) "Reopen ${reminder.title}" else "Complete ${reminder.title}",
                         tint = if (isCompleted) statusColor else MaterialTheme.colorScheme.outline,
                         modifier = Modifier
                             .size(24.dp)

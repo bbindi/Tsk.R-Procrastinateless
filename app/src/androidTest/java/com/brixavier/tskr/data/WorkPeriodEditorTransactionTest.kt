@@ -80,6 +80,50 @@ class WorkPeriodEditorTransactionTest {
         assertEquals("08:00", dao.getOccurrenceById(row.id)?.time)
     }
 
+    @Test fun planMembershipChangesLeaveTheAlarmLedgerAndActivitySessionIntact() = runBlocking {
+        val first = Plan(name = "First")
+        val second = Plan(name = "Second")
+        dao.insertPlan(first)
+        dao.insertPlan(second)
+        val task = base.copy(subTasksRaw = "First step|Another step")
+        val config = dateOnly.copy(reminders = WorkPeriodReminderConfig(endTime = LocalTime.NOON))
+        assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(task, null, false, config)))
+        val original = dao.getOccurrencesForTemplate(task.id).single()
+        dao.updateOccurrenceChecklist(original.id, "[x] First step|[ ] Another step")
+        val session = (dao.startActivitySession(original.id, 5_000, ActivitySessionTime(clock.millis(), 1_000, 1))
+            as StartActivitySessionResult.Started).session
+        val kind = AlarmPurpose.WORK_PERIOD_END.name
+        db.alarmDao().snoozePeriod(kind, original.id, clock.millis() + 60_000)
+        val alarm = checkNotNull(db.alarmDao().state(kind, original.id))
+        val snapshot = checkNotNull(editor.target(original.id))
+
+        assertTrue(dao.changeWorkPeriodPlan(original.id, null, first.id))
+        assertFalse(dao.changeWorkPeriodPlan(original.id, null, second.id))
+        assertTrue(dao.changeWorkPeriodPlan(original.id, first.id, second.id))
+        assertEquals(0, dao.getConnectedTaskProgress(first.id).totalTasks)
+        assertEquals(PlanProgress(second.id, 0, 1), dao.getConnectedTaskProgress(second.id))
+        dao.deletePlanTransaction(second.id)
+        assertFalse(dao.changeWorkPeriodPlan(original.id, null, second.id))
+        assertEquals(snapshot, editor.target(original.id))
+        assertEquals(alarm, db.alarmDao().state(kind, original.id))
+        assertEquals(session, dao.getActiveSession())
+
+        assertTrue(dao.changeWorkPeriodPlan(original.id, null, first.id))
+        assertTrue(dao.changeWorkPeriodPlan(original.id, first.id, null))
+        assertEquals(snapshot, editor.target(original.id))
+        assertTrue(dao.changeWorkPeriodPlan(original.id, null, first.id))
+        dao.completeOccurrenceTransaction(original.id, clock.millis())
+        assertNull(dao.getActiveSession())
+        assertEquals(PlanProgress(first.id, 1, 1), dao.getConnectedTaskProgress(first.id))
+        assertFalse(dao.changeWorkPeriodPlan(original.id, first.id, null))
+        assertEquals(config.range, db.workPeriodDao().get(original.id))
+        assertEquals(original.id, dao.restoreOccurrenceTransaction(original.id)?.id)
+        assertEquals(PlanProgress(first.id, 0, 1), dao.getConnectedTaskProgress(first.id))
+        dao.deleteTemplateTransaction(task.id)
+        assertFalse(dao.changeWorkPeriodPlan(original.id, first.id, null))
+        assertNull(db.workPeriodDao().get(original.id))
+    }
+
     @Test fun unchangedSavePreservesAcknowledgementAndCompletionRetainsHistory() = runBlocking {
         val config = dateOnly.copy(reminders = WorkPeriodReminderConfig(endTime = LocalTime.NOON))
         assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(base, null, false, config)))

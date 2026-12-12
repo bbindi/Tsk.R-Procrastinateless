@@ -199,12 +199,11 @@ private fun periodAccent(period: CalendarWorkPeriod): Color {
     return PlanColorResolver.resolve(token, colors.surface.luminance() < 0.5f)
 }
 
-private fun calendarPeriodStatus(period: CalendarWorkPeriod) = when (period.state.status) {
+internal fun WorkPeriodStatus.labelForTask() = when (this) {
     WorkPeriodStatus.COMPLETED -> "Completed"
     WorkPeriodStatus.IN_PERIOD -> "In progress"
     WorkPeriodStatus.OVERDUE -> "Overdue"
     WorkPeriodStatus.UPCOMING -> "Upcoming"
-    null -> null
 }
 
 private fun agendaPeriodRange(range: WorkPeriod): String {
@@ -215,7 +214,7 @@ private fun agendaPeriodRange(range: WorkPeriod): String {
 }
 
 private fun calendarPeriodDescription(period: CalendarWorkPeriod) =
-    listOfNotNull(period.title, "Work Period", workPeriodLabel(period.range), calendarPeriodStatus(period),
+    listOfNotNull(period.title, "Work Period", workPeriodLabel(period.range), period.state.status?.labelForTask(),
         "Local time needs review".takeIf { period.state.issue != null }).joinToString(", ")
 
 @Composable
@@ -235,7 +234,7 @@ internal fun CalendarPeriodAgendaItem(period: CalendarWorkPeriod, open: ((String
             Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(period.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            val status = if (period.state.issue != null) "Local time needs review" else calendarPeriodStatus(period)
+            val status = if (period.state.issue != null) "Local time needs review" else period.state.status?.labelForTask()
             Text(listOfNotNull(agendaPeriodRange(period.range), status).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }

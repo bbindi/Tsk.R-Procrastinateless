@@ -734,7 +734,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-C-06 · Calendar Work Period range visualization | ACCEPTED | Consolidated Calendar delivery accepted with observations. |
 | 2 | TSKR-V3-C-06-UI-01 · Hybrid Calendar visual redesign | ACCEPTED | Hybrid design accepted with observations. |
 | 2 | TSKR-V3-C-06-UI-02 · Calendar final polish | ACCEPTED | Final polish accepted with observations. |
-| 2 | V3-D integration | PLANNED | Plan details and completion-based progress for Work Period tasks. |
+| 2 | TSKR-V3-D-01 · Work Period and Plan integration | ACCEPTED | Owner accepted D-01 as PASS WITH OBSERVATIONS. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1059,7 +1059,7 @@ The owner approved refined Option C as a visual refinement of C-D16 through C-D1
 
 The Calendar retains its exact-occurrence routes and the accepted C-D01 through C-D24 scheduling semantics. Room remains at schema 21.
 
-The final debug app and instrumentation APKs built. All 41 focused Calendar JVM checks and all 589 full-suite JVM tests passed. Five Pixel_4 API 35 tests passed in the standard light window and again in a 720 × 1520 compact dark window at 1.3× font scale. The production reference fixture also passed in the standard dark window. Captures cover the approved date pattern, six overlapping Work Periods plus one ordinary task, the complete overflow agenda and completed cross-month continuation. The month grid passed a mirrored Compose layout and touch test. Debug lint matched C-06 by diagnostic ID, severity, message and source path, with zero errors, 51 warnings and three hints. The 25 dependency-version advisories were reviewed without changing dependency versions. App-wide RTL and full TalkBack remain open. The owner will review the production screenshots before C-06 visual acceptance.
+The final debug app and instrumentation APKs built. All 41 focused Calendar JVM checks and all 589 full-suite JVM tests passed. Five Pixel_4 API 35 tests passed in the standard light window and again in a 720 × 1520 compact dark window at 1.3× font scale. The production reference fixture also passed in the standard dark window. Captures cover the approved date pattern, six overlapping Work Periods plus one ordinary task, the complete overflow agenda and completed cross-month continuation. The month grid passed a mirrored Compose layout and touch test. Debug lint matched C-06 by diagnostic ID, severity, message and source path, with zero errors, 51 warnings and three hints. The 25 dependency-version advisories were reviewed without changing dependency versions. App-wide RTL and full TalkBack remain open. The owner subsequently accepted the consolidated Calendar delivery.
 
 ## C-06-UI-02 · Calendar final polish
 
@@ -1068,6 +1068,10 @@ The Calendar scroll viewport reserves the measured height of the floating naviga
 The December 12 fixture has four intersecting Work Periods. One visible indicator reaches that date, so the existing per-date counter correctly reports three hidden occurrences. The selected agenda contains all four. Room remains at schema 21. The owner accepted C-06, UI-01 and UI-02 as PASS WITH OBSERVATIONS and authorized their consolidated checkpoint.
 
 Both debug APKs built. All 44 focused Calendar checks and 592 full-suite JVM tests passed. All five targeted Pixel_4 API 35 tests passed in standard light and compact dark at 1.3× font scale. The tests compared actual indicator bounds with the December 12 date cell, verified the four agenda occurrences, and checked that both the final card and its completion button cleared the floating controls. The exact-occurrence and completion actions were exercised by touch. Final screenshots also show same-lane cross-week continuation and matching Calendar and agenda accents. Debug lint matched UI-01 by diagnostic ID, severity, message and source path, with zero errors, 51 warnings and three hints. Git whitespace checks passed. App-wide RTL and full TalkBack remain open under the prior observations.
+
+The consolidated Calendar checkpoint `318e37db6c2bbca3ba6eb5def27eaf79e895dee` was pushed and verified on `origin/v3-development`.
+
+## D-01 · Work Period and Plan integration
 
 ### Approved D-01 decisions
 
@@ -1081,6 +1085,14 @@ Both debug APKs built. All 44 focused Calendar checks and 592 full-suite JVM tes
 - D-D08 · Preserve Plan architecture and navigation without Gantt or Kanban views.
 
 Full TalkBack, app-wide RTL, launcher-host widget refresh and targeted live time-zone regression carry forward to P2-01. The C-04 time-zone evidence remains valid for its tested scenarios. Device-to-device restore carries forward to V3-I. The installed upgrade floor is a release-readiness requirement. Exact Play upload provenance remains open. Dependency-version advisories are deferred maintenance.
+
+Plan Details projects one connected task per template, opens the exact occurrence, and shows the existing Work Period range, lifecycle and checklist progress alongside ordinary tasks. The completion controls use the shared occurrence pathway. Work Period completion comes from the occurrence status, so elapsed time and partial checklist progress cannot increase the connected-task count. Plan steps retain their separate progress measure.
+
+Work Periods may remain standalone. A pending Work Period can change or remove its Plan from Task Details. The transaction checks the exact occurrence and the expected membership, then reuses the existing membership transaction without invoking scheduling. Plan deletion still detaches tasks, including their retained ranges. The shared task editor keeps its originating Plan during creation and returns there after creation, editing or cancellation. Room remains at schema 21.
+
+Both debug APKs built. All 10 focused JVM checks and 594 full-suite JVM tests passed. Debug lint matched the consolidated Calendar baseline by diagnostic ID, severity, message and path, with zero errors, 51 warnings and three hints. Six targeted tests passed together on Pixel_4 API 35, including four Room cases and two production UI scenarios. The production Plan scenario passed in standard light and compact dark at 1.3× text. It verified exact task navigation, progress rising from 1 of 5 to 3 of 5 on explicit completion, early historical range retention, Plan-origin creation, and membership updates preserving a valid Activity Mode session and alarm ledger. The Room tests exercised stale requests, Plan deletion, reopening, conversion and assignment without changes to alarm ownership. The isolated standard-viewport Pixel_4 check used physical date-picker input and verified a saved range edit on both Plan Details and Calendar, with the same occurrence and Plan association. Full TalkBack, app-wide RTL, widget refresh and a live time-zone regression remain assigned to P2-01.
+
+The owner accepted D-01 as PASS WITH OBSERVATIONS, authorized the D-01 checkpoint and approved targeted Plan polish and integrated Phase 2 verification. P2-01 should exercise the complete Calendar to Plan to Task Details flow alongside Activity Mode and Work Period reminders. It should verify TalkBack, app-wide RTL, launcher-host widget refresh and live time-zone regression. Keep device-to-device restore with V3-I and the installed upgrade floor with release readiness.
 
 ## Release acceptance
 

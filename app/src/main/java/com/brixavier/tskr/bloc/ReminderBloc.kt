@@ -120,6 +120,7 @@ sealed class ReminderEvent {
     ) : ReminderEvent()
     data class ToggleReminder(val id: String, val isActive: Boolean) : ReminderEvent()
     data class DeleteReminder(val id: String) : ReminderEvent()
+    data class ChangeWorkPeriodPlan(val occurrenceId: String, val expectedPlanId: String?, val planId: String?) : ReminderEvent()
     data class UpdateReminder(val reminder: Reminder) : ReminderEvent()
     data class SnoozeReminder(val occurrenceId: String) : ReminderEvent()
     data class ToggleChecklistItem(val occurrenceId: String, val stepIndex: Int, val isChecked: Boolean) : ReminderEvent()
@@ -344,6 +345,7 @@ class ReminderBloc(
                 )
                 is ReminderEvent.ToggleReminder -> handleToggleReminder(event.id, event.isActive)
                 is ReminderEvent.DeleteReminder -> handleDeleteReminder(event.id)
+                is ReminderEvent.ChangeWorkPeriodPlan -> changeWorkPeriodPlan(event)
                 is ReminderEvent.UpdateReminder -> handleUpdateReminder(event.reminder)
                 is ReminderEvent.SnoozeReminder -> handleSnoozeReminder(event.occurrenceId)
                 is ReminderEvent.ToggleChecklistItem -> handleToggleChecklistItem(event.occurrenceId, event.stepIndex, event.isChecked)
@@ -612,6 +614,14 @@ class ReminderBloc(
                 _state.update { it?.copy(streak = currentStreak) }
             }
         }
+    }
+
+    private suspend fun changeWorkPeriodPlan(event: ReminderEvent.ChangeWorkPeriodPlan) {
+        val changed = withContext(Dispatchers.IO) {
+            reminderDao.changeWorkPeriodPlan(event.occurrenceId, event.expectedPlanId, event.planId)
+        }
+        if (changed) emitNotification("Plan membership updated.")
+        else emitError("The task or Plan changed. Reopen the Plan picker and try again.")
     }
 
     private suspend fun handleDeleteReminder(id: String) {
