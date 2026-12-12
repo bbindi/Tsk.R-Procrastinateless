@@ -77,8 +77,27 @@ data class WorkPeriodOwner(
     fun state(clock: Clock) = workPeriodState(id, eligibility(), record?.range(), clock)
 }
 
+data class CalendarWorkPeriodRecord(
+    val title: String,
+    val status: String,
+    val planId: String?,
+    @Embedded val period: WorkPeriodRecord
+)
+
 @Dao
 abstract class WorkPeriodDao {
+    @Query("""
+        SELECT p.*, COALESCE(r.title, o.title) AS title, o.status, o.planId
+        FROM work_periods p
+        JOIN reminder_occurrences o ON p.occurrenceId = o.id
+        LEFT JOIN reminders r ON r.id = COALESCE(o.templateId, o.id)
+        WHERE o.status IN ('PENDING', 'COMPLETED')
+            AND substr(p.startLocal, 1, 10) <= :lastDate
+            AND substr(p.endLocal, 1, 10) >= :firstDate
+            AND (p.kind = 'DATE_ONLY' OR substr(p.endLocal, 1, 10) > :firstDate
+                OR trim(substr(p.endLocal, 12), '0:.') != '')
+    """)
+    abstract fun observeCalendarPeriods(firstDate: String, lastDate: String): Flow<List<CalendarWorkPeriodRecord>>
     @Query(OWNER_QUERY)
     abstract fun observeOwners(): Flow<List<WorkPeriodOwner>>
 

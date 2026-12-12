@@ -77,8 +77,8 @@ object CalendarUtils {
         return CalendarDateRange(start, end)
     }
 
-    fun getWeekRange(date: LocalDate): CalendarDateRange {
-        val start = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    fun getWeekRange(date: LocalDate, firstDay: DayOfWeek = DayOfWeek.MONDAY): CalendarDateRange {
+        val start = date.with(TemporalAdjusters.previousOrSame(firstDay))
         val end = start.plusDays(6)
         return CalendarDateRange(start, end)
     }
@@ -127,9 +127,14 @@ object CalendarUtils {
     /**
      * Generates a list of 7 WeekDay objects for the Monday-to-Sunday week containing the specified date.
      */
-    fun getWeekDays(date: LocalDate, today: LocalDate = LocalDate.now()): List<WeekDay> {
-        val weekRange = getWeekRange(date)
-        val formatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    fun getWeekDays(
+        date: LocalDate,
+        today: LocalDate = LocalDate.now(),
+        firstDay: DayOfWeek = DayOfWeek.MONDAY,
+        locale: Locale = Locale.getDefault()
+    ): List<WeekDay> {
+        val weekRange = getWeekRange(date, firstDay)
+        val formatter = DateTimeFormatter.ofPattern("EEE", locale)
         return (0..6).map { i ->
             val d = weekRange.startDate.plusDays(i.toLong())
             WeekDay(
@@ -145,12 +150,15 @@ object CalendarUtils {
      * Generates a complete 7-column grid of days for the specified YearMonth,
      * including leading days from the previous month and trailing days from the next month.
      */
-    fun generateMonthGrid(yearMonth: YearMonth, today: LocalDate = LocalDate.now()): List<MonthGridDay> {
+    fun generateMonthGrid(
+        yearMonth: YearMonth,
+        today: LocalDate = LocalDate.now(),
+        firstDay: DayOfWeek = DayOfWeek.MONDAY
+    ): List<MonthGridDay> {
         val firstOfMonth = yearMonth.atDay(1)
         val lastOfMonth = yearMonth.atEndOfMonth()
 
-        val firstDayOfWeekVal = firstOfMonth.dayOfWeek.value // Monday = 1 ... Sunday = 7
-        val leadingDaysCount = firstDayOfWeekVal - 1
+        val leadingDaysCount = (firstOfMonth.dayOfWeek.value - firstDay.value + 7) % 7
 
         val gridDays = mutableListOf<MonthGridDay>()
 

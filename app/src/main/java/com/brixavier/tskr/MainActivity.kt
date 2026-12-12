@@ -58,6 +58,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.brixavier.tskr.model.CalendarViewMode
+import java.time.LocalDate
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -381,6 +383,8 @@ class MainActivity : ComponentActivity() {
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
+                        val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
+                        val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
 
                         val snackbarHostState = remember { SnackbarHostState() }
@@ -723,6 +727,9 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onReminderClick = { reminder -> selectedReminderId = reminder.id },
                                             onOpenOccurrence = { selectedReminderId = it },
+                                            observeCalendarPeriods = reminderBloc::observeCalendarPeriods,
+                                            calendarDate = calendarDate,
+                                            calendarMode = calendarMode,
                                             activeActivity = {
                                                 ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle)
                                             },

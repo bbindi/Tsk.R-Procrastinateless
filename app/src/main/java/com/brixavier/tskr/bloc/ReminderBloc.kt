@@ -172,9 +172,13 @@ class ReminderBloc(
     private val reminderDao = database.reminderDao()
     private val taskEditor = TaskEditor(database)
     private val editorSave = Mutex()
-    val workPeriods = WorkPeriodLifecycle(database.workPeriodDao(), reconcile = {
+    private val workPeriodDao = database.workPeriodDao()
+    val workPeriods = WorkPeriodLifecycle(workPeriodDao, reconcile = {
         withContext(Dispatchers.IO) { reminderScheduler.reconcile() }
     })
+
+    internal fun observeCalendarPeriods(range: com.brixavier.tskr.model.CalendarDateRange) =
+        workPeriodDao.observeCalendarPeriods(range.startDate.toString(), range.endDate.toString())
 
     suspend fun loadTaskEditor(id: String) = withContext(Dispatchers.IO) { taskEditor.target(id) }
 
