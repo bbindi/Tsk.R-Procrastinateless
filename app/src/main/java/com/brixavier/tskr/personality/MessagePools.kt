@@ -6,6 +6,8 @@ object MessagePools {
     const val ONBOARDING = "onboarding"
     const val TASK_CREATED = "task_created"
     const val TASK_CAPTURED = "task_captured"
+    const val ONE_UNSCHEDULED_COMMITMENT = "one_unscheduled_commitment"
+    const val MULTIPLE_UNSCHEDULED_COMMITMENTS = "multiple_unscheduled_commitments"
     const val TASK_CREATED_LATE_NIGHT = "task_created_late_night"
     const val TASK_UPDATED = "task_updated"
     const val TASK_DELETED = "task_deleted"
@@ -80,6 +82,14 @@ object MessagePools {
             "Got it. Your brain can relax now.",
             "One less thought to keep track of.",
             "It's here when you're ready."
+        ),
+        ONE_UNSCHEDULED_COMMITMENT to listOf(
+            "Remember that thing you asked me to keep?",
+            "One thought is here whenever you're ready."
+        ),
+        MULTIPLE_UNSCHEDULED_COMMITMENTS to listOf(
+            "No rush. I haven't forgotten these.",
+            "Your captured thoughts are right here."
         ),
         TASK_UPDATED to listOf(
             "Task updated. Modifying history, are we?",

@@ -72,7 +72,7 @@ internal fun QuickCaptureSheet(
                 keyboard?.show()
             }
         }
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.quick_capture),

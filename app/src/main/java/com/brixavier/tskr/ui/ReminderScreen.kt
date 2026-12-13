@@ -53,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import com.brixavier.tskr.R
+import com.brixavier.tskr.data.PendingUnscheduledTask
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -127,6 +128,7 @@ import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.theme.*
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.personality.PersonalityContext
+import com.brixavier.tskr.personality.PersonalityIntensity
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.UrgencyLevel
 import java.time.YearMonth
@@ -357,7 +359,9 @@ enum class TaskFilter {
 fun TasksPage(
     state: ReminderState,
     personalityEngine: PersonalityEngine,
-    initialFilter: TaskFilter = TaskFilter.ALL,
+    selectedFilter: TaskFilter,
+    onFilterSelected: (TaskFilter) -> Unit,
+    unscheduledCount: Int,
     unscheduledOccurrences: Map<String, String> = emptyMap(),
     onOpenOccurrence: ((String) -> Unit)? = null,
     adManager: AdManager? = null,
@@ -367,7 +371,6 @@ fun TasksPage(
     onOpenSettings: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
 
     val canRequestAds = adManager?.canRequestAds?.collectAsState()?.value ?: false
     val isSdkInitialized = adManager?.isInitialized?.collectAsState()?.value ?: false
@@ -530,12 +533,12 @@ fun TasksPage(
                     TaskFilter.ACTIVE -> "Active (${state.reminders.count { it.isActive }})"
                     TaskFilter.RECURRING -> "Recurring (${state.reminders.count { it.isActive && it.isRecurring() }})"
                     TaskFilter.COMPLETED -> "Completed (${state.reminders.count { !it.isActive }})"
-                    TaskFilter.UNSCHEDULED -> stringResource(R.string.unscheduled_filter, unscheduledOccurrences.size)
+                    TaskFilter.UNSCHEDULED -> stringResource(R.string.unscheduled_filter, unscheduledCount)
                     TaskFilter.OVERDUE -> "Overdue (${state.reminders.count(::overdue)})"
                 }
                 FilterChip(
                     selected = selectedFilter == filter,
-                    onClick = { selectedFilter = filter },
+                    onClick = { onFilterSelected(filter) },
                     label = { Text(label, fontWeight = FontWeight.SemiBold) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1486,7 +1489,9 @@ fun ReminderScreen(
     state: ReminderState?,
     personalityEngine: PersonalityEngine,
     initialScreen: Screen = Screen.Home,
-    unscheduledOccurrences: Map<String, String> = emptyMap(),
+    unscheduledTasks: List<PendingUnscheduledTask> = emptyList(),
+    taskFilter: TaskFilter = TaskFilter.ALL,
+    onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
@@ -1549,7 +1554,25 @@ fun ReminderScreen(
     val planSheetState = rememberModalBottomSheetState()
 
     var currentScreen by remember(initialScreen) { mutableStateOf(initialScreen) }
-    var tasksInitialFilter by remember { mutableStateOf(TaskFilter.ALL) }
+    val unscheduledCount = unscheduledTasks.size
+    val unscheduledOccurrences = remember(unscheduledTasks) {
+        unscheduledTasks.associate { it.taskId to it.occurrenceId }
+    }
+    val commitmentMessage = rememberSaveable(unscheduledCount) {
+        if (unscheduledCount == 0) "" else personalityEngine.getMessage(
+            PersonalityContext(
+                actionType = ActionType.UNSCHEDULED_COMMITMENTS,
+                intensity = PersonalityIntensity.FRIENDLY,
+                outstandingCommitments = unscheduledCount
+            )
+        ).text
+    }
+
+    fun openTasks(filter: TaskFilter) {
+        onTaskFilterSelected(filter)
+        currentScreen = Screen.Tasks
+        onTabSelected(Screen.Tasks)
+    }
 
     val homeLazyListState = rememberLazyListState()
     val isFabExpanded by remember {
@@ -1561,6 +1584,7 @@ fun ReminderScreen(
     // Intercept system Back button on non-Home screens to return to Home
     BackHandler(enabled = currentScreen != Screen.Home) {
         currentScreen = Screen.Home
+        onTabSelected(Screen.Home)
     }
 
     // Dynamically calculate greeting based on local clock
@@ -1630,13 +1654,14 @@ fun ReminderScreen(
                             start = 20.dp,
                             end = 20.dp,
                             top = 16.dp,
-                            bottom = 100.dp
+                            bottom = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
                             .animateContentSize()
+                            .testTag("home-dashboard")
                     ) {
                         // 1. Centered Header & Greeting
                         item {
@@ -1815,8 +1840,7 @@ fun ReminderScreen(
                                     // Pending Card Shortcut
                                     Surface(
                                         onClick = {
-                                            tasksInitialFilter = TaskFilter.ACTIVE
-                                            currentScreen = Screen.Tasks
+                                            openTasks(TaskFilter.ACTIVE)
                                         },
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(20.dp),
@@ -1859,8 +1883,7 @@ fun ReminderScreen(
                                     // Recurring Card Shortcut
                                     Surface(
                                         onClick = {
-                                            tasksInitialFilter = TaskFilter.RECURRING
-                                            currentScreen = Screen.Tasks
+                                            openTasks(TaskFilter.RECURRING)
                                         },
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(20.dp),
@@ -1941,6 +1964,18 @@ fun ReminderScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (unscheduledCount > 0 && onOpenOccurrence != null) {
+                            item(key = "home-commitments") {
+                                HomeCommitments(
+                                    tasks = unscheduledTasks,
+                                    count = unscheduledCount,
+                                    message = commitmentMessage,
+                                    onOpenOccurrence = onOpenOccurrence,
+                                    onReview = { openTasks(TaskFilter.UNSCHEDULED) }
+                                )
                             }
                         }
 
@@ -2040,8 +2075,7 @@ fun ReminderScreen(
                                     )
                                     TextButton(
                                         onClick = {
-                                            tasksInitialFilter = TaskFilter.RECURRING
-                                            currentScreen = Screen.Tasks
+                                            openTasks(TaskFilter.RECURRING)
                                         },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
@@ -2107,8 +2141,7 @@ fun ReminderScreen(
                                         prompt = "Consistency is kryptonite to procrastination.",
                                         buttonText = "+ Add",
                                         onClick = {
-                                            tasksInitialFilter = TaskFilter.RECURRING
-                                            currentScreen = Screen.Tasks
+                                            openTasks(TaskFilter.RECURRING)
                                         }
                                     )
                                 }
@@ -2245,7 +2278,9 @@ fun ReminderScreen(
                         state = state,
                         personalityEngine = personalityEngine,
                         adManager = adManager,
-                        initialFilter = tasksInitialFilter,
+                        selectedFilter = taskFilter,
+                        onFilterSelected = onTaskFilterSelected,
+                        unscheduledCount = unscheduledCount,
                         unscheduledOccurrences = unscheduledOccurrences,
                         onOpenOccurrence = onOpenOccurrence,
                         onEvent = onEvent,
@@ -2380,7 +2415,7 @@ fun ReminderScreen(
                                             translationY = if (selected) arcY else 0f
                                         }
                                         .clickable {
-                                            if (screen == Screen.Tasks) tasksInitialFilter = TaskFilter.ALL
+                                            if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
                                             currentScreen = screen
                                             onTabSelected(screen)
                                         },
@@ -2766,6 +2801,8 @@ fun ReminderCard(
     val statusColor = workPeriodPlanAccent ?: when {
         isCompleted -> getStatusCompletedColor(isDark)
         isOverdue || isImportant -> getStatusOverdueColor(isDark)
+        workPeriod == null && reminder.date == null && reminder.time == null ->
+            MaterialTheme.colorScheme.outline
         else -> getStatusUpcomingColor(isDark)
     }
 

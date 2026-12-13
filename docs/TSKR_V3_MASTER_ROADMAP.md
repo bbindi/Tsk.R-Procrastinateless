@@ -739,7 +739,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-P2-01-R01 · Mission Mode voice removal and closure readiness | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Full live TalkBack remains a release-readiness requirement. |
 | 3 | TSKR-V3-F-01 · Quick Capture domain and persistence foundation | ACCEPTED | Revised PASS WITH OBSERVATIONS accepted. The original schema-21 BLOCKED verdict remains below. |
 | 3 | TSKR-V3-F-01-R01 · Room 22 migration and Quick Capture foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. The consolidated checkpoint `e7b63dd` was verified on `origin/v3-development`. |
-| 3 | TSKR-V3-F-02 · In-app Quick Capture | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the checkpoint. |
+| 3 | TSKR-V3-F-02 · In-app Quick Capture | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Checkpoint `084dc87` was verified on `origin/v3-development`. |
+| 3 | TSKR-V3-F-03 · Home commitment awareness and unscheduled task management | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the consolidated checkpoint. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1246,7 +1247,7 @@ Task Library displays a reactive Unscheduled count and opens the exact captured 
 
 The manifest enables Android platform backup. The app-owned serializer handles Plan notes and no app-owned task export or restore pathway was found. Portable task backup and device-to-device restore verification remain with V3-I. Full live TalkBack and the exploratory 262 dp observation remain release-readiness checks. After owner acceptance and authorization, F-03 covers contextual Home visibility and management for outstanding unscheduled commitments using the existing reactive data and Personality Engine. The approved F-04 through F-06 sequence and downstream V3 workstreams retain their scope.
 
-### Owner-approved F-03 decisions
+### Owner-approved F-03 decisions (historical numbering)
 
 | ID | Decision |
 | --- | --- |
@@ -1267,6 +1268,43 @@ Both focused Quick Capture presentation JVM tests and all 598 JVM tests passed. 
 On verified Pixel_4 API 35, two light-mode production tests and the compact 360 dp dark RTL check at 1.3× font scale passed with the actual Android keyboard. The main flow exercised creation from the + menu, access to the full editor, recreated draft retention, IME submission, the success snackbar, the Unscheduled list, title editing, Plan assignment, first scheduling under the same task and occurrence IDs, completion without scheduling and deletion. Captured tasks had no default reminder stages. Ten focused Room and UI regression tests also passed. They covered atomic persistence and rollback, no ordinary alarm ledger entries or platform tokens for capture, one selected alarm after first scheduling, and the existing snooze, Move, Work Period and Activity Mode flows. The existing timed Work Period editor test timed out under the original clock settings. The regression run passed with a local morning and the 24-hour clock enabled for its fixed noon and 14:00 entries. Both settings were restored after testing. Three emulator screenshots cover keyboard-open capture, successful feedback and the captured Task Library entry.
 
 **F-02 verdict · PASS WITH OBSERVATIONS.** The owner accepted the verified in-app Quick Capture flow as PASS WITH OBSERVATIONS and authorized the F-02 checkpoint and bounded F-03 implementation. Portable backup and device-to-device restore remain with V3-I. Retain the installed upgrade floor, Play upload provenance, audible alarm, live TalkBack, 262 dp layout, dependency advisory and historical instrumentation stability observations in their existing workstreams.
+
+## F-03 · Home commitment awareness and unscheduled task management
+
+The consolidated F-02 checkpoint `084dc8700ea8694049b3910270cc02826f464ebb` was pushed and the full SHA verified on `origin/v3-development` before F-03. F-D17 through F-D23 govern this increment.
+
+The provisional **Loose Ends** section sits after At a Glance and before Coming Up Next. Home and Task Library derive membership and count from one lifecycle-aware snapshot of the canonical Room projection. Zero outstanding commitments hide the entire section. Home presents two previews and the exact remaining count. It uses oldest reliable creation time first, with task ID as a tie-breaker. Unknown, nonpositive and future-looking times sort after reliable timestamps by ID and omit the age label. The database query retains its established ordering. Age uses device-local calendar days and refreshes after system date or time-zone changes.
+
+The existing Personality Engine selects a supportive message for one or multiple commitments. The selected message is retained for the current count during ordinary recomposition and scrolling. The codebase has no separate neutral or reduced-personality setting. The review action opens the existing Unscheduled filter and a preview opens its exact occurrence. The selected Task Library filter is retained when returning from Task Details. Existing editing, Plan assignment, first scheduling, completion and deletion continue to use their established paths.
+
+The orange accent came from the default upcoming-task color. Ordinary unscheduled tasks use a neutral theme outline while explicit priority and scheduled-task semantics retain their colors. The capture sheet removes the extra top content padding between its drag handle and heading. Home accounts for the measured floating controls and the system navigation inset when reserving scroll clearance. The new card takes paragraph direction from its text so mixed-script titles and English fallback punctuation follow their content in an RTL layout.
+
+### F-03 verification and verdict
+
+Three focused JVM tests and all 601 JVM regression tests passed. Both debug APKs built. Final debug lint exactly matched the F-02 baseline by diagnostic severity, ID, message and source file, with zero errors, 51 warnings and three hints. Git whitespace checks passed, including the new source and test files. Room remains at schema 22 and the database source and exported schemas have no diff.
+
+Fourteen targeted checks passed on verified Pixel_4 API 35. The production Home flow verified empty-state hiding, the overall Pending and outstanding counts, bounded preview and remainder, stable messages through scrolling, exact duplicate-title routing, editing, Plan association, activity recreation, the requested Unscheduled filter, first scheduling with the existing identities, completion, deletion and zero scheduler or Activity Mode side effects for unscheduled commitments. The compact 360 dp dark RTL check at 1.3× font scale exercised a long title, omission of unknown capture age, a physical review tap above the floating navigation and the localized count. The tightened capture sheet preserved focus, the actual keyboard and access to the primary action. Eleven additional regression checks covered Quick Capture, Room atomicity, alarm tokens, scheduled interactions, Work Periods and Activity Mode. The timed Work Period fixture ran with a local morning and a 24-hour clock. Temporary emulator settings were restored and the synthetic debug installs were removed.
+
+**F-03 verdict · PASS WITH OBSERVATIONS.** The owner accepted Home commitment awareness and management as PASS WITH OBSERVATIONS and approved the recorded observation dispositions. The existing At a Glance Recurring label can truncate in the compact 1.3× RTL layout. F-03's actions were reachable. Retain the 262 dp and full live TalkBack observations, unknown legacy creation times, the supported installed upgrade floor, direct audible alarm verification, exact Play upload provenance, dependency advisories and instrumentation stability. V3-I retains platform backup-rule review, portable recovery and device-to-device restore.
+
+The next bounded increment is F-04 after owner acceptance and authorization. It covers explicit quick scheduling shortcuts that use the existing first-schedule operation and preserve task and occurrence identity. F-05, F-06 and the downstream workstreams retain their approved scope.
+
+## F-04 · Quick Scheduling Shortcuts
+
+The F-04 brief reuses F-D17 through F-D23 for different decisions. The earlier decisions above retain their original IDs and apply to F-03. References in this section are qualified as F-04, and F-D01 through F-D16 retain their original meanings.
+
+| F-04 decision | Owner-approved requirement |
+| --- | --- |
+| F-D17 | Support Today, Tomorrow, This weekend, Custom and Decide later. |
+| F-D18 | Use canonical scheduling operations. |
+| F-D19 | Preserve task and occurrence identity. |
+| F-D20 | Require a confirmed valid date and time. |
+| F-D21 | Today cannot silently pick a past time. |
+| F-D22 | Resolve weekends predictably using reliable local conventions. |
+| F-D23 | Separate scheduling from enabling a reminder. |
+| F-D24 | Immediately update Loose Ends, Calendar and relevant task projections. |
+| F-D25 | Decide later preserves the unscheduled state without alarms. |
+| F-D26 | Offer shortcuts from Quick Capture and existing unscheduled-task management. |
 
 ## Release acceptance
 

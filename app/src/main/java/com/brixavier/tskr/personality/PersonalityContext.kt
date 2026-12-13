@@ -23,7 +23,8 @@ enum class ActionType {
     PLAN_COMPLETED,
     PLAN_ARCHIVED,
     PLAN_REOPENED,
-    TASK_CAPTURED
+    TASK_CAPTURED,
+    UNSCHEDULED_COMMITMENTS
 }
 
 enum class PersonalityIntensity {
@@ -65,7 +66,8 @@ data class PersonalityContext(
     val planCompletedTasks: Int = 0,
     val planDaysUntilDeadline: Int? = null,
     val planStatus: PlanStatus = PlanStatus.ACTIVE,
-    val isFirstTaskCompleted: Boolean = false
+    val isFirstTaskCompleted: Boolean = false,
+    val outstandingCommitments: Int = 0
 )
 
 /**

@@ -15,6 +15,22 @@
     <string name="quick_capture_saved">Task captured.</string>
     <string name="unscheduled_filter">Unscheduled (%1$d)</string>
     <string name="unscheduled_empty">No unscheduled tasks.</string>
+    <string name="home_commitments">Loose Ends</string>
+    <string name="home_review_commitments">Review commitments</string>
+    <string name="home_captured_today">Captured today</string>
+    <string name="home_captured_yesterday">Captured yesterday</string>
+    <plurals name="home_commitments_count">
+        <item quantity="one">%1$d outstanding commitment</item>
+        <item quantity="other">%1$d outstanding commitments</item>
+    </plurals>
+    <plurals name="home_commitments_remaining">
+        <item quantity="one">+ %1$d more commitment</item>
+        <item quantity="other">+ %1$d more commitments</item>
+    </plurals>
+    <plurals name="home_captured_days_ago">
+        <item quantity="one">Captured %1$d day ago</item>
+        <item quantity="other">Captured %1$d days ago</item>
+    </plurals>
     <string name="first_schedule_title">Schedule task</string>
     <string name="first_schedule_hint">Choose a date and time. Reminders are optional.</string>
     <string name="first_schedule_choose_date">Choose date</string>

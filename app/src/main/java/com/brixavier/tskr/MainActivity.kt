@@ -109,6 +109,7 @@ import com.brixavier.tskr.ui.QuickCaptureSheet
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
+import com.brixavier.tskr.ui.TaskFilter
 import com.brixavier.tskr.ui.WelcomeScreen
 import com.brixavier.tskr.ui.WhatsNewWalkthrough
 import com.brixavier.tskr.ui.theme.AppThemeMode
@@ -388,6 +389,7 @@ class MainActivity : ComponentActivity() {
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
+                        var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
                         val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
                         val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
@@ -698,7 +700,9 @@ class MainActivity : ComponentActivity() {
                                         ReminderScreen(
                                             state = state,
                                             personalityEngine = personalityEngine,
-                                            unscheduledOccurrences = unscheduled.associate { it.taskId to it.occurrenceId },
+                                            unscheduledTasks = unscheduled,
+                                            taskFilter = taskFilter,
+                                            onTaskFilterSelected = { taskFilter = it },
                                             onQuickCapture = reminderBloc::openQuickCapture,
                                             adManager = adManager,
                                             initialScreen = activeTab,
