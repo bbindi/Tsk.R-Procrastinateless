@@ -5,6 +5,7 @@ import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.data.WorkPeriodRecurrenceConflict
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.ReminderOccurrence
+import com.brixavier.tskr.model.QuickSchedule
 import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodEligibility
 import com.brixavier.tskr.model.WorkPeriodIssue
@@ -18,23 +19,35 @@ import java.time.LocalTime
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
-internal data class QuickCaptureRequest(val title: String, val taskId: String = UUID.randomUUID().toString())
+internal data class QuickCaptureRequest(
+    val title: String,
+    val taskId: String = UUID.randomUUID().toString(),
+    val schedule: QuickSchedule? = null
+)
 
 internal sealed interface QuickCaptureResult {
     data class Created(val taskId: String, val occurrenceId: String) : QuickCaptureResult
     data object InvalidTitle : QuickCaptureResult
+    data object InvalidSchedule : QuickCaptureResult
     data object Conflict : QuickCaptureResult
     data class PersistenceFailure(val cause: Exception) : QuickCaptureResult
 }
 
 internal data class FirstTaskSchedule(
     val occurrenceId: String,
-    val date: LocalDate,
-    val time: LocalTime,
-    val notify7Days: Boolean = false,
-    val notify24Hours: Boolean = false,
-    val notifyDueNow: Boolean = false
-)
+    val selection: QuickSchedule
+) {
+    constructor(
+        occurrenceId: String,
+        date: LocalDate,
+        time: LocalTime,
+        notify7Days: Boolean = false,
+        notify24Hours: Boolean = false,
+        notifyDueNow: Boolean = false
+    ) : this(occurrenceId, QuickSchedule(date, time, notify7Days, notify24Hours, notifyDueNow))
+}
+
+internal data class FirstScheduleSubmission(val occurrenceId: String, val result: WorkPeriodResult? = null)
 
 internal fun validTaskTitle(title: String): Boolean = title.isNotBlank()
 
@@ -70,8 +83,19 @@ internal class TaskEditor(
         return try {
             database.withTransaction {
                 if (tasks.getReminderById(request.taskId) != null) return@withTransaction QuickCaptureResult.Conflict
-                val task = Reminder(id = request.taskId, title = request.title, date = null, time = null,
-                    notifyDueNow = false, createdAtMs = clock().millis())
+                val clock = clock()
+                val schedule = request.schedule
+                if (schedule != null && !schedule.isValid(clock)) return@withTransaction QuickCaptureResult.InvalidSchedule
+                val task = Reminder(
+                    id = request.taskId,
+                    title = request.title,
+                    date = schedule?.date?.toString(),
+                    time = schedule?.time?.toString(),
+                    notify7Days = schedule?.notify7Days == true,
+                    notify24Hours = schedule?.notify24Hours == true,
+                    notifyDueNow = schedule?.notifyDueNow == true,
+                    createdAtMs = clock.millis()
+                )
                 val occurrence = create(task)
                 QuickCaptureResult.Created(task.id, occurrence.id)
             }
@@ -83,16 +107,14 @@ internal class TaskEditor(
     }
 
     suspend fun firstSchedule(request: FirstTaskSchedule): WorkPeriodResult {
-        if (request.time.second != 0 || request.time.nano != 0) {
-            return WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE)
-        }
         val original = target(request.occurrenceId) ?: return WorkPeriodResult.MissingOccurrence
         if (!original.occurrence.isPending() || !original.template.isActive || original.schedule.period != null ||
             original.schedule.pointDate != null || original.schedule.pointTime != null ||
             original.template.date != null || original.template.time != null) return WorkPeriodResult.Conflict
-        val task = original.template.copy(date = request.date.toString(), time = request.time.toString(),
-            notify7Days = request.notify7Days, notify24Hours = request.notify24Hours, notifyDueNow = request.notifyDueNow)
-        return save(TaskEditorSave(task, original, true, null))
+        val selected = request.selection
+        val task = original.template.copy(date = selected.date.toString(), time = selected.time.toString(),
+            notify7Days = selected.notify7Days, notify24Hours = selected.notify24Hours, notifyDueNow = selected.notifyDueNow)
+        return save(TaskEditorSave(task, original, true, null), confirmedSchedule = selected)
     }
 
     private suspend fun create(task: Reminder): ReminderOccurrence {
@@ -110,12 +132,15 @@ internal class TaskEditor(
         TaskEditorTarget(template, occurrence, schedule, owner.eligibility())
     }
 
-    suspend fun save(request: TaskEditorSave): WorkPeriodResult = try {
+    suspend fun save(request: TaskEditorSave, confirmedSchedule: QuickSchedule? = null): WorkPeriodResult = try {
         database.withTransaction {
             val task = request.task
             val original = request.original
             val selection = request.period
             val clock = clock()
+            if (confirmedSchedule != null && !confirmedSchedule.isValid(clock)) {
+                reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE))
+            }
             if (!validTaskTitle(task.title)) reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_TITLE))
             if ((task.date == null) != (task.time == null) ||
                 task.date == null && (task.isRecurring() || selection != null || task.notify7Days ||

@@ -2,6 +2,7 @@ package com.brixavier.tskr.bloc
 
 import android.content.Context
 import com.brixavier.tskr.R
+import com.brixavier.tskr.model.QuickSchedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.brixavier.tskr.data.ReminderDatabase
@@ -26,7 +27,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -192,12 +192,16 @@ class ReminderBloc(
     internal fun editQuickCaptureTitle(title: String) = capturePresentation.edit(title)
     internal fun dismissQuickCapture() = capturePresentation.dismiss()
 
-    internal fun submitQuickCapture() {
-        val request = capturePresentation.begin() ?: return
+    internal fun submitQuickCapture(schedule: QuickSchedule? = null) {
+        val request = capturePresentation.begin(schedule) ?: return
         viewModelScope.launch {
             val result = captureTask(request)
             if (capturePresentation.finish(request, result)) {
-                emitNotification(context.getString(R.string.quick_capture_saved), personalityAction = ActionType.TASK_CAPTURED)
+                if (schedule == null) {
+                    emitNotification(context.getString(R.string.quick_capture_saved), personalityAction = ActionType.TASK_CAPTURED)
+                } else {
+                    notifyCommitmentScheduled()
+                }
             }
         }
     }
@@ -206,20 +210,53 @@ class ReminderBloc(
     internal val pendingUnscheduledCount = pendingUnscheduledTasks.map { it.size }.distinctUntilChanged()
 
     internal suspend fun captureTask(request: QuickCaptureRequest): QuickCaptureResult = withContext(Dispatchers.IO) {
-        taskEditor.capture(request)
+        taskEditor.capture(request).also {
+            if (it is QuickCaptureResult.Created && request.schedule != null) reconcileQuickSchedule()
+        }
     }
 
-    internal suspend fun scheduleCapturedTask(request: FirstTaskSchedule): WorkPeriodResult =
-        viewModelScope.async(Dispatchers.IO) {
-            val result = taskEditor.firstSchedule(request)
-            if (result == WorkPeriodResult.Success) {
-                runCatching {
-                    reminderScheduler.reconcile()
-                    updateWidget()
-                }.onFailure { if (it is CancellationException) throw it }
+    private val firstScheduleSubmission = MutableStateFlow<FirstScheduleSubmission?>(null)
+    internal val firstScheduleState = firstScheduleSubmission.asStateFlow()
+
+    internal fun clearFirstScheduleResult(occurrenceId: String) {
+        val current = firstScheduleSubmission.value ?: return
+        if (current.occurrenceId == occurrenceId && current.result != null) {
+            firstScheduleSubmission.compareAndSet(current, null)
+        }
+    }
+
+    internal fun scheduleCapturedTask(request: FirstTaskSchedule) {
+        val previous = firstScheduleSubmission.value
+        if (previous != null && previous.result == null) return
+        val pending = FirstScheduleSubmission(request.occurrenceId)
+        if (!firstScheduleSubmission.compareAndSet(previous, pending)) return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    taskEditor.firstSchedule(request).also {
+                        if (it == WorkPeriodResult.Success) reconcileQuickSchedule()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    WorkPeriodResult.PersistenceFailure(failure)
+                }
             }
-            result
-        }.await()
+            firstScheduleSubmission.value = pending.copy(result = result)
+            if (result == WorkPeriodResult.Success) notifyCommitmentScheduled()
+        }
+    }
+
+    private suspend fun reconcileQuickSchedule() {
+        runCatching {
+            reminderScheduler.reconcile()
+            updateWidget()
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    private fun notifyCommitmentScheduled() {
+        emitNotification(context.getString(R.string.quick_schedule_saved), personalityAction = ActionType.TASK_FIRST_SCHEDULED)
+    }
 
     suspend fun loadTaskEditor(id: String) = withContext(Dispatchers.IO) { taskEditor.target(id) }
 

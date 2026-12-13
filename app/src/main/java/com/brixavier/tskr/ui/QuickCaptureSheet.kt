@@ -22,9 +22,14 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
@@ -44,18 +49,26 @@ import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.CaptureDraft
 import com.brixavier.tskr.bloc.CaptureError
 import com.brixavier.tskr.bloc.validTaskTitle
+import com.brixavier.tskr.model.QuickSchedule
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QuickCaptureSheet(
     draft: CaptureDraft,
     onEdit: (String) -> Unit,
-    onSubmit: () -> Unit,
+    onSubmit: (QuickSchedule?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val saving = rememberUpdatedState(draft.saving)
+    var scheduling by rememberSaveable(draft.id) { mutableStateOf(false) }
+    val failure = when (draft.error) {
+        CaptureError.INVALID_TITLE -> R.string.quick_capture_invalid
+        CaptureError.INVALID_SCHEDULE -> R.string.first_schedule_invalid
+        CaptureError.SAVE_FAILED -> R.string.quick_capture_failed
+        null -> null
+    }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!scheduling) onDismiss() },
         sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
             confirmValueChange = { target -> target != SheetValue.Hidden || !saving.value }
@@ -65,8 +78,8 @@ internal fun QuickCaptureSheet(
     ) {
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(draft.id, draft.saving) {
-            if (!draft.saving) {
+        LaunchedEffect(draft.id, draft.saving, scheduling) {
+            if (!draft.saving && !scheduling) {
                 withFrameNanos { }
                 focus.requestFocus()
                 keyboard?.show()
@@ -79,7 +92,7 @@ internal fun QuickCaptureSheet(
                     Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall
                 )
-                IconButton(enabled = !draft.saving, onClick = onDismiss) {
+                IconButton(enabled = !draft.saving && !scheduling, onClick = onDismiss) {
                     Icon(Icons.Default.Close, stringResource(R.string.quick_capture_dismiss))
                 }
             }
@@ -92,30 +105,44 @@ internal fun QuickCaptureSheet(
                     value = draft.title,
                     onValueChange = onEdit,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    readOnly = draft.saving,
+                    readOnly = draft.saving || scheduling,
                     singleLine = true,
                     isError = draft.error == CaptureError.INVALID_TITLE,
                     label = { Text(stringResource(R.string.quick_capture_title)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() })
+                    keyboardActions = KeyboardActions(onDone = { if (!scheduling) onSubmit(null) })
                 )
                 Text(stringResource(R.string.quick_capture_decide_later), style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.quick_capture_explanation), style = MaterialTheme.typography.bodySmall)
-                draft.error?.let {
+                TextButton(enabled = !draft.saving && !scheduling && validTaskTitle(draft.title), onClick = {
+                    keyboard?.hide()
+                    scheduling = true
+                }) { Text(stringResource(R.string.quick_schedule_open)) }
+                if (!scheduling && failure != null) {
                     Text(
-                        stringResource(if (it == CaptureError.INVALID_TITLE) R.string.quick_capture_invalid else R.string.quick_capture_failed),
+                        stringResource(failure),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             }
             Button(
-                onClick = onSubmit,
-                enabled = !draft.saving && validTaskTitle(draft.title),
+                onClick = { onSubmit(null) },
+                enabled = !draft.saving && !scheduling && validTaskTitle(draft.title),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }
             ) {
                 Text(stringResource(if (draft.saving) R.string.quick_capture_saving else R.string.quick_capture_submit))
             }
         }
+    }
+    if (scheduling) {
+        QuickScheduleDialog(
+            newCapture = true,
+            saving = draft.saving,
+            canSubmit = validTaskTitle(draft.title),
+            failure = failure,
+            onConfirm = onSubmit,
+            onDismiss = { scheduling = false }
+        )
     }
 }

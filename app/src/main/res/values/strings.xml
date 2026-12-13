@@ -32,7 +32,23 @@
         <item quantity="other">Captured %1$d days ago</item>
     </plurals>
     <string name="first_schedule_title">Schedule task</string>
-    <string name="first_schedule_hint">Choose a date and time. Reminders are optional.</string>
+    <string name="quick_schedule_heading">When shall we do this?</string>
+    <string name="quick_schedule_today">Today</string>
+    <string name="quick_schedule_tomorrow">Tomorrow</string>
+    <string name="quick_schedule_weekend">This weekend</string>
+    <string name="quick_schedule_custom">Custom</string>
+    <string name="quick_schedule_keep">Keep it in Loose Ends without a date or alarm.</string>
+    <string name="quick_schedule_open">Scheduling options</string>
+    <string name="quick_schedule_confirm">Schedule commitment</string>
+    <string name="quick_schedule_alerts">Optional reminders</string>
+    <string name="quick_schedule_advance_hint">Advance reminders only ring when their alert time is still ahead.</string>
+    <string name="quick_schedule_done">Done</string>
+    <string name="quick_schedule_capture_later">Capture without scheduling</string>
+    <string name="quick_schedule_cancel">Cancel</string>
+    <string name="quick_schedule_no_today">No future time remains today. Pick a different date.</string>
+    <string name="quick_schedule_stale">The local date or time zone changed. Choose the date again to continue.</string>
+    <string name="quick_schedule_changed">This task changed. Open its current details to try again.</string>
+    <string name="quick_schedule_saved">Commitment scheduled.</string>
     <string name="first_schedule_choose_date">Choose date</string>
     <string name="first_schedule_choose_time">Choose time</string>
     <string name="first_schedule_date">Date: %1$s</string>

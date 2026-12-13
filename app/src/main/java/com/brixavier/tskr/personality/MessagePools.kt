@@ -6,6 +6,7 @@ object MessagePools {
     const val ONBOARDING = "onboarding"
     const val TASK_CREATED = "task_created"
     const val TASK_CAPTURED = "task_captured"
+    const val TASK_FIRST_SCHEDULED = "task_first_scheduled"
     const val ONE_UNSCHEDULED_COMMITMENT = "one_unscheduled_commitment"
     const val MULTIPLE_UNSCHEDULED_COMMITMENTS = "multiple_unscheduled_commitments"
     const val TASK_CREATED_LATE_NIGHT = "task_created_late_night"
@@ -90,6 +91,10 @@ object MessagePools {
         MULTIPLE_UNSCHEDULED_COMMITMENTS to listOf(
             "No rush. I haven't forgotten these.",
             "Your captured thoughts are right here."
+        ),
+        TASK_FIRST_SCHEDULED to listOf(
+            "It's a date!",
+            "A little more organized already."
         ),
         TASK_UPDATED to listOf(
             "Task updated. Modifying history, are we?",

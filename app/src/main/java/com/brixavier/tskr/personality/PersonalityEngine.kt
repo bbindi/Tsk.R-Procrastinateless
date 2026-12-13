@@ -94,6 +94,7 @@ class PersonalityEngine(
             ActionType.TASK_CAPTURED -> MessagePools.TASK_CAPTURED
             ActionType.UNSCHEDULED_COMMITMENTS -> if (context.outstandingCommitments == 1)
                 MessagePools.ONE_UNSCHEDULED_COMMITMENT else MessagePools.MULTIPLE_UNSCHEDULED_COMMITMENTS
+            ActionType.TASK_FIRST_SCHEDULED -> MessagePools.TASK_FIRST_SCHEDULED
             ActionType.TASK_UPDATED -> MessagePools.TASK_UPDATED
             ActionType.TASK_DELETED -> MessagePools.TASK_DELETED
             ActionType.TASK_RESTORED -> MessagePools.TASK_RESTORED

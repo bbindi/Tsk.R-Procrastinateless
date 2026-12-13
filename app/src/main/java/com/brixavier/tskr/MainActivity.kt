@@ -106,7 +106,6 @@ import com.brixavier.tskr.ui.ActivityModeControls
 import com.brixavier.tskr.ui.OccurrenceScheduleControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.QuickCaptureSheet
-import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
 import com.brixavier.tskr.ui.TaskFilter
@@ -364,6 +363,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         val state by reminderBloc.state.collectAsStateWithLifecycle()
                         val captureDraft by reminderBloc.captureDraft.collectAsStateWithLifecycle()
+                        val firstSchedule by reminderBloc.firstScheduleState.collectAsStateWithLifecycle()
                         val unscheduled by reminderBloc.pendingUnscheduledTasks.collectAsStateWithLifecycle(emptyList())
                         val updateStatus by inAppUpdateManager.updateStatus.collectAsStateWithLifecycle()
                         val isPrivacyRequired by adManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
@@ -410,6 +410,7 @@ class MainActivity : ComponentActivity() {
                                 val intensity = when (action) {
                                     ActionType.TASK_CREATED,
                                     ActionType.TASK_CAPTURED,
+                                    ActionType.TASK_FIRST_SCHEDULED,
                                     ActionType.TASK_RESTORED -> PersonalityIntensity.FRIENDLY
                                     ActionType.COMPLETION -> {
                                         if (streak >= 3) PersonalityIntensity.ACCOUNTABILITY
@@ -655,7 +656,9 @@ class MainActivity : ComponentActivity() {
                                                     openFromAlert = alert != null,
                                                     onCloseAlert = { scheduleAlert = null },
                                                     onSnooze = { reminderBloc.snoozeOccurrence(selectedUiItem.occurrenceId, it, alert) },
-                                                    onFirstSchedule = { reminderBloc.scheduleCapturedTask(it) == WorkPeriodResult.Success },
+                                                    firstScheduleState = firstSchedule,
+                                                    onClearFirstSchedule = reminderBloc::clearFirstScheduleResult,
+                                                    onFirstSchedule = reminderBloc::scheduleCapturedTask,
                                                     onMove = { date, time ->
                                                         reminderBloc.rescheduleOccurrence(selectedUiItem.occurrenceId, date, time, alert)
                                                     }

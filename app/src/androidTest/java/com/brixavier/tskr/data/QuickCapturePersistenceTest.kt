@@ -13,6 +13,8 @@ import com.brixavier.tskr.bloc.QuickCaptureResult
 import com.brixavier.tskr.bloc.TaskEditor
 import com.brixavier.tskr.bloc.TaskEditorSave
 import com.brixavier.tskr.model.Plan
+import com.brixavier.tskr.model.QuickSchedule
+import com.brixavier.tskr.model.WorkPeriodIssue
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.receiver.AlarmReceiver
@@ -20,6 +22,8 @@ import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.AlarmIdentity
 import com.brixavier.tskr.scheduler.AlarmPurpose
 import com.brixavier.tskr.scheduler.ReminderScheduler
+import java.time.Clock
+import java.time.ZonedDateTime
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -83,6 +87,9 @@ class QuickCapturePersistenceTest {
             val plan = Plan(name = "Linked plan")
             dao.insertPlan(plan)
             dao.assignTaskToPlanTransaction(created.taskId, plan.id)
+            val editTarget = checkNotNull(editor.target(id))
+            val changed = editTarget.template.copy(notes = "Preserve notes", priority = Reminder.PRIORITY_IMPORTANT)
+            assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(changed, editTarget, true, null)))
             val checklist = "[x] Keep progress"
             dao.updateOccurrenceChecklist(id, checklist)
             val original = checkNotNull(dao.getReminderById(created.taskId))
@@ -104,6 +111,8 @@ class QuickCapturePersistenceTest {
             assertEquals("12:00", saved.time)
             assertEquals(plan.id, saved.planId)
             assertEquals(checklist, saved.subTasksRaw)
+            assertEquals(Reminder.PRIORITY_IMPORTANT, saved.priority)
+            assertEquals("Preserve notes", dao.getReminderById(created.taskId)?.notes)
             assertEquals(original.createdAtMs, dao.getReminderById(created.taskId)?.createdAtMs)
             assertTrue(dao.observePendingUnscheduledTasks().first().isEmpty())
             assertTrue(scheduler.drain())
@@ -162,10 +171,61 @@ class QuickCapturePersistenceTest {
                 CREATE TRIGGER test_capture_failure BEFORE INSERT ON reminder_occurrences
                 BEGIN SELECT RAISE(ABORT, 'Injected write failure'); END
             """.trimIndent())
-            val request = QuickCaptureRequest("Try again")
+            val request = QuickCaptureRequest("Try again",
+                schedule = QuickSchedule(LocalDate.now().plusDays(1), LocalTime.NOON, notifyDueNow = true))
             assertTrue(TaskEditor(room).capture(request) is QuickCaptureResult.PersistenceFailure)
             assertNull(room.reminderDao().getReminderById(request.taskId))
             assertTrue(room.reminderDao().observePendingUnscheduledTasks().first().isEmpty())
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test fun scheduledCaptureValidatesAtCommitAndWritesTheCanonicalPairOnlyOnce() = runBlocking<Unit> {
+        val room = open()
+        try {
+            val start = ZonedDateTime.parse("2026-12-13T12:00:00Z")
+            var now = start
+            val editor = TaskEditor(room) { Clock.fixed(now.toInstant(), now.zone) }
+            val dao = room.reminderDao()
+            val schedule = QuickSchedule(start.toLocalDate(), LocalTime.of(12, 1),
+                notifyDueNow = true, selectedZone = start.zone, shortcutAnchor = start.toLocalDate())
+            val request = QuickCaptureRequest("Confirmed", schedule = schedule)
+            now = start.plusMinutes(1)
+            assertEquals(QuickCaptureResult.InvalidSchedule, editor.capture(request))
+            assertNull(dao.getReminderById(request.taskId))
+            assertTrue(dao.getOccurrencesForTemplate(request.taskId).isEmpty())
+            now = start
+            val saved = editor.capture(request) as QuickCaptureResult.Created
+            assertEquals(QuickCaptureResult.Conflict, editor.capture(request))
+            val occurrence = dao.getOccurrencesForTemplate(saved.taskId).single()
+            assertEquals(saved.occurrenceId, occurrence.id)
+            assertEquals(start.toLocalDate().toString(), occurrence.date)
+            assertEquals("12:01", occurrence.time)
+            assertTrue(occurrence.notifyDueNow)
+            assertFalse(occurrence.notify24Hours || occurrence.notify7Days)
+            assertTrue(dao.observePendingUnscheduledTasks().first().isEmpty())
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test fun firstSchedulingRejectsExpiredCompletedAndDeletedSelections() = runBlocking<Unit> {
+        val room = open()
+        try {
+            val now = ZonedDateTime.parse("2026-12-13T12:00:00Z")
+            val editor = TaskEditor(room) { Clock.fixed(now.toInstant(), now.zone) }
+            val dao = room.reminderDao()
+            val task = editor.capture(QuickCaptureRequest("Still there")) as QuickCaptureResult.Created
+            val request = FirstTaskSchedule(task.occurrenceId, now.toLocalDate(), LocalTime.NOON)
+            assertEquals(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE), editor.firstSchedule(request))
+            assertNull(dao.getOccurrenceById(task.occurrenceId)?.date)
+            assertNull(room.alarmDao().state("occurrence", task.occurrenceId))
+            dao.completeOccurrenceTransaction(task.occurrenceId)
+            val future = request.copy(selection = request.selection.copy(date = now.toLocalDate().plusDays(1)))
+            assertEquals(WorkPeriodResult.Conflict, editor.firstSchedule(future))
+            dao.deleteTemplateTransaction(task.taskId)
+            assertEquals(WorkPeriodResult.MissingOccurrence, editor.firstSchedule(future))
         } finally {
             room.close()
         }

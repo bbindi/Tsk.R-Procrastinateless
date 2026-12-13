@@ -1,6 +1,9 @@
 package com.brixavier.tskr.bloc
 
+import com.brixavier.tskr.model.QuickSchedule
 import org.junit.Assert.*
+import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Test
 
 class QuickCapturePresentationTest {
@@ -12,6 +15,20 @@ class QuickCapturePresentationTest {
         assertEquals(CaptureError.INVALID_TITLE, ui.state.value?.error)
         ui.dismiss()
         assertNull(ui.state.value)
+    }
+
+    @Test fun rejectedScheduleRetainsTheDraftAndRequestIdentityForCorrection() {
+        val ui = QuickCapturePresentation()
+        ui.open()
+        ui.edit("Keep this title")
+        val point = QuickSchedule(LocalDate.of(2026, 12, 13), LocalTime.NOON)
+        val request = checkNotNull(ui.begin(point))
+        assertNull(ui.begin(point))
+        assertFalse(ui.finish(request, QuickCaptureResult.InvalidSchedule))
+        assertEquals(CaptureError.INVALID_SCHEDULE, ui.state.value?.error)
+        assertEquals("Keep this title", ui.state.value?.title)
+        val corrected = point.copy(date = point.date.plusDays(1))
+        assertEquals(request.copy(schedule = corrected), ui.begin(corrected))
     }
 
     @Test fun submissionBlocksDuplicateActionsAndKeepsUnicodeDraftAfterFailure() {

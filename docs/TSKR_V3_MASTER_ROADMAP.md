@@ -741,6 +741,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 3 | TSKR-V3-F-01-R01 · Room 22 migration and Quick Capture foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. The consolidated checkpoint `e7b63dd` was verified on `origin/v3-development`. |
 | 3 | TSKR-V3-F-02 · In-app Quick Capture | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Checkpoint `084dc87` was verified on `origin/v3-development`. |
 | 3 | TSKR-V3-F-03 · Home commitment awareness and unscheduled task management | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the consolidated checkpoint. |
+| 3 | TSKR-V3-F-04 · Quick scheduling shortcuts | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the checkpoint. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1305,6 +1306,55 @@ The F-04 brief reuses F-D17 through F-D23 for different decisions. The earlier d
 | F-D24 | Immediately update Loose Ends, Calendar and relevant task projections. |
 | F-D25 | Decide later preserves the unscheduled state without alarms. |
 | F-D26 | Offer shortcuts from Quick Capture and existing unscheduled-task management. |
+
+The owner-authorized F-03 checkpoint `33cb9bd52566cd82a556356a575d16b0539cc11c` was pushed and verified on `origin/v3-development` before F-04.
+
+Quick Capture retains its title-only Capture it action and adds Scheduling options. Existing unscheduled commitments use Schedule task from their exact details. The same dialog shows the date for Today, Tomorrow and This weekend, offers Custom date and time, and keeps Decide later explicit. Selecting an option has no durable effect. Cancel leaves the task or draft unchanged. A new confirmed scheduled capture writes the canonical template and occurrence together in a single Room transaction. Existing commitments use the accepted first-schedule path and preserve both IDs, creation time, checklist progress, priority and Plan membership.
+
+Today uses the device-local date and only accepts a future time on that date. Tomorrow adds one local calendar day. For This weekend, Android ICU supplies regional whole-day weekend conventions. A partial or unavailable regional definition falls back to Saturday and Sunday. The picker shows the remaining eligible dates of the nearest weekend, excluding dates with no valid future minute. If the current weekend has ended, it shows the next one. Both eligible days are selectable when present. Midnight rollover or a time-zone change requires choosing the date again for presets. The date stays visible and no selection rolls forward automatically. Canonical validation rejects nonexistent local times, uses the earlier offset in repeated hours and checks freshness inside the write transaction.
+
+All three ordinary reminder stages start off. A scheduled task can create internal reconciliation records even when every reminder stage is disabled. Existing reconciliation derives no ordinary reminder deadlines or delivery tokens from that configuration. An opted-in stage is registered only when eligible under the existing scheduler. The success snackbar uses the Personality Engine and confirms the committed schedule. It makes no claim about alarm registration, which remains subject to existing reconciliation and recovery.
+
+### F-04 verification and verdict
+
+Eight focused temporal and draft-state tests passed, and all 607 JVM tests passed. Both debug APKs built. Final debug lint exactly matched the F-03 baseline by diagnostic severity, ID, message and source file, with zero errors, 51 warnings and three hints. Room remains at schema 22 and the database source and exported schemas have no diff. Git whitespace checks passed.
+
+Nineteen targeted checks passed on verified Pixel_4 API 35. The light-mode production flow used Decide later, scheduled an existing commitment for Tomorrow after activity recreation, kept its identity, Plan and checklist, and verified Calendar placement and removal from Loose Ends. It verified zero ordinary PendingIntents with reminders off and one due token for a separate Today capture with the due stage explicitly enabled. Cancel preserved the draft and created no task. Compact dark RTL at 360 dp and 1.3× font scale verified the real keyboard, the weekend choice, picker access, reminder controls and confirmation. The regression set also verified Custom, atomic scheduled insert and rollback, stale and completed or deleted selections, the Unscheduled filter, live normal and important due notifications, advance stages, Work Period delivery and Activity Mode. The timed Work Period fixture ran at a local morning with a 24-hour clock. Emulator settings were restored and the synthetic installs removed. Earlier migration, reboot and APK replacement evidence applies to the unchanged recovery paths.
+
+**F-04 verdict · PASS WITH OBSERVATIONS.** The owner accepted the verified core flow as PASS WITH OBSERVATIONS. Optional scheduling-dialog refinement includes more balanced controls and reduced vertical spacing. F-06 will verify expired advance-reminder eligibility as an open verification item. Retain the existing timed fixture and instrumentation observations, compact RTL Recurring label truncation, optional Loose Ends polish, unknown legacy creation times, 262 dp observation, live TalkBack, direct audible alarm verification, installed upgrade floor, Play provenance and dependency advisories. V3-I retains platform backup-rule review, portable recovery and device-to-device restore.
+
+F-05 is the next bounded increment after owner acceptance and authorization. It covers incremental Android capture entry points and Glance commitment visibility using the existing canonical operations. F-06 and the downstream workstreams retain their approved scope.
+
+## F-05 · Android capture entry points and Loose Ends widget
+
+| ID | Owner-approved decision |
+| --- | --- |
+| F-D27 | Provide a launcher Quick Capture shortcut. |
+| F-D28 | Provide a user-installable Quick Settings capture tile. |
+| F-D29 | Share plain text into a reviewable draft. |
+| F-D30 | Require explicit confirmation before creating a task. |
+| F-D31 | Reuse canonical capture and scheduling. |
+| F-D32 | Provide Quick Capture across supported Loose Ends widget layouts. |
+| F-D33 | Display authoritative outstanding commitments. |
+| F-D34 | Review opens the existing Task Library Unscheduled filter. |
+| F-D35 | Use stable, accurate, supportive, privacy-conscious widget messages. |
+| F-D36 | Respect validation, device security and reminder consent. |
+| F-D37 | Provide two independently installable widgets. |
+| F-D38 | Preserve the existing task widget, functionality and installed instances. |
+| F-D39 | Specialize the separate Loose Ends widget in unscheduled commitments, capture and review. |
+| F-D40 | Adapt Loose Ends content to available dimensions. |
+| F-D41 | Share canonical data and Tsk.R visual identity across both widgets. |
+| F-D42 | Verify UI and UX proportionately alongside engineering checks. |
+
+F-D37 through F-D42 resolve the earlier combined-widget proposal in favor of two independent widgets. F-D01 through F-D26 retain their recorded meanings.
+
+## V3-UX · Design Refinement and Experience Cohesion
+
+Owner-approved roadmap workstream after major V3 feature implementation and before Phase 6 final release readiness. Implementation increments require subsequent owner authorization. Review actual screens and before screenshots, evaluate interaction and visual quality, present alternatives, obtain approval, implement the selected refinement, compare before and after, and verify function and accessibility.
+
+The initial inventory covers Home and At a Glance, Task Library and cards, Task Details, the full editor, Quick Capture and Quick Scheduling, Loose Ends, all Calendar modes, Work Periods, Plans, Activity Mode, Mission Mode, Personal Insights and Weekly Review, Settings and personalization, Gemini, Free and Plus, backup and sync, both widgets, navigation, dialogs, animations and feedback. Reconcile it against the implemented product when the workstream begins.
+
+Apply expressive styling with restraint, balanced spacing, efficient interactions, purposeful personality and accessible design. Retain scheduling dialog proportions, irregular control widths, reminder spacing, Loose Ends spacing, the compact RTL Recurring label and exploratory 262 dp constraints. Resolve serious usability or accessibility defects in the affected increment.
 
 ## Release acceptance
 
