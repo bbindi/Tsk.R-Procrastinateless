@@ -5,6 +5,7 @@ object MessagePools {
 
     const val ONBOARDING = "onboarding"
     const val TASK_CREATED = "task_created"
+    const val TASK_CAPTURED = "task_captured"
     const val TASK_CREATED_LATE_NIGHT = "task_created_late_night"
     const val TASK_UPDATED = "task_updated"
     const val TASK_DELETED = "task_deleted"
@@ -74,6 +75,11 @@ object MessagePools {
             "It's late. At least future-you has a plan.",
             "Midnight productivity. Interesting strategy. I'll allow it.",
             "Scheduling tasks past midnight. Your optimism is noted."
+        ),
+        TASK_CAPTURED to listOf(
+            "Got it. Your brain can relax now.",
+            "One less thought to keep track of.",
+            "It's here when you're ready."
         ),
         TASK_UPDATED to listOf(
             "Task updated. Modifying history, are we?",

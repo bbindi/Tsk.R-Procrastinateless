@@ -738,7 +738,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 2 | TSKR-V3-P2-01 · Integrated Phase 2 acceptance | ACCEPTED | Owner accepted the revised PASS WITH OBSERVATIONS verdict and closed Phase 2. The original BLOCKED verdict remains below. |
 | 2 | TSKR-V3-P2-01-R01 · Mission Mode voice removal and closure readiness | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Full live TalkBack remains a release-readiness requirement. |
 | 3 | TSKR-V3-F-01 · Quick Capture domain and persistence foundation | ACCEPTED | Revised PASS WITH OBSERVATIONS accepted. The original schema-21 BLOCKED verdict remains below. |
-| 3 | TSKR-V3-F-01-R01 · Room 22 migration and Quick Capture foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the consolidated checkpoint. |
+| 3 | TSKR-V3-F-01-R01 · Room 22 migration and Quick Capture foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. The consolidated checkpoint `e7b63dd` was verified on `origin/v3-development`. |
+| 3 | TSKR-V3-F-02 · In-app Quick Capture | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and authorized the checkpoint. |
 | 3 | V3-F, V3-H | PLANNED | Canonical task creation, explicit unscheduled semantics and agreed event/metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1234,6 +1235,38 @@ The AlarmManager integration test verified that capture and reconciliation produ
 **R01 verdict · PASS WITH OBSERVATIONS.** The Room 22 migration and canonical capture foundation are ready for owner review. The populated version-6 fixture is a test of the declared migration chain. Platform device-to-device restore and app-owned portable backup validation remain with the existing V3-I and release-readiness observations.
 
 **Revised F-01 owner verdict · ACCEPTED AS PASS WITH OBSERVATIONS.** The authorized Room 22 migration resolves the schema-21 blocker. The owner accepted F-01-R01 and the revised F-01 verdict as PASS WITH OBSERVATIONS and authorized the consolidated foundation checkpoint and F-02. Legacy creation times remain unknown. Portable backup and device-to-device restore remain with V3-I, and the supported installed upgrade floor and full live TalkBack remain release-readiness checks. The 262 dp layout, audible alarm verification, Play upload provenance, dependency advisories and instrumentation stability observations retain their existing dispositions.
+
+## F-02 · In-app Quick Capture
+
+The owner accepted F-01 and F-01-R01 as PASS WITH OBSERVATIONS and authorized the consolidated checkpoint. Commit `e7b63ddff5aac8efd296c99c361f7f7c6f1b9fc4` was pushed to `origin/v3-development` and its full SHA verified against the remote ref.
+
+Quick Capture sits in the existing + menu beside Task (Reminder) and Plan (Goal). The Material 3 sheet collects one title, explains the unscheduled state and accepts the primary button or keyboard Done action. ReminderBloc retains the draft across activity recreation, uses one canonical request ID through a retry and locks submission and dismissal while saving. A failed save keeps the title and shows a retryable error. A committed save closes the sheet and uses the existing Personality Engine snackbar with capture-specific feedback.
+
+Task Library displays a reactive Unscheduled count and opens the exact captured occurrence. The ordinary editor handles edits and Plan association. Task Details requests an explicit first date and time, leaves all reminder choices off by default and updates the existing occurrence. Completion and deletion use the existing task lifecycle. Captured tasks stay out of scheduled projections until explicitly scheduled. Room stays at 22.
+
+The manifest enables Android platform backup. The app-owned serializer handles Plan notes and no app-owned task export or restore pathway was found. Portable task backup and device-to-device restore verification remain with V3-I. Full live TalkBack and the exploratory 262 dp observation remain release-readiness checks. After owner acceptance and authorization, F-03 covers contextual Home visibility and management for outstanding unscheduled commitments using the existing reactive data and Personality Engine. The approved F-04 through F-06 sequence and downstream V3 workstreams retain their scope.
+
+### Owner-approved F-03 decisions
+
+| ID | Decision |
+| --- | --- |
+| F-D17 | Hide Home commitment awareness when no outstanding unscheduled tasks exist. |
+| F-D18 | Show a bounded Home preview. |
+| F-D19 | Open the existing Task Library Unscheduled filter for full management. |
+| F-D20 | Open an individual preview's exact task details. |
+| F-D21 | Use accurate counts and known history for personality messages. |
+| F-D22 | Keep messages stable through ordinary recomposition. |
+| F-D23 | Capture age does not cause alarms, urgency or overdue classification. |
+
+The owner accepted the existing observation dispositions. Unknown creation times remain unknown. The Quick Capture sheet spacing and unscheduled card accent are targeted F-03 review items. The timed Work Period fixture retains its documented dependence on local time and clock format.
+
+### F-02 verification and verdict
+
+Both focused Quick Capture presentation JVM tests and all 598 JVM tests passed. The full suite includes the unscheduled projection and Task Library filter checks. Both debug APKs built. Debug lint exactly matched the F-01 baseline by diagnostic severity, ID, message and file, with zero errors, 51 warnings and three hints. Git whitespace checks passed. The Room schema and exported schemas have no diff.
+
+On verified Pixel_4 API 35, two light-mode production tests and the compact 360 dp dark RTL check at 1.3× font scale passed with the actual Android keyboard. The main flow exercised creation from the + menu, access to the full editor, recreated draft retention, IME submission, the success snackbar, the Unscheduled list, title editing, Plan assignment, first scheduling under the same task and occurrence IDs, completion without scheduling and deletion. Captured tasks had no default reminder stages. Ten focused Room and UI regression tests also passed. They covered atomic persistence and rollback, no ordinary alarm ledger entries or platform tokens for capture, one selected alarm after first scheduling, and the existing snooze, Move, Work Period and Activity Mode flows. The existing timed Work Period editor test timed out under the original clock settings. The regression run passed with a local morning and the 24-hour clock enabled for its fixed noon and 14:00 entries. Both settings were restored after testing. Three emulator screenshots cover keyboard-open capture, successful feedback and the captured Task Library entry.
+
+**F-02 verdict · PASS WITH OBSERVATIONS.** The owner accepted the verified in-app Quick Capture flow as PASS WITH OBSERVATIONS and authorized the F-02 checkpoint and bounded F-03 implementation. Portable backup and device-to-device restore remain with V3-I. Retain the installed upgrade floor, Play upload provenance, audible alarm, live TalkBack, 262 dp layout, dependency advisory and historical instrumentation stability observations in their existing workstreams.
 
 ## Release acceptance
 

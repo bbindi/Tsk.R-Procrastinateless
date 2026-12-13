@@ -51,6 +51,8 @@ import kotlinx.coroutines.flow.transformLatest
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.stringResource
+import com.brixavier.tskr.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -344,7 +346,8 @@ enum class TaskFilter {
     ACTIVE,
     RECURRING,
     COMPLETED,
-    OVERDUE
+    OVERDUE,
+    UNSCHEDULED
 }
 
 /**
@@ -355,6 +358,8 @@ fun TasksPage(
     state: ReminderState,
     personalityEngine: PersonalityEngine,
     initialFilter: TaskFilter = TaskFilter.ALL,
+    unscheduledOccurrences: Map<String, String> = emptyMap(),
+    onOpenOccurrence: ((String) -> Unit)? = null,
     adManager: AdManager? = null,
     onEvent: (ReminderEvent) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
@@ -362,7 +367,7 @@ fun TasksPage(
     onOpenSettings: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
+    var selectedFilter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
 
     val canRequestAds = adManager?.canRequestAds?.collectAsState()?.value ?: false
     val isSdkInitialized = adManager?.isInitialized?.collectAsState()?.value ?: false
@@ -406,13 +411,14 @@ fun TasksPage(
     fun overdue(reminder: Reminder): Boolean = reminder.isActive &&
         (periodsByTask[reminder.id]?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
             ?: (reminder.date != null && reminder.time != null && "${reminder.date} ${reminder.time}" < nowStr))
-    val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap, periodsByTask) {
+    val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap, periodsByTask, unscheduledOccurrences) {
         val baseList = when (selectedFilter) {
             TaskFilter.ALL -> displayReminders
             TaskFilter.ACTIVE -> displayReminders.filter { it.isActive }
             TaskFilter.RECURRING -> displayReminders.filter { it.isActive && it.isRecurring() }
             TaskFilter.COMPLETED -> displayReminders.filter { !it.isActive }
             TaskFilter.OVERDUE -> displayReminders.filter(::overdue)
+            TaskFilter.UNSCHEDULED -> displayReminders.filter { it.id in unscheduledOccurrences }
         }
 
         val searchedList = if (searchQuery.isBlank()) {
@@ -457,9 +463,11 @@ fun TasksPage(
         }
     }
 
-    val emptyMessage = remember(selectedFilter, searchQuery, filteredReminders.isEmpty()) {
+    val noUnscheduledMessage = stringResource(R.string.unscheduled_empty)
+    val emptyMessage = remember(selectedFilter, searchQuery, filteredReminders.isEmpty(), noUnscheduledMessage) {
         when {
             searchQuery.isNotBlank() -> "No tasks matching \"$searchQuery\". Tsk.R checked everywhere."
+            selectedFilter == TaskFilter.UNSCHEDULED -> noUnscheduledMessage
             selectedFilter == TaskFilter.OVERDUE -> "Zero overdue tasks! You're strictly on schedule. 🎉"
             selectedFilter == TaskFilter.RECURRING -> "No active recurring tasks scheduled."
             selectedFilter == TaskFilter.COMPLETED -> "No completed tasks yet. Time to get to work!"
@@ -515,12 +523,14 @@ fun TasksPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(TaskFilter.entries) { filter ->
+            items(listOf(TaskFilter.ALL, TaskFilter.UNSCHEDULED, TaskFilter.ACTIVE, TaskFilter.RECURRING,
+                TaskFilter.COMPLETED, TaskFilter.OVERDUE)) { filter ->
                 val label = when (filter) {
                     TaskFilter.ALL -> "All (${state.reminders.size})"
                     TaskFilter.ACTIVE -> "Active (${state.reminders.count { it.isActive }})"
                     TaskFilter.RECURRING -> "Recurring (${state.reminders.count { it.isActive && it.isRecurring() }})"
                     TaskFilter.COMPLETED -> "Completed (${state.reminders.count { !it.isActive }})"
+                    TaskFilter.UNSCHEDULED -> stringResource(R.string.unscheduled_filter, unscheduledOccurrences.size)
                     TaskFilter.OVERDUE -> "Overdue (${state.reminders.count(::overdue)})"
                 }
                 FilterChip(
@@ -572,7 +582,11 @@ fun TasksPage(
                                 reminder = reminder,
                                 plans = state.plans,
                                 workPeriod = periodsByTask[reminder.id],
-                                onClick = { onReminderClick(reminder) },
+                                onClick = {
+                                    val exact = unscheduledOccurrences[reminder.id]
+                                    if (exact != null && onOpenOccurrence != null) onOpenOccurrence(exact)
+                                    else onReminderClick(reminder)
+                                },
                                 onToggle = { isActive ->
                                     onEvent(ReminderEvent.ToggleReminder(reminder.id, isActive))
                                 },
@@ -1472,6 +1486,8 @@ fun ReminderScreen(
     state: ReminderState?,
     personalityEngine: PersonalityEngine,
     initialScreen: Screen = Screen.Home,
+    unscheduledOccurrences: Map<String, String> = emptyMap(),
+    onQuickCapture: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
     initialEditingReminderId: String? = null,
@@ -2230,6 +2246,8 @@ fun ReminderScreen(
                         personalityEngine = personalityEngine,
                         adManager = adManager,
                         initialFilter = tasksInitialFilter,
+                        unscheduledOccurrences = unscheduledOccurrences,
+                        onOpenOccurrence = onOpenOccurrence,
                         onEvent = onEvent,
                         onReminderClick = onReminderClick,
                         onEditTemplate = { reminder ->
@@ -2431,6 +2449,7 @@ fun ReminderScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
+                            .verticalScroll(rememberScrollState())
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -2508,6 +2527,38 @@ fun ReminderScreen(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.outline
                                 )
+                            }
+                        }
+
+                        if (onQuickCapture != null) {
+                            Surface(
+                                onClick = {
+                                    showCreateMenu = false
+                                    onQuickCapture()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.quick_capture), style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.quick_capture_explanation), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
 

@@ -22,7 +22,8 @@ enum class ActionType {
     PLAN_DEADLINE,
     PLAN_COMPLETED,
     PLAN_ARCHIVED,
-    PLAN_REOPENED
+    PLAN_REOPENED,
+    TASK_CAPTURED
 }
 
 enum class PersonalityIntensity {

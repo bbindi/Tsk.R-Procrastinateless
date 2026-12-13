@@ -105,6 +105,8 @@ import com.brixavier.tskr.ui.PlanFilter
 import com.brixavier.tskr.ui.ActivityModeControls
 import com.brixavier.tskr.ui.OccurrenceScheduleControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
+import com.brixavier.tskr.ui.QuickCaptureSheet
+import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
 import com.brixavier.tskr.ui.WelcomeScreen
@@ -360,12 +362,14 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         val state by reminderBloc.state.collectAsStateWithLifecycle()
+                        val captureDraft by reminderBloc.captureDraft.collectAsStateWithLifecycle()
+                        val unscheduled by reminderBloc.pendingUnscheduledTasks.collectAsStateWithLifecycle(emptyList())
                         val updateStatus by inAppUpdateManager.updateStatus.collectAsStateWithLifecycle()
                         val isPrivacyRequired by adManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
                         val shouldOpenSheet = intent.getBooleanExtra(EXTRA_OPEN_ADD_SHEET, false)
                         var initialSheetShow by rememberSaveable { mutableStateOf(shouldOpenSheet) }
                         
-                        var selectedReminderId by remember { 
+                        var selectedReminderId by rememberSaveable {
                             val id = intent.getStringExtra(EXTRA_OPEN_REMINDER_ID)
                             if (id != null) {
                                 intent.removeExtra(EXTRA_OPEN_REMINDER_ID)
@@ -403,6 +407,7 @@ class MainActivity : ComponentActivity() {
 
                                 val intensity = when (action) {
                                     ActionType.TASK_CREATED,
+                                    ActionType.TASK_CAPTURED,
                                     ActionType.TASK_RESTORED -> PersonalityIntensity.FRIENDLY
                                     ActionType.COMPLETION -> {
                                         if (streak >= 3) PersonalityIntensity.ACCOUNTABILITY
@@ -648,6 +653,7 @@ class MainActivity : ComponentActivity() {
                                                     openFromAlert = alert != null,
                                                     onCloseAlert = { scheduleAlert = null },
                                                     onSnooze = { reminderBloc.snoozeOccurrence(selectedUiItem.occurrenceId, it, alert) },
+                                                    onFirstSchedule = { reminderBloc.scheduleCapturedTask(it) == WorkPeriodResult.Success },
                                                     onMove = { date, time ->
                                                         reminderBloc.rescheduleOccurrence(selectedUiItem.occurrenceId, date, time, alert)
                                                     }
@@ -692,6 +698,8 @@ class MainActivity : ComponentActivity() {
                                         ReminderScreen(
                                             state = state,
                                             personalityEngine = personalityEngine,
+                                            unscheduledOccurrences = unscheduled.associate { it.taskId to it.occurrenceId },
+                                            onQuickCapture = reminderBloc::openQuickCapture,
                                             adManager = adManager,
                                             initialScreen = activeTab,
                                             initialShowBottomSheet = initialSheetShow,
@@ -794,6 +802,11 @@ class MainActivity : ComponentActivity() {
                                         Text("Tsk.R has been updated and is ready to restart.")
                                     }
                                 }
+                            }
+
+                            captureDraft?.let { draft ->
+                                QuickCaptureSheet(draft, reminderBloc::editQuickCaptureTitle,
+                                    reminderBloc::submitQuickCapture, reminderBloc::dismissQuickCapture)
                             }
 
                             if (showPlanSheet) {

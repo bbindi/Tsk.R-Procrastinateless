@@ -11,6 +11,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import com.brixavier.tskr.R
+import com.brixavier.tskr.bloc.FirstTaskSchedule
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,11 +54,12 @@ private enum class ScheduleDialog { OPTIONS, SNOOZE, SNOOZE_AT, MOVE }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OccurrenceScheduleControls(
+internal fun OccurrenceScheduleControls(
     task: ReminderUiItem,
     openFromAlert: Boolean,
     onCloseAlert: () -> Unit,
     onSnooze: suspend (Long) -> Boolean,
+    onFirstSchedule: (suspend (FirstTaskSchedule) -> Boolean)? = null,
     onMove: suspend (LocalDate, LocalTime) -> Boolean
 ) {
     val scope = rememberCoroutineScope()
@@ -96,6 +105,12 @@ fun OccurrenceScheduleControls(
     }
 
     val workPeriod = task.workPeriod != null
+    if (!workPeriod && task.date == null && task.time == null) {
+        if (task.isPending() && onFirstSchedule != null) {
+            FirstScheduleControl(task.occurrenceId, onFirstSchedule)
+        }
+        return
+    }
     if (!workPeriod && (task.date == null || task.time == null)) return
     LaunchedEffect(openFromAlert, task.occurrenceId) {
         if (openFromAlert && task.isPending()) open(if (workPeriod) ScheduleDialog.SNOOZE else ScheduleDialog.OPTIONS)
@@ -233,4 +248,116 @@ private fun ScheduleDatePicker(date: LocalDate, onDismiss: () -> Unit, onDate: (
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) { DatePicker(picker) }
+}
+
+@Composable
+private fun FirstScheduleControl(occurrenceId: String, onSchedule: suspend (FirstTaskSchedule) -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var open by remember(occurrenceId) { mutableStateOf(false) }
+    var date by remember(occurrenceId) { mutableStateOf<LocalDate?>(null) }
+    var time by remember(occurrenceId) { mutableStateOf<LocalTime?>(null) }
+    var editingDate by remember { mutableStateOf(false) }
+    var editingTime by remember { mutableStateOf(false) }
+    var due by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf(false) }
+    var week by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val label = stringResource(R.string.first_schedule_title)
+
+    OutlinedButton(onClick = {
+        date = null
+        time = null
+        due = false
+        day = false
+        week = false
+        error = null
+        open = true
+    }) { Text(label) }
+
+    if (!open) return
+    val selectedDate = date
+    val selectedTime = time
+    AlertDialog(
+        onDismissRequest = { if (!busy) open = false },
+        title = { Text(label) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(stringResource(R.string.first_schedule_hint))
+                OutlinedButton(enabled = !busy, onClick = { editingDate = true }) {
+                    Text(if (selectedDate == null) stringResource(R.string.first_schedule_choose_date)
+                        else stringResource(R.string.first_schedule_date,
+                            selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
+                }
+                OutlinedButton(enabled = !busy, onClick = { editingTime = true }) {
+                    Text(if (selectedTime == null) stringResource(R.string.first_schedule_choose_time)
+                        else stringResource(R.string.first_schedule_time,
+                            selectedTime.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))))
+                }
+                ScheduleReminderOption(R.string.first_schedule_due, due, !busy) { due = it }
+                ScheduleReminderOption(R.string.first_schedule_day, day, !busy) { day = it }
+                ScheduleReminderOption(R.string.first_schedule_week, week, !busy) { week = it }
+                error?.let { Text(stringResource(it), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && selectedDate != null && selectedTime != null, onClick = {
+                if (busy || selectedDate == null || selectedTime == null) return@Button
+                if (futureOccurrenceEpoch(selectedDate, selectedTime, System.currentTimeMillis()) == null) {
+                    error = R.string.first_schedule_invalid
+                    return@Button
+                }
+                val request = FirstTaskSchedule(occurrenceId, selectedDate, selectedTime,
+                    notify7Days = week, notify24Hours = day, notifyDueNow = due)
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        if (onSchedule(request)) open = false
+                        else error = R.string.first_schedule_failed
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        error = R.string.first_schedule_failed
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(label) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("Cancel") } }
+    )
+    if (editingDate) {
+        ScheduleDatePicker(date ?: LocalDateTime.now().plusHours(1).toLocalDate(),
+            onDismiss = { editingDate = false }) {
+            date = it
+            error = null
+            editingDate = false
+        }
+    }
+    if (editingTime) {
+        M3ModalTimePicker(
+            initialTime = (time ?: LocalTime.now().plusHours(1).withSecond(0).withNano(0)).toString(),
+            onTimeSelected = {
+                time = LocalTime.parse(it)
+                error = null
+                editingTime = false
+            },
+            onDismiss = { editingTime = false }
+        )
+    }
+}
+
+@Composable
+private fun ScheduleReminderOption(label: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked, onCheckedChange = null, enabled = enabled)
+        Text(stringResource(label))
+    }
 }

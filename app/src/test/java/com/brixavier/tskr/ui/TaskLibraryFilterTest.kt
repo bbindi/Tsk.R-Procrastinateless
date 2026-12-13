@@ -64,10 +64,9 @@ class TaskLibraryFilterTest {
     )
 
     @Test
-    fun testTaskFilterValues_includesRecurring() {
+    fun testTaskFilterValues_includeRecurringAndUnscheduled() {
         val filterValues = TaskFilter.entries.map { it.name }
-        assertTrue(filterValues.contains("RECURRING"))
-        assertEquals(listOf("ALL", "ACTIVE", "RECURRING", "COMPLETED", "OVERDUE"), TaskFilter.entries.map { it.name })
+        assertEquals(listOf("ALL", "ACTIVE", "RECURRING", "COMPLETED", "OVERDUE", "UNSCHEDULED"), filterValues)
     }
 
     @Test

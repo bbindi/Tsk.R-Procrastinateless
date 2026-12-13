@@ -1,6 +1,7 @@
 package com.brixavier.tskr.bloc
 
 import android.content.Context
+import com.brixavier.tskr.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.brixavier.tskr.data.ReminderDatabase
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -183,6 +185,23 @@ class ReminderBloc(
     internal fun observeCalendarPeriods(range: com.brixavier.tskr.model.CalendarDateRange) =
         workPeriodDao.observeCalendarPeriods(range.startDate.toString(), range.endDate.toString())
 
+    private val capturePresentation = QuickCapturePresentation()
+    internal val captureDraft = capturePresentation.state
+
+    internal fun openQuickCapture() = capturePresentation.open()
+    internal fun editQuickCaptureTitle(title: String) = capturePresentation.edit(title)
+    internal fun dismissQuickCapture() = capturePresentation.dismiss()
+
+    internal fun submitQuickCapture() {
+        val request = capturePresentation.begin() ?: return
+        viewModelScope.launch {
+            val result = captureTask(request)
+            if (capturePresentation.finish(request, result)) {
+                emitNotification(context.getString(R.string.quick_capture_saved), personalityAction = ActionType.TASK_CAPTURED)
+            }
+        }
+    }
+
     internal val pendingUnscheduledTasks = reminderDao.observePendingUnscheduledTasks()
     internal val pendingUnscheduledCount = pendingUnscheduledTasks.map { it.size }.distinctUntilChanged()
 
@@ -190,14 +209,17 @@ class ReminderBloc(
         taskEditor.capture(request)
     }
 
-    internal suspend fun scheduleCapturedTask(request: FirstTaskSchedule): WorkPeriodResult = withContext(Dispatchers.IO) {
-        val result = taskEditor.firstSchedule(request)
-        if (result == WorkPeriodResult.Success) {
-            runCatching { reminderScheduler.reconcile(); updateWidget() }
-                .onFailure { if (it is CancellationException) throw it }
-        }
-        result
-    }
+    internal suspend fun scheduleCapturedTask(request: FirstTaskSchedule): WorkPeriodResult =
+        viewModelScope.async(Dispatchers.IO) {
+            val result = taskEditor.firstSchedule(request)
+            if (result == WorkPeriodResult.Success) {
+                runCatching {
+                    reminderScheduler.reconcile()
+                    updateWidget()
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            result
+        }.await()
 
     suspend fun loadTaskEditor(id: String) = withContext(Dispatchers.IO) { taskEditor.target(id) }
 

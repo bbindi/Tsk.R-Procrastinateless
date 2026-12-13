@@ -42,6 +42,7 @@ class PersonalityEngine(
             if (messages.isEmpty()) {
                 val fallbackPoolId = when (context.actionType) {
                     ActionType.TASK_CREATED -> MessagePools.TASK_CREATED
+                    ActionType.TASK_CAPTURED -> MessagePools.TASK_CAPTURED
                     ActionType.COMPLETION -> MessagePools.COMPLETION_NORMAL
                     ActionType.MISSION_MODE_WARNING -> MessagePools.MISSION_MODE_WARNING
                     ActionType.MISSION_MODE_DUE -> MessagePools.MISSION_MODE_DUE
@@ -90,6 +91,7 @@ class PersonalityEngine(
                 if (hour != null && (hour >= 22 || hour < 5)) MessagePools.TASK_CREATED_LATE_NIGHT
                 else MessagePools.TASK_CREATED
             }
+            ActionType.TASK_CAPTURED -> MessagePools.TASK_CAPTURED
             ActionType.TASK_UPDATED -> MessagePools.TASK_UPDATED
             ActionType.TASK_DELETED -> MessagePools.TASK_DELETED
             ActionType.TASK_RESTORED -> MessagePools.TASK_RESTORED
