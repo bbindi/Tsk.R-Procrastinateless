@@ -48,13 +48,14 @@ private fun reliableCreationTime(task: PendingUnscheduledTask, nowMillis: Long):
 
 internal fun homeCommitmentPreview(
     tasks: List<PendingUnscheduledTask>,
-    now: ZonedDateTime
+    now: ZonedDateTime,
+    limit: Int = PREVIEW_LIMIT
 ): List<PendingUnscheduledTask> {
     val nowMillis = now.toInstant().toEpochMilli()
     return tasks.sortedWith(
         compareBy<PendingUnscheduledTask> { reliableCreationTime(it, nowMillis) ?: Long.MAX_VALUE }
             .thenBy { it.taskId }
-    ).take(PREVIEW_LIMIT)
+    ).take(limit)
 }
 
 internal fun commitmentAgeDays(task: PendingUnscheduledTask, now: ZonedDateTime): Int? {

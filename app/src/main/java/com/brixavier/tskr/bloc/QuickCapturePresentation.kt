@@ -19,6 +19,32 @@ internal data class CaptureDraft(
 internal class QuickCapturePresentation {
     private val draft = MutableStateFlow<CaptureDraft?>(null)
     val state = draft.asStateFlow()
+    private val conflict = MutableStateFlow<String?>(null)
+    val sharedConflict = conflict.asStateFlow()
+
+    fun offerShared(title: String) {
+        while (true) {
+            val current = draft.value
+            if (current?.title == title) return
+            if (current != null && (current.saving || current.title.isNotEmpty())) {
+                conflict.compareAndSet(null, title)
+                return
+            }
+            val next = (current ?: CaptureDraft()).copy(title = title, error = null)
+            if (draft.compareAndSet(current, next)) return
+        }
+    }
+
+    fun resolveShared(replace: Boolean) {
+        val title = conflict.value ?: return
+        if (draft.value?.saving == true || !conflict.compareAndSet(title, null)) return
+        if (replace) draft.value = CaptureDraft(title = title)
+    }
+
+    fun restore(saved: CaptureDraft?, shared: String?) {
+        if (saved != null) draft.compareAndSet(null, saved)
+        if (shared != null) conflict.compareAndSet(null, shared)
+    }
 
     fun open() {
         draft.compareAndSet(null, CaptureDraft())

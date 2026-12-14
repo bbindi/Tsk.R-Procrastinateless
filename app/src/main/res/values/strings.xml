@@ -3,6 +3,12 @@
     <string name="app_full_name">Tsk.R: Procrastinateless</string>
     <string name="app_meaning">Task Reminder</string>
     <string name="quick_capture">Quick Capture</string>
+    <string name="quick_capture_invalid_share">Share some plain text to open Quick Capture.</string>
+    <string name="quick_capture_restore_large">Share the long text again to restore it.</string>
+    <string name="quick_capture_share_conflict">Keep your current draft?</string>
+    <string name="quick_capture_share_conflict_body">You shared new text. Choose which draft to keep editing.</string>
+    <string name="quick_capture_use_shared">Use shared text</string>
+    <string name="quick_capture_keep_draft">Keep current draft</string>
     <string name="quick_capture_prompt">Before that thought escapes&#8230;</string>
     <string name="quick_capture_title">What do you need to do?</string>
     <string name="quick_capture_decide_later">Decide later</string>
@@ -16,6 +22,19 @@
     <string name="unscheduled_filter">Unscheduled (%1$d)</string>
     <string name="unscheduled_empty">No unscheduled tasks.</string>
     <string name="home_commitments">Loose Ends</string>
+    <string name="loose_ends_widget">Tsk.R: Loose Ends</string>
+    <string name="loose_ends_capture">Capture</string>
+    <string name="loose_ends_review">Review</string>
+    <string name="loose_ends_show_titles">Show task titles on this widget</string>
+    <string name="loose_ends_hide_titles">Hide task titles on this widget</string>
+    <plurals name="loose_ends_count">
+        <item quantity="one">%1$d outstanding commitment</item>
+        <item quantity="other">%1$d outstanding commitments</item>
+    </plurals>
+    <plurals name="loose_ends_count_compact">
+        <item quantity="one">%1$d outstanding</item>
+        <item quantity="other">%1$d outstanding</item>
+    </plurals>
     <string name="home_review_commitments">Review commitments</string>
     <string name="home_captured_today">Captured today</string>
     <string name="home_captured_yesterday">Captured yesterday</string>

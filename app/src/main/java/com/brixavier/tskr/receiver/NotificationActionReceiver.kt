@@ -4,12 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.glance.appwidget.updateAll
 import com.brixavier.tskr.scheduler.ActivityCheckNotification
 import com.brixavier.tskr.scheduler.ActivityCheckRequest
 import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
-import com.brixavier.tskr.widget.TskRWidget
+import com.brixavier.tskr.widget.refreshTaskWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,7 +30,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     if (ReminderScheduler(context).actOnActivityCheck(request) && request.route == "complete") {
-                        TskRWidget().updateAll(context)
+                        refreshTaskWidgets(context)
                     }
                 } catch (failure: Exception) {
                     Log.e("NotificationActionRx", "Activity check action failed", failure)
@@ -56,7 +55,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 if (route == "start-period") {
                     scheduler.startFromPeriod(delivery, durationMs = null)
                 } else if (scheduler.performAction(delivery, snooze = route == "snooze")) {
-                    TskRWidget().updateAll(context)
+                    refreshTaskWidgets(context)
                 }
             } catch (failure: Exception) {
                 Log.e("NotificationActionRx", "Reminder action failed", failure)

@@ -1,0 +1,12 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_capture"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/quick_capture">
+        <intent
+            android:action="com.brixavier.tskr.action.QUICK_CAPTURE"
+            android:targetPackage="com.brixavier.tskr"
+            android:targetClass="com.brixavier.tskr.CaptureEntryActivity" />
+    </shortcut>
+</shortcuts>

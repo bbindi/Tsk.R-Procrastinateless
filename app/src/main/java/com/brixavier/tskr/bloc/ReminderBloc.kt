@@ -30,8 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import com.brixavier.tskr.widget.TskRWidget
-import androidx.glance.appwidget.updateAll
+import com.brixavier.tskr.widget.refreshTaskWidgets
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import java.text.SimpleDateFormat
@@ -187,6 +186,11 @@ class ReminderBloc(
 
     private val capturePresentation = QuickCapturePresentation()
     internal val captureDraft = capturePresentation.state
+    internal val captureSharedConflict = capturePresentation.sharedConflict
+
+    internal fun offerSharedCapture(text: String) = capturePresentation.offerShared(text)
+    internal fun resolveSharedCapture(replace: Boolean) = capturePresentation.resolveShared(replace)
+    internal fun restoreCapture(draft: CaptureDraft?, conflict: String?) = capturePresentation.restore(draft, conflict)
 
     internal fun openQuickCapture() = capturePresentation.open()
     internal fun editQuickCaptureTitle(title: String) = capturePresentation.edit(title)
@@ -211,7 +215,9 @@ class ReminderBloc(
 
     internal suspend fun captureTask(request: QuickCaptureRequest): QuickCaptureResult = withContext(Dispatchers.IO) {
         taskEditor.capture(request).also {
-            if (it is QuickCaptureResult.Created && request.schedule != null) reconcileQuickSchedule()
+            if (it is QuickCaptureResult.Created) {
+                if (request.schedule != null) reconcileQuickSchedule() else updateWidget()
+            }
         }
     }
 
@@ -1085,7 +1091,7 @@ class ReminderBloc(
 
     private fun updateWidget() {
         viewModelScope.launch(Dispatchers.IO) {
-            TskRWidget().updateAll(context)
+            refreshTaskWidgets(context)
         }
     }
 }

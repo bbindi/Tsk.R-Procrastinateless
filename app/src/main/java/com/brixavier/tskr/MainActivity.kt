@@ -106,6 +106,9 @@ import com.brixavier.tskr.ui.ActivityModeControls
 import com.brixavier.tskr.ui.OccurrenceScheduleControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.QuickCaptureSheet
+import com.brixavier.tskr.bloc.CaptureDraft
+import kotlinx.coroutines.flow.first
+import android.widget.Toast
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
 import com.brixavier.tskr.ui.TaskFilter
@@ -144,11 +147,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        navigationIntent = intent
+        if (!routeCaptureIntent(intent)) {
+            setIntent(intent)
+            navigationIntent = intent
+        }
     }
 
     private var navigationIntent by mutableStateOf<Intent?>(null)
+    private var widgetCommitmentRoute by mutableStateOf<WidgetCommitmentRoute?>(null)
+
+    private fun routeCaptureIntent(request: Intent): Boolean {
+        val entry = captureEntry(request)
+        when (entry) {
+            CaptureEntry.Open -> reminderBloc.openQuickCapture()
+            is CaptureEntry.Share -> reminderBloc.offerSharedCapture(entry.text)
+            CaptureEntry.InvalidShare -> Toast.makeText(this, R.string.quick_capture_invalid_share, Toast.LENGTH_SHORT).show()
+            null -> if (request.action == ACTION_WIDGET_HANDOFF) {
+                WidgetCommitmentHandoff.consume(request)?.let { widgetCommitmentRoute = it }
+            } else if (request.action != ACTION_QUICK_CAPTURE) return false
+        }
+        return true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        reminderBloc.captureDraft.value?.let { draft ->
+            outState.putString("capture.saved.id", draft.id)
+            storeCaptureText(this, outState, "title", draft.title)
+        }
+        reminderBloc.captureSharedConflict.value?.let { storeCaptureText(this, outState, "shared", it) }
+        when (val route = widgetCommitmentRoute) {
+            WidgetCommitmentRoute.Review -> outState.putBoolean("capture.saved.review", true)
+            is WidgetCommitmentRoute.Occurrence -> outState.putString("capture.saved.occurrence", route.id)
+            null -> Unit
+        }
+        super.onSaveInstanceState(outState)
+    }
 
     private val isExactAlarmAllowed = mutableStateOf(true)
     private val isBatteryOptimizationIgnored = mutableStateOf(true)
@@ -278,7 +311,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        navigationIntent = intent
+        if (savedInstanceState != null) {
+            widgetCommitmentRoute = when {
+                savedInstanceState.getBoolean("capture.saved.review") -> WidgetCommitmentRoute.Review
+                else -> commitmentOccurrenceId(savedInstanceState.getString("capture.saved.occurrence"))
+                    ?.let(WidgetCommitmentRoute::Occurrence)
+            }
+            val title = restoreCaptureText(this, savedInstanceState, "title")
+            val shared = restoreCaptureText(this, savedInstanceState, "shared")
+            val id = savedInstanceState.getString("capture.saved.id")
+            val restored = if (id != null && title != null) CaptureDraft(id, title) else null
+            val lost = (id != null && title == null && reminderBloc.captureDraft.value == null) ||
+                (savedInstanceState.containsKey("capture.saved.shared.file") && shared == null &&
+                    reminderBloc.captureSharedConflict.value == null)
+            reminderBloc.restoreCapture(restored, shared)
+            if (lost) Toast.makeText(this, R.string.quick_capture_restore_large, Toast.LENGTH_LONG).show()
+        }
+        if (routeCaptureIntent(intent)) setIntent(Intent(this, MainActivity::class.java))
+        else navigationIntent = intent
         WindowCompat.enableEdgeToEdge(window)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = true
@@ -363,6 +413,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         val state by reminderBloc.state.collectAsStateWithLifecycle()
                         val captureDraft by reminderBloc.captureDraft.collectAsStateWithLifecycle()
+                        val sharedConflict by reminderBloc.captureSharedConflict.collectAsStateWithLifecycle()
                         val firstSchedule by reminderBloc.firstScheduleState.collectAsStateWithLifecycle()
                         val unscheduled by reminderBloc.pendingUnscheduledTasks.collectAsStateWithLifecycle(emptyList())
                         val updateStatus by inAppUpdateManager.updateStatus.collectAsStateWithLifecycle()
@@ -389,6 +440,7 @@ class MainActivity : ComponentActivity() {
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
+                        var strictWidgetOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
                         val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
                         val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
@@ -510,17 +562,31 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        LaunchedEffect(widgetCommitmentRoute) {
+                            val route = widgetCommitmentRoute ?: return@LaunchedEffect
+                            val exact = (route as? WidgetCommitmentRoute.Occurrence)?.id?.takeIf { id ->
+                                reminderBloc.pendingUnscheduledTasks.first().any { it.occurrenceId == id }
+                            }
+                            strictWidgetOccurrence = exact
+                            selectedReminderId = exact
+                            selectedPlanId = null
+                            startPromptId = null
+                            scheduleAlert = null
+                            taskFilter = TaskFilter.UNSCHEDULED
+                            activeTab = Screen.Tasks
+                            widgetCommitmentRoute = null
+                        }
                         val activeSession = state?.activeSession
                         val activityTitle = state?.uiItems?.firstOrNull { it.occurrenceId == activeSession?.occurrenceId }?.title
 
                         // Preferred exact occurrence match -> fallback to template match for legacy intents
-                        val selectedUiItem = remember(selectedReminderId, state?.uiItems) {
+                        val selectedUiItem = remember(selectedReminderId, strictWidgetOccurrence, state?.uiItems) {
                             state?.uiItems?.let { uiItems ->
                                 if (selectedReminderId.isNullOrBlank()) {
                                     null
                                 } else {
                                     uiItems.find { it.occurrenceId == selectedReminderId }
-                                        ?: uiItems.find { it.templateId == selectedReminderId }
+                                        ?: uiItems.find { it.templateId == selectedReminderId && selectedReminderId != strictWidgetOccurrence }
                                 }
                             }
                         }
@@ -814,6 +880,24 @@ class MainActivity : ComponentActivity() {
                             captureDraft?.let { draft ->
                                 QuickCaptureSheet(draft, reminderBloc::editQuickCaptureTitle,
                                     reminderBloc::submitQuickCapture, reminderBloc::dismissQuickCapture)
+                            }
+
+                            if (sharedConflict != null && captureDraft?.saving != true) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { reminderBloc.resolveSharedCapture(false) },
+                                    title = { Text(getString(R.string.quick_capture_share_conflict)) },
+                                    text = { Text(getString(R.string.quick_capture_share_conflict_body)) },
+                                    confirmButton = {
+                                        TextButton(onClick = { reminderBloc.resolveSharedCapture(true) }) {
+                                            Text(getString(R.string.quick_capture_use_shared))
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { reminderBloc.resolveSharedCapture(false) }) {
+                                            Text(getString(R.string.quick_capture_keep_draft))
+                                        }
+                                    }
+                                )
                             }
 
                             if (showPlanSheet) {

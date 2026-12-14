@@ -2,6 +2,10 @@ package com.brixavier.tskr.widget
 
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import kotlinx.coroutines.CancellationException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
@@ -11,7 +15,30 @@ class WidgetUpdateWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        TskRWidget().updateAll(applicationContext)
-        return androidx.work.ListenableWorker.Result.success()
+        return if (refreshTaskWidgets(applicationContext)) Result.success() else Result.retry()
     }
+
+    companion object {
+        fun enqueueRestoreRefresh(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "TaskWidgetRestoreRefresh",
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<WidgetUpdateWorker>().build()
+            )
+        }
+    }
+}
+
+internal suspend fun refreshTaskWidgets(context: Context): Boolean {
+    var success = true
+    for (widget in listOf(TskRWidget(), LooseEndsWidget())) {
+        try {
+            widget.updateAll(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            success = false
+        }
+    }
+    return success
 }

@@ -53,7 +53,7 @@ class CompleteTaskActionCallback : ActionCallback {
         } finally {
             // Guarantee cleanup and reconcile with authoritative Room state
             WidgetDataResolver.clearCompleting(occurrenceId)
-            TskRWidget().updateAll(context)
+            refreshTaskWidgets(context)
         }
     }
 }
