@@ -746,6 +746,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 3 | TSKR-V3-F-06 · Integrated Quick Capture acceptance | PASS WITH OBSERVATIONS | Owner accepted PASS WITH OBSERVATIONS. |
 | 3 | V3-F · Quick Capture | CLOSED | Owner accepted F-06 as PASS WITH OBSERVATIONS. |
 | 3 | TSKR-V3-H-01 · Personal Insights foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and approved decisions for the initial metrics. |
+| 3 | TSKR-V3-H-02 · Local metric calculations | ACCEPTED | Owner accepted PASS. |
 | 3 | V3-H · Personal Insights and Weekly Review | PLANNED | Data sources and approved metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1483,6 +1484,12 @@ Weekly Review can pair dated recorded completions and session starts with clearl
 **Proposed sequence.** H-01 source and contract foundation, H-02 approved local calculations, H-03 basic interface, H-04 permitted advanced history, H-05 Weekly Review, H-06 contextual Personality integration, H-07 V3-H acceptance, P3-01 integrated Phase 3 acceptance. H-02 should implement and test only the approved initial set against existing Room records, with explicit report-zone inputs and coverage states. Apply the owner-approved decisions only where needed by the initial metrics. Other product decisions remain proposals. Preserve existing Home, Calendar and Plan behavior. Data collection, UI, entitlement enforcement, later workstreams and Phase 3 closure are outside H-02.
 
 **Verification.** Compared the Room declaration, exported schema and DAO/lifecycle code, loaded the schema in memory to verify key deletion relationships, checked all ten H-M identifiers and twelve proposed H-D identifiers, and verified Git scope and whitespace. Eight disposable Java time checks passed for half-open boundaries, Monday week/year rollover, leap-month ends, DST short/long days, locale week starts, rolling dates and zone regrouping. No production Kotlin or schema changes. The accepted F-06 JVM, Android, debug build and lint results are reused; Gradle and emulator checks were not rerun for this documentation-only increment.
+
+## H-02 · Local Personal Insights calculations
+
+**PASS, owner-accepted.** H-02 calculates H-M01 and H-M03 through H-M06 from a single read-only Room snapshot using the existing DAO queries and Work Period rules. It provides explicit period and zone boundaries, a current backlog snapshot and coverage counts for unknown completion times and unresolved schedules. H-M09 remains outside this increment. Room remains at schema 22.
+
+Six focused checks and all 619 JVM tests passed. The original fixture used an unsupported Work Period conversion path, and the corrected fixture passed through the existing editor flow. Debug lint exactly matched the prior diagnostic set (0 errors, 51 warnings, 3 hints), and Git whitespace checks passed. The owner authorized H-03 Basic Personal Insights UI only and requested an uncommitted review handoff before H-04.
 
 ## V3-UX · Design Refinement and Experience Cohesion
 
