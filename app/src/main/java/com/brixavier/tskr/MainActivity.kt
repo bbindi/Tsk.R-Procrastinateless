@@ -88,6 +88,8 @@ import com.brixavier.tskr.bloc.ReminderBloc
 import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.bloc.ReminderState
 import com.brixavier.tskr.data.ReminderDatabase
+import com.brixavier.tskr.data.readPersonalInsights
+import com.brixavier.tskr.bloc.workPeriodClockChanges
 import com.brixavier.tskr.model.ReminderOccurrence
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.personality.BehavioralContextResolver
@@ -100,6 +102,7 @@ import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
 import com.brixavier.tskr.sound.SoundType
+import com.brixavier.tskr.ui.PersonalInsightsScreen
 import com.brixavier.tskr.ui.PlanDetailScreen
 import com.brixavier.tskr.ui.PlanFilter
 import com.brixavier.tskr.ui.ActivityModeControls
@@ -108,6 +111,9 @@ import com.brixavier.tskr.ui.ReminderDetailScreen
 import com.brixavier.tskr.ui.QuickCaptureSheet
 import com.brixavier.tskr.bloc.CaptureDraft
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.conflate
 import android.widget.Toast
 import com.brixavier.tskr.ui.ReminderScreen
 import com.brixavier.tskr.ui.Screen
@@ -431,6 +437,7 @@ class MainActivity : ComponentActivity() {
 
                         var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
+                        var showPersonalInsights by rememberSaveable { mutableStateOf(false) }
                         var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
@@ -534,6 +541,7 @@ class MainActivity : ComponentActivity() {
                                 if (delivery?.identity?.purpose?.period != null &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
+                                    showPersonalInsights = false
                                     selectedReminderId = delivery.identity.ownerId
                                     scheduleAlert = delivery.takeIf { route == "snooze-period" }
                                     startPromptId = null
@@ -545,6 +553,7 @@ class MainActivity : ComponentActivity() {
                                 if (delivery?.identity?.kind == "occurrence" &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
+                                    showPersonalInsights = false
                                     selectedReminderId = delivery.identity.ownerId
                                     if (route == ACTIVITY_START_ROUTE) {
                                         startPromptId = delivery.identity.ownerId
@@ -557,6 +566,7 @@ class MainActivity : ComponentActivity() {
                                 request.data = null
                             } else {
                                 request.getStringExtra(EXTRA_OPEN_REMINDER_ID)?.let {
+                                    showPersonalInsights = false
                                     selectedReminderId = it
                                     request.removeExtra(EXTRA_OPEN_REMINDER_ID)
                                 }
@@ -567,6 +577,7 @@ class MainActivity : ComponentActivity() {
                             val exact = (route as? WidgetCommitmentRoute.Occurrence)?.id?.takeIf { id ->
                                 reminderBloc.pendingUnscheduledTasks.first().any { it.occurrenceId == id }
                             }
+                            showPersonalInsights = false
                             strictWidgetOccurrence = exact
                             selectedReminderId = exact
                             selectedPlanId = null
@@ -670,10 +681,11 @@ class MainActivity : ComponentActivity() {
                                     .padding(paddingValues)
                             ) {
                                 val density = LocalDensity.current
-                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId) {
+                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId, showPersonalInsights) {
                                     when {
                                         selectedUiItem != null -> "reminder_detail_${selectedUiItem.occurrenceId}"
                                         selectedPlanId != null -> "plan_detail_${selectedPlanId}"
+                                        showPersonalInsights -> "personal_insights"
                                         else -> "main"
                                     }
                                 }
@@ -765,11 +777,29 @@ class MainActivity : ComponentActivity() {
                                             onOpenOccurrence = { selectedReminderId = it },
                                             onBack = { selectedPlanId = null }
                                         )
+                                    } else if (targetKey == "personal_insights") {
+                                        val database = remember { ReminderDatabase.getDatabase(applicationContext) }
+                                        val insightsChanges = remember(database) {
+                                            merge(
+                                                database.invalidationTracker.createFlow(
+                                                    "reminders", "reminder_occurrences", "work_periods"
+                                                ).map { Unit },
+                                                reminderBloc.workPeriods.observe(
+                                                    workPeriodClockChanges(this@MainActivity, includeMinuteTicks = true)
+                                                ).map { Unit }
+                                            ).conflate()
+                                        }
+                                        PersonalInsightsScreen(
+                                            changes = insightsChanges,
+                                            loadReport = { period -> database.readPersonalInsights(period) },
+                                            onBack = { showPersonalInsights = false }
+                                        )
                                     } else {
                                         ReminderScreen(
                                             state = state,
                                             personalityEngine = personalityEngine,
                                             unscheduledTasks = unscheduled,
+                                            onOpenPersonalInsights = { showPersonalInsights = true },
                                             taskFilter = taskFilter,
                                             onTaskFilterSelected = { taskFilter = it },
                                             onQuickCapture = reminderBloc::openQuickCapture,

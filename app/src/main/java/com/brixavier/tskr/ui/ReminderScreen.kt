@@ -1493,6 +1493,7 @@ fun ReminderScreen(
     taskFilter: TaskFilter = TaskFilter.ALL,
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
+    onOpenPersonalInsights: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
     initialEditingReminderId: String? = null,
@@ -1814,6 +1815,11 @@ fun ReminderScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                     )
+                                    if (onOpenPersonalInsights != null) {
+                                        TextButton(onClick = onOpenPersonalInsights) {
+                                            Text(stringResource(R.string.insights_title))
+                                        }
+                                    }
                                 }
                             }
                         }

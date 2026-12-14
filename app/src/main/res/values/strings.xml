@@ -78,4 +78,60 @@
     <string name="first_schedule_week">Remind me one week before</string>
     <string name="first_schedule_invalid">Choose a future local time that exists on this date.</string>
     <string name="first_schedule_failed">Couldn&#8217;t schedule this task. Check it and try again.</string>
+    <string name="insights_title">Personal Insights</string>
+    <string name="insights_back">Back to Home</string>
+    <string name="insights_today">Today</string>
+    <string name="insights_this_week">This week</string>
+    <string name="insights_previous_week">Last week</string>
+    <string name="insights_this_month">This month</string>
+    <string name="insights_previous_month">Previous month</string>
+    <string name="insights_last_seven">Last 7 days</string>
+    <string name="insights_last_thirty">Last 30 days</string>
+    <string name="insights_all_time">All time</string>
+    <string name="insights_all_retained">All retained history</string>
+    <string name="insights_recorded_completions">Recorded completions</string>
+    <string name="insights_date_span">%1$s – %2$s</string>
+    <string name="insights_reporting_zone">Reporting time zone: %1$s</string>
+    <string name="insights_no_completions">No dated completions recorded in this period.</string>
+    <string name="insights_loading">Loading insights…</string>
+    <string name="insights_load_failed">Couldn’t load insights right now.</string>
+    <string name="insights_retry">Try again</string>
+    <string name="insights_current_commitments">Current commitments</string>
+    <string name="insights_as_of">As of %1$s</string>
+    <string name="insights_outstanding">Outstanding</string>
+    <string name="insights_loose_ends">Loose Ends</string>
+    <string name="insights_scheduled">Scheduled</string>
+    <string name="insights_overdue">Overdue</string>
+    <string name="insights_no_outstanding">You’re all caught up. No outstanding commitments.</string>
+    <plurals name="insights_undated">
+        <item quantity="one">%d retained completion has no date and is excluded.</item>
+        <item quantity="other">%d retained completions have no date and are excluded.</item>
+    </plurals>
+    <plurals name="insights_missing_occurrence">
+        <item quantity="one">%d active task has no pending occurrence and is excluded.</item>
+        <item quantity="other">%d active tasks have no pending occurrence and are excluded.</item>
+    </plurals>
+    <plurals name="insights_unclassified">
+        <item quantity="one">%d outstanding commitment has no classifiable schedule.</item>
+        <item quantity="other">%d outstanding commitments have no classifiable schedule.</item>
+    </plurals>
+    <plurals name="insights_unresolved">
+        <item quantity="one">%d scheduled commitment has an unresolved deadline and is excluded from overdue.</item>
+        <item quantity="other">%d scheduled commitments have unresolved deadlines and are excluded from overdue.</item>
+    </plurals>
+    <string name="insights_info">About Personal Insights</string>
+    <string name="insights_intro">Every little commitment counts.</string>
+    <string name="insights_more_periods">More reporting periods</string>
+    <string name="insights_completion_fact">Grouped by when each commitment was completed.</string>
+    <string name="insights_follow_through">Look at you, following through.</string>
+    <string name="insights_small_start">One small commitment is a good beginning.</string>
+    <string name="insights_right_now">Right now</string>
+    <string name="insights_outstanding_full">Outstanding incomplete commitments: %1$s</string>
+    <string name="insights_loose_full">Loose Ends, incomplete unscheduled commitments: %1$s</string>
+    <string name="insights_scheduled_full">Scheduled outstanding commitments: %1$s</string>
+    <string name="insights_overdue_full">Overdue incomplete commitments: %1$s</string>
+    <string name="insights_coverage">Based on available task records. Reopening or deleting tasks may affect historical totals.</string>
+    <string name="insights_info_completions">Recorded completions count each retained completed occurrence with a completion date in the selected period.</string>
+    <string name="insights_info_backlog">Current commitments are an up-to-date snapshot, regardless of the selected reporting period. The categories overlap.</string>
+    <string name="insights_info_metrics">Outstanding includes qualifying incomplete commitments. Loose Ends are unscheduled. Scheduled counts incomplete commitments with a schedule. Overdue counts commitments past their due time or Work Period boundary.</string>
 </resources>

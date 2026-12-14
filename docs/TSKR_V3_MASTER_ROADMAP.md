@@ -746,7 +746,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 3 | TSKR-V3-F-06 · Integrated Quick Capture acceptance | PASS WITH OBSERVATIONS | Owner accepted PASS WITH OBSERVATIONS. |
 | 3 | V3-F · Quick Capture | CLOSED | Owner accepted F-06 as PASS WITH OBSERVATIONS. |
 | 3 | TSKR-V3-H-01 · Personal Insights foundation | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and approved decisions for the initial metrics. |
-| 3 | TSKR-V3-H-02 · Local metric calculations | ACCEPTED | Owner accepted PASS. |
+| 3 | TSKR-V3-H-02 · Local metric calculations | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. |
+| 3 | TSKR-V3-H-03 and R01 · Basic Personal Insights | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. |
 | 3 | V3-H · Personal Insights and Weekly Review | PLANNED | Data sources and approved metric definitions. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
@@ -1487,9 +1488,21 @@ Weekly Review can pair dated recorded completions and session starts with clearl
 
 ## H-02 · Local Personal Insights calculations
 
-**PASS, owner-accepted.** H-02 calculates H-M01 and H-M03 through H-M06 from a single read-only Room snapshot using the existing DAO queries and Work Period rules. It provides explicit period and zone boundaries, a current backlog snapshot and coverage counts for unknown completion times and unresolved schedules. H-M09 remains outside this increment. Room remains at schema 22.
+**PASS WITH OBSERVATIONS, owner-accepted.** The owner corrected the previously recorded PASS wording during H-03-R01. H-02 calculates H-M01 and H-M03 through H-M06 from a single read-only Room snapshot using the existing DAO queries and Work Period rules. It provides explicit period and zone boundaries, a current backlog snapshot and coverage counts for unknown completion times and unresolved schedules. H-M09 remains outside this increment. Room remains at schema 22.
 
 Six focused checks and all 619 JVM tests passed. The original fixture used an unsupported Work Period conversion path, and the corrected fixture passed through the existing editor flow. Debug lint exactly matched the prior diagnostic set (0 errors, 51 warnings, 3 hints), and Git whitespace checks passed. The owner authorized H-03 Basic Personal Insights UI only and requested an uncommitted review handoff before H-04.
+
+## H-03-R01 · Basic Personal Insights visual refinement and outstanding verification
+
+The owner authorized R01 and supplied the approved visual mockup. The owner accepted H-03 and R01 as PASS WITH OBSERVATIONS. The screen follows the reference's hierarchy with a supporting introduction, three primary reporting periods, a dominant recorded-completions card, and an adaptive grid of four current commitments. Other existing periods remain accessible. Compact and large-text configurations use a dropdown and a single-column grid where needed. The app selects its Material 3 tonal palette and renders the actual counts and dates. The information dialog explains metric meanings, reporting zone, freshness, overlapping categories and coverage. Limitations that affect interpretation stay visible on the screen.
+
+H-02's original accepted evidence covered the JVM and Robolectric Room checks. R01 completed the outstanding both-APK builds and on-device Room verification. The original checkpoint remains `0537856c2e41af7fded0a0251bd247e0b7935a1d`, with the owner-corrected **PASS WITH OBSERVATIONS** recorded above.
+
+The report now refreshes from canonical Room invalidations and the existing foreground clock and Work Period observation paths. Period changes cancel the old collection and never replace the current snapshot with historical backlog counts. Retry remains available on read failure. Pixel_4 verified all metric surfaces, empty and undated coverage, Quick Capture and ordinary task creation, scheduling, rescheduling, completion, reopening, Plan assignment and removal, deletion, and timed Work Period and point-task overdue boundaries. Android Recents restored the last selected period after a real background process kill. A live timezone change advanced the Today report into the new local date and updated the dialog. The emulator timezone and appearance settings were restored.
+
+R01 does not change the metric engine or Room schema 22. H-04, H-05, H-06, H-07, P3-01, V3-E, V3-A, V3-I, V3-UX and Phase 6 remain in scope only for their separately authorized work. Full live TalkBack remains a release-readiness check.
+
+**PASS WITH OBSERVATIONS, owner-accepted.** All 619 JVM tests passed. Pixel_4 API 35 passed both integrated Insights checks and seven targeted Room tests in the standard light run. The route, period, information and canonical counts test also passed in dark RTL at 1.3× and at approximately 360 dp with 1.6× text. Both debug APKs built, Git whitespace checks passed, and debug lint matched the previous diagnostic set exactly (0 errors, 51 warnings, 3 hints). Rapid selection settled on the last period. The first process test launched a new root activity; restoring the existing task through Recents proved the saved screen. Visual review caught incorrect punctuation direction in English fallback copy under the Arabic locale. The final screen corrected it and was checked again. At large text, the history note remains reachable by scrolling. Native midnight was not separately observed. The date-boundary contract was covered by JVM tests, the live date-changing timezone switch, and the live minute and Work Period boundaries. Four actual emulator screenshots are available for owner review. No synthetic data or emulator setting changes remain. Before the consolidated checkpoint, verified on Pixel_4 that the complete historical note scrolls above bottom system navigation. Its measured clearance was 66 px in standard portrait and 72 px at approximately 360 dp, 1.6×, dark RTL. Retain full TalkBack for release readiness, native midnight rollover for H-07, and compact density, selector styling and semantic card colors for V3-UX. Retain broader Personality Engine integration for H-06, the lint baseline, and transparent coverage disclosures.
 
 ## V3-UX · Design Refinement and Experience Cohesion
 
