@@ -96,7 +96,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
 private val primaryPeriods = listOf(InsightsPeriod.THIS_WEEK, InsightsPeriod.PREVIOUS_WEEK, InsightsPeriod.THIS_MONTH)
-private val insightsCardShape = RoundedCornerShape(24.dp)
+internal val insightsCardShape = RoundedCornerShape(24.dp)
+
+private enum class InsightsDestination(@StringRes val title: Int, val tag: String) {
+    BASIC(R.string.insights_title, "personal-insights"),
+    ADVANCED(R.string.insights_advanced_title, "advanced-insights"),
+    WEEKLY_REVIEW(R.string.review_title, "weekly-review")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,18 +113,21 @@ internal fun PersonalInsightsScreen(
 ) {
     var period by rememberSaveable { mutableStateOf(InsightsPeriod.THIS_WEEK) }
     var retry by remember { mutableIntStateOf(0) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
-    val goBack = { if (advanced) advanced = false else onBack() }
+    var destination by rememberSaveable { mutableStateOf(InsightsDestination.BASIC) }
+    val goBack = {
+        if (destination == InsightsDestination.BASIC) onBack() else destination = InsightsDestination.BASIC
+    }
+    val reportPeriod = if (destination == InsightsDestination.WEEKLY_REVIEW) InsightsPeriod.PREVIOUS_WEEK else period
     var info by rememberSaveable { mutableStateOf(false) }
-    var report by remember(period, retry) { mutableStateOf<Result<PersonalInsights>?>(null) }
+    var report by remember(reportPeriod, retry) { mutableStateOf<Result<PersonalInsights>?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val reader by rememberUpdatedState(loadReport)
 
-    LaunchedEffect(period, retry, changes, lifecycle) {
+    LaunchedEffect(reportPeriod, retry, changes, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             changes.collectLatest {
                 report = try {
-                    Result.success(reader(period))
+                    Result.success(reader(reportPeriod))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -133,13 +142,13 @@ internal fun PersonalInsightsScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                InsightsText(stringResource(if (advanced) R.string.insights_advanced_title else R.string.insights_title),
+                InsightsText(stringResource(destination.title),
                     Modifier.semantics { heading() },
                     fontWeight = FontWeight.SemiBold)
             },
             navigationIcon = {
                 IconButton(onClick = goBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(if (advanced) R.string.insights_back_to_basic else R.string.insights_back))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(if (destination == InsightsDestination.BASIC) R.string.insights_back else R.string.insights_back_to_basic))
                 }
             },
             actions = {
@@ -150,17 +159,17 @@ internal fun PersonalInsightsScreen(
         )
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            key(advanced) {
+            key(destination) {
                 LazyColumn(
-                    Modifier.widthIn(max = 620.dp).fillMaxSize().testTag(if (advanced) "advanced-insights" else "personal-insights"),
+                    Modifier.widthIn(max = 620.dp).fillMaxSize().testTag(destination.tag),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    if (!advanced) item {
+                    if (destination == InsightsDestination.BASIC) item {
                         InsightsText(stringResource(R.string.insights_intro), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    item { InsightsPeriodPicker(period) { period = it } }
+                    if (destination != InsightsDestination.WEEKLY_REVIEW) item { InsightsPeriodPicker(period) { period = it } }
                     val result = report
                     val data = result?.getOrNull()
                     when {
@@ -178,16 +187,21 @@ internal fun PersonalInsightsScreen(
                             }
                         }
                         else -> {
-                            if (advanced) {
-                                item { RecordedActivityChart(data) }
-                                item { EquivalentPeriodSummary(data) }
-                                item { CommitmentDistributionCard(data) }
-                            } else {
-                                item { InsightsCompletions(data) }
-                                item { InsightsBacklog(data) }
-                                item {
-                                    TextButton(onClick = { advanced = true }) {
-                                        InsightsText(stringResource(R.string.insights_open_advanced))
+                            when (destination) {
+                                InsightsDestination.ADVANCED -> {
+                                    item { RecordedActivityChart(data) }
+                                    item { EquivalentPeriodSummary(data) }
+                                    item { CommitmentDistributionCard(data) }
+                                }
+                                InsightsDestination.WEEKLY_REVIEW -> weeklyReviewSections(data)
+                                InsightsDestination.BASIC -> {
+                                    item { InsightsCompletions(data) }
+                                    item { InsightsBacklog(data) }
+                                    item { WeeklyReviewEntry { destination = InsightsDestination.WEEKLY_REVIEW } }
+                                    item {
+                                        TextButton(onClick = { destination = InsightsDestination.ADVANCED }) {
+                                            InsightsText(stringResource(R.string.insights_open_advanced))
+                                        }
                                     }
                                 }
                             }

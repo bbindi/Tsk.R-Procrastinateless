@@ -151,4 +151,23 @@
     <string name="insights_distribution_total">%1$s outstanding right now</string>
     <string name="insights_distribution_incomplete">Some commitments have no reliable schedule classification. Only the known counts are shown.</string>
     <string name="insights_overdue_subset">Overdue within scheduled: %1$s</string>
+    <string name="review_title">Weekly Review</string>
+    <string name="review_entry_subtitle">See last week’s completions and what’s still on your list.</string>
+    <string name="review_week_heading">Your week in review</string>
+    <string name="review_recorded">Recorded completions</string>
+    <string name="review_recorded_count">%1$s recorded completions</string>
+    <string name="review_no_completions">No dated completions are recorded for this week.</string>
+    <string name="review_activity">Completion activity</string>
+    <string name="review_activity_scope">Dated activity during the reviewed week.</string>
+    <string name="review_bucket">%1$s, %2$s recorded completions</string>
+    <string name="review_current_heading">Still on your list</string>
+    <string name="review_current_scope">These are your current commitments. Completion activity above covers the reviewed week.</string>
+    <string name="review_scheduled_help">Current commitments with a schedule.</string>
+    <string name="review_loose_help">Commitments without a schedule.</string>
+    <string name="review_overdue_help">Already included in Scheduled.</string>
+    <string name="review_reflection_title">A little perspective</string>
+    <string name="review_reflection_loose">You don’t have to finish everything at once. Give the important things a place in your plans.</string>
+    <string name="review_reflection_overdue">If something is past due, take another look when you’re ready.</string>
+    <string name="review_reflection_completed">Every finished commitment counts.</string>
+    <string name="review_reflection_neutral">A new week brings another opportunity.</string>
 </resources>
