@@ -86,20 +86,22 @@ class QuickCaptureTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (isLocked) unlockAndRun(::launchCapture) else launchCapture()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // System UI owns keyguard dismissal and the launch as one operation.
+            val pending = PendingIntent.getActivity(this, 0, captureIntent(this), PendingIntent.FLAG_IMMUTABLE)
+            startActivityAndCollapse(pending)
+        } else if (isLocked) {
+            unlockAndRun(::launchLegacyCapture)
+        } else {
+            launchLegacyCapture()
+        }
     }
 
     // API 26-33 only offers the Intent overload.
     @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Suppress("DEPRECATION")
-    private fun launchCapture() {
-        if (isLocked) return
-        val intent = captureIntent(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
-        } else {
-            startActivityAndCollapse(intent)
-        }
+    private fun launchLegacyCapture() {
+        startActivityAndCollapse(captureIntent(this))
     }
 }
 

@@ -67,5 +67,33 @@ class QuickScheduleTest {
         assertFalse(overlap.isValid(between.clock()))
     }
 
+    @Test fun advanceEligibilityMatchesEachLocalCalendarCutoff() {
+        val now = ZonedDateTime.parse("2026-12-14T12:00:00Z")
+        val today = now.toLocalDate()
+        fun schedule(days: Long, time: LocalTime = LocalTime.NOON) = QuickSchedule(today.plusDays(days), time)
+        val weekend = resolveQuickDates(QuickScheduleChoice.WEEKEND, now).first()
+        assertFalse(schedule(0, LocalTime.of(13, 0)).advanceIsFuture(now, 1))
+        assertFalse(schedule(1, LocalTime.of(11, 59)).advanceIsFuture(now, 1))
+        assertFalse(schedule(1).advanceIsFuture(now, 1))
+        assertTrue(schedule(1, LocalTime.of(12, 1)).advanceIsFuture(now, 1))
+        assertTrue(QuickSchedule(weekend, LocalTime.NOON).advanceIsFuture(now, 1))
+        assertFalse(QuickSchedule(weekend, LocalTime.NOON).advanceIsFuture(now, 7))
+        assertFalse(schedule(6).advanceIsFuture(now, 7))
+        assertFalse(schedule(7).advanceIsFuture(now, 7))
+        assertTrue(schedule(8).advanceIsFuture(now, 7))
+        assertTrue(schedule(1).copy(notifyDueNow = true).isConfirmable(now.clock()))
+        assertFalse(schedule(1).copy(notify24Hours = true, notifyDueNow = true).isConfirmable(now.clock()))
+    }
+
+    @Test fun elapsedAdvanceUsesTheSchedulerLocalTimeAcrossDst() {
+        val before = ZonedDateTime.parse("2026-03-07T12:59:59-05:00[America/New_York]")
+        val due = QuickSchedule(before.toLocalDate().plusDays(1), LocalTime.of(13, 0), notify24Hours = true)
+        assertTrue(due.isConfirmable(before.clock()))
+        val cutoff = before.plusSeconds(1)
+        assertEquals(cutoff.toInstant().toEpochMilli(), ordinaryAdvanceEpoch(due.date.atTime(due.time), before.zone, 1))
+        assertFalse(due.isConfirmable(cutoff.clock()))
+        assertTrue(due.copy(notify24Hours = false, notifyDueNow = true).isConfirmable(cutoff.clock()))
+    }
+
     private fun ZonedDateTime.clock() = Clock.fixed(toInstant(), zone)
 }

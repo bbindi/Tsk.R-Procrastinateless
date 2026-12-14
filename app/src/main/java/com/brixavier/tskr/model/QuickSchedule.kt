@@ -3,6 +3,7 @@ package com.brixavier.tskr.model
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -22,12 +23,25 @@ internal data class QuickSchedule(
         (selectedZone == null || selectedZone == now.zone) &&
             (shortcutAnchor == null || shortcutAnchor == now.toLocalDate())
 
+    fun advanceIsFuture(now: ZonedDateTime, days: Long): Boolean =
+        isCurrent(now) && ordinaryAdvanceEpoch(date.atTime(time), now.zone, days) > now.toInstant().toEpochMilli()
+
+    fun isConfirmable(clock: Clock): Boolean {
+        val now = ZonedDateTime.now(clock)
+        return isValid(Clock.fixed(now.toInstant(), now.zone)) &&
+            (!notify24Hours || advanceIsFuture(now, 1)) &&
+            (!notify7Days || advanceIsFuture(now, 7))
+    }
+
     fun isValid(clock: Clock): Boolean {
         val now = ZonedDateTime.now(clock)
         return isCurrent(now) && time.second == 0 && time.nano == 0 &&
             futureOccurrenceEpoch(date, time, now.toInstant().toEpochMilli(), now.zone) != null
     }
 }
+
+internal fun ordinaryAdvanceEpoch(due: LocalDateTime, zone: ZoneId, days: Long): Long =
+    due.minusDays(days).atZone(zone).toInstant().toEpochMilli()
 
 internal val defaultWeekend = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 

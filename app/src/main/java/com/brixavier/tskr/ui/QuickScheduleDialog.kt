@@ -74,7 +74,7 @@ internal fun QuickScheduleDialog(
         val data = Calendar.getInstance(ULocale.forLocale(locale)).weekData
         wholeWeekendDays(data.weekendOnset, data.weekendOnsetMillis, data.weekendCease, data.weekendCeaseMillis)
     }
-    val clockChanges = remember(context) { workPeriodClockChanges(context).map { ZonedDateTime.now() } }
+    val clockChanges = remember(context) { workPeriodClockChanges(context, includeMinuteTicks = true).map { ZonedDateTime.now() } }
     val clockReading by clockChanges.collectAsStateWithLifecycle(ZonedDateTime.now())
     var choice by rememberSaveable { mutableStateOf(QuickScheduleChoice.CUSTOM) }
     var dateText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -99,6 +99,8 @@ internal fun QuickScheduleDialog(
     val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val timeFormat = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", locale)
     val point = if (date != null && time != null) QuickSchedule(date, time, week, day, due, zone, anchor) else null
+    val dayEligible = point?.advanceIsFuture(clockReading, 1) == true
+    val weekEligible = point?.advanceIsFuture(clockReading, 7) == true
     val selectedWeekend = resolveQuickDates(QuickScheduleChoice.WEEKEND, clockReading, weekend)
 
     fun clearFeedback() {
@@ -194,10 +196,17 @@ internal fun QuickScheduleDialog(
                     }
                     Text(stringResource(R.string.quick_schedule_alerts), style = MaterialTheme.typography.labelLarge)
                     ScheduleReminderOption(R.string.first_schedule_due, due, !saving) { due = it; clearFeedback() }
-                    ScheduleReminderOption(R.string.first_schedule_day, day, !saving) { day = it; clearFeedback() }
-                    ScheduleReminderOption(R.string.first_schedule_week, week, !saving) { week = it; clearFeedback() }
-                    if (day || week) Text(stringResource(R.string.quick_schedule_advance_hint),
-                        style = MaterialTheme.typography.bodySmall)
+                    ScheduleReminderOption(R.string.first_schedule_day, day && dayEligible, !saving && dayEligible) {
+                        day = it
+                        clearFeedback()
+                    }
+                    ScheduleReminderOption(R.string.first_schedule_week, week && weekEligible, !saving && weekEligible) {
+                        week = it
+                        clearFeedback()
+                    }
+                    if (point == null || !dayEligible || !weekEligible) {
+                        Text(stringResource(R.string.quick_schedule_advance_hint), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
 
                 val error = when {
@@ -217,10 +226,16 @@ internal fun QuickScheduleDialog(
             Button(enabled = !saving && canSubmit && (later || point != null), onClick = {
                 if (later) onConfirm(null)
                 else if (point != null) {
-                    val clock = Clock.systemDefaultZone()
+                    val now = ZonedDateTime.now()
+                    val clock = Clock.fixed(now.toInstant(), now.zone)
                     when {
-                        !point.isCurrent(ZonedDateTime.now(clock)) -> validationError = R.string.quick_schedule_stale
+                        !point.isCurrent(now) -> validationError = R.string.quick_schedule_stale
                         !point.isValid(clock) -> validationError = R.string.first_schedule_invalid
+                        !point.isConfirmable(clock) -> {
+                            day = day && point.advanceIsFuture(now, 1)
+                            week = week && point.advanceIsFuture(now, 7)
+                            validationError = R.string.quick_schedule_advance_elapsed
+                        }
                         else -> {
                             validationError = null
                             showFailure = true

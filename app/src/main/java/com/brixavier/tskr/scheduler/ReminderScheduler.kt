@@ -23,6 +23,7 @@ import com.brixavier.tskr.model.ActivitySessionTime
 import com.brixavier.tskr.model.ActivitySessionToken
 import com.brixavier.tskr.model.ChangeActivitySessionResult
 import com.brixavier.tskr.model.futureOccurrenceEpoch
+import com.brixavier.tskr.model.ordinaryAdvanceEpoch
 import com.brixavier.tskr.receiver.AlarmReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -101,8 +102,8 @@ class ReminderScheduler(
             fun ordinary(purpose: AlarmPurpose, delivery: Long) {
                 if (snooze == null || delivery > snooze) put(purpose, delivery)
             }
-            if (week) ordinary(AlarmPurpose.ADVANCE_WEEK, epoch(local.minusDays(7)))
-            if (day) ordinary(AlarmPurpose.ADVANCE_DAY, epoch(local.minusHours(24)))
+            if (week) ordinary(AlarmPurpose.ADVANCE_WEEK, ordinaryAdvanceEpoch(local, zone, 7))
+            if (day) ordinary(AlarmPurpose.ADVANCE_DAY, ordinaryAdvanceEpoch(local, zone, 1))
             if (due) ordinary(AlarmPurpose.DUE, epoch(local))
             snooze?.let { put(AlarmPurpose.SNOOZE, it) }
         }

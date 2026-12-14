@@ -231,6 +231,34 @@ class QuickCapturePersistenceTest {
         }
     }
 
+    @Test fun anAdvanceStageExpiringAtCommitDoesNotWriteOrReplaceTheTask() = runBlocking<Unit> {
+        val room = open()
+        try {
+            val now = ZonedDateTime.parse("2026-12-14T12:00:00Z")
+            val editor = TaskEditor(room) { Clock.fixed(now.toInstant(), now.zone) }
+            val dao = room.reminderDao()
+            val selection = QuickSchedule(now.toLocalDate().plusDays(1), LocalTime.NOON,
+                notify24Hours = true, notifyDueNow = true)
+            val rejected = QuickCaptureRequest("Expired alert", schedule = selection)
+            assertEquals(QuickCaptureResult.InvalidSchedule, editor.capture(rejected))
+            assertNull(dao.getReminderById(rejected.taskId))
+            val pending = editor.capture(QuickCaptureRequest("Preserved")) as QuickCaptureResult.Created
+            assertEquals(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE),
+                editor.firstSchedule(FirstTaskSchedule(pending.occurrenceId, selection)))
+            assertNull(dao.getOccurrenceById(pending.occurrenceId)?.date)
+            assertNull(room.alarmDao().state("occurrence", pending.occurrenceId))
+
+            assertEquals(WorkPeriodResult.Success,
+                editor.firstSchedule(FirstTaskSchedule(pending.occurrenceId, selection.copy(notify24Hours = false))))
+            val saved = dao.getOccurrencesForTemplate(pending.taskId).single()
+            assertEquals(pending.occurrenceId, saved.id)
+            assertTrue(saved.notifyDueNow)
+            assertFalse(saved.notify24Hours)
+        } finally {
+            room.close()
+        }
+    }
+
     private fun open(name: String? = null): ReminderDatabase =
         (if (name == null) Room.inMemoryDatabaseBuilder(context, ReminderDatabase::class.java)
         else Room.databaseBuilder(context, ReminderDatabase::class.java, name))

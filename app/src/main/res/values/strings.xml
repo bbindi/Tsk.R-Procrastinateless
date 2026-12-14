@@ -60,7 +60,8 @@
     <string name="quick_schedule_open">Scheduling options</string>
     <string name="quick_schedule_confirm">Schedule commitment</string>
     <string name="quick_schedule_alerts">Optional reminders</string>
-    <string name="quick_schedule_advance_hint">Advance reminders only ring when their alert time is still ahead.</string>
+    <string name="quick_schedule_advance_hint">An advance reminder is available only if its alert time is still ahead.</string>
+    <string name="quick_schedule_advance_elapsed">An advance reminder is no longer available. Review the remaining reminders and confirm again.</string>
     <string name="quick_schedule_done">Done</string>
     <string name="quick_schedule_capture_later">Capture without scheduling</string>
     <string name="quick_schedule_cancel">Cancel</string>

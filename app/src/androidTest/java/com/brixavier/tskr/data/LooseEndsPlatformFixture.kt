@@ -4,6 +4,13 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.compose
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +23,7 @@ import com.brixavier.tskr.bloc.TaskEditor
 import com.brixavier.tskr.bloc.TaskEditorSave
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.WorkPeriodResult
+import com.brixavier.tskr.widget.LooseEndsWidget
 import com.brixavier.tskr.widget.LooseEndsWidgetReceiver
 import com.brixavier.tskr.widget.TskRWidgetReceiver
 import com.brixavier.tskr.widget.refreshTaskWidgets
@@ -96,6 +104,8 @@ class LooseEndsPlatformFixture {
                 assertTrue(refreshTaskWidgets(context))
                 check(dao.observePendingUnscheduledTasks().first().filter { it.taskId in ids }.single().taskId == ids[0])
             }
+            "stale-scheduled", "stale-completed", "stale-deleted",
+            "stale-edited", "stale-plan-in", "stale-plan-out" -> publishStalePreview(phase)
             "clear" -> {
                 for (id in ids + scheduled) {
                     dao.getOccurrencesForTemplate(id).forEach { dao.deleteOccurrence(it) }
@@ -105,6 +115,51 @@ class LooseEndsPlatformFixture {
             }
             else -> error("Unknown fixture phase")
         }
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    private suspend fun publishStalePreview(phase: String) {
+        val widgetId = widgets.getAppWidgetIds(loose).single()
+        val occurrence = dao.getOccurrencesForTemplate(ids[1]).single()
+        check(dao.observePendingUnscheduledTasks().first().any { it.occurrenceId == occurrence.id })
+        val plan = if (phase.startsWith("stale-plan-")) {
+            dao.getAllPlansFlow().first().single { it.name == "F-06 Linked Plan" }
+        } else null
+        if (phase == "stale-plan-out") dao.assignTaskToPlanTransaction(ids[1], checkNotNull(plan).id)
+        val snapshot = LooseEndsWidget().compose(
+            context = context,
+            id = GlanceAppWidgetManager(context).getGlanceIdBy(widgetId),
+            options = widgets.getAppWidgetOptions(widgetId),
+            size = DpSize(250.dp, 306.dp),
+            state = preferencesOf(booleanPreferencesKey("loose_ends_show_titles") to true)
+        )
+        when (phase) {
+            "stale-scheduled" -> assertEquals(WorkPeriodResult.Success, editor.firstSchedule(
+                FirstTaskSchedule(occurrence.id, LocalDate.now().plusDays(1), LocalTime.NOON)
+            ))
+            "stale-completed" -> dao.completeOccurrenceTransaction(occurrence.id)
+            "stale-deleted" -> dao.deleteTemplateTransaction(ids[1])
+            "stale-edited" -> {
+                val target = checkNotNull(editor.target(occurrence.id))
+                assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(
+                    target.template.copy(title = "F-06 Renamed exact preview"), target, true, null
+                )))
+            }
+            "stale-plan-in" -> dao.assignTaskToPlanTransaction(ids[1], checkNotNull(plan).id)
+            "stale-plan-out" -> dao.assignTaskToPlanTransaction(ids[1], null)
+        }
+        val pending = dao.observePendingUnscheduledTasks().first()
+        val changed = pending.singleOrNull { it.occurrenceId == occurrence.id }
+        when (phase) {
+            "stale-edited" -> assertEquals("F-06 Renamed exact preview", changed?.title)
+            "stale-plan-in" -> assertEquals(checkNotNull(plan).id, checkNotNull(changed).planId)
+            "stale-plan-out" -> assertNull(checkNotNull(changed).planId)
+            else -> assertNull(changed)
+        }
+        check(pending.any { it.taskId == ids[0] && it.title == "F-05 Duplicate title" })
+        // Re-deliver the actual old Glance views after the change to reproduce a delayed host update.
+        widgets.updateAppWidget(widgetId, snapshot)
+        report("stale-id", occurrence.id)
     }
 
     private fun report(key: String, value: String) {

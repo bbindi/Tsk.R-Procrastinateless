@@ -101,7 +101,7 @@ class WorkPeriodLifecycle(
             }.flowOn(Dispatchers.Default)
 }
 
-internal fun workPeriodClockChanges(context: Context) = callbackFlow {
+internal fun workPeriodClockChanges(context: Context, includeMinuteTicks: Boolean = false) = callbackFlow {
     val app = context.applicationContext
     val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -113,6 +113,7 @@ internal fun workPeriodClockChanges(context: Context) = callbackFlow {
         addAction(Intent.ACTION_TIMEZONE_CHANGED)
         addAction(Intent.ACTION_DATE_CHANGED)
         addAction(Intent.ACTION_SCREEN_ON)
+        if (includeMinuteTicks) addAction(Intent.ACTION_TIME_TICK)
     }
     ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     trySend(Unit)

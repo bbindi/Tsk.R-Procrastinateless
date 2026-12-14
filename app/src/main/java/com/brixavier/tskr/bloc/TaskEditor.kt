@@ -85,7 +85,7 @@ internal class TaskEditor(
                 if (tasks.getReminderById(request.taskId) != null) return@withTransaction QuickCaptureResult.Conflict
                 val clock = clock()
                 val schedule = request.schedule
-                if (schedule != null && !schedule.isValid(clock)) return@withTransaction QuickCaptureResult.InvalidSchedule
+                if (schedule != null && !schedule.isConfirmable(clock)) return@withTransaction QuickCaptureResult.InvalidSchedule
                 val task = Reminder(
                     id = request.taskId,
                     title = request.title,
@@ -138,7 +138,7 @@ internal class TaskEditor(
             val original = request.original
             val selection = request.period
             val clock = clock()
-            if (confirmedSchedule != null && !confirmedSchedule.isValid(clock)) {
+            if (confirmedSchedule != null && !confirmedSchedule.isConfirmable(clock)) {
                 reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_POINT_SCHEDULE))
             }
             if (!validTaskTitle(task.title)) reject(WorkPeriodResult.Invalid(WorkPeriodIssue.INVALID_TITLE))
