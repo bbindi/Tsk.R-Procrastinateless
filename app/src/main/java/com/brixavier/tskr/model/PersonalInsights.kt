@@ -68,7 +68,8 @@ internal data class OutstandingCommitments(
 internal data class PersonalInsights(
     val window: InsightsWindow,
     val recordedCompletions: RecordedCompletions,
-    val outstanding: OutstandingCommitments
+    val outstanding: OutstandingCommitments,
+    val advanced: AdvancedInsights
 )
 
 internal fun calculatePersonalInsights(
@@ -79,10 +80,9 @@ internal fun calculatePersonalInsights(
     workPeriodStatuses: Map<String, WorkPeriodStatus?>
 ): PersonalInsights {
     val completed = occurrences.filter { it.isCompleted() }.distinctBy { it.id }
-    val recorded = RecordedCompletions(
-        count = completed.count { it.completedAtMs?.let(Instant::ofEpochMilli)?.let(window::includes) == true },
-        retainedWithoutCompletionTime = completed.count { it.completedAtMs == null }
-    )
+    val datedCompletions = completed.mapNotNull { it.completedAtMs?.let(Instant::ofEpochMilli) }
+    val selectedCompletions = datedCompletions.filter(window::includes)
+    val recorded = RecordedCompletions(selectedCompletions.size, completed.size - datedCompletions.size)
 
     val pending = occurrences.filter { it.isPending() }.groupBy { it.templateId ?: it.id }
     val active = tasks.filter { it.isActive }.distinctBy { it.id }
@@ -117,7 +117,7 @@ internal fun calculatePersonalInsights(
             if (schedules.any { it == Deadline.UNRESOLVED }) unresolved++
         }
     }
-    return PersonalInsights(window, recorded, OutstandingCommitments(
+    val outstanding = OutstandingCommitments(
         total = total,
         looseEnds = loose,
         scheduled = scheduled,
@@ -125,6 +125,9 @@ internal fun calculatePersonalInsights(
         activeWithoutPendingOccurrence = active.size - total,
         pendingWithoutClassifiableSchedule = unclassified,
         scheduledWithUnresolvedDeadline = unresolved
+    )
+    return PersonalInsights(window, recorded, outstanding, advancedInsights(
+        window, selectedCompletions, datedCompletions, recorded.retainedWithoutCompletionTime, outstanding
     ))
 }
 

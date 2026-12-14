@@ -134,4 +134,21 @@
     <string name="insights_info_completions">Recorded completions count each retained completed occurrence with a completion date in the selected period.</string>
     <string name="insights_info_backlog">Current commitments are an up-to-date snapshot, regardless of the selected reporting period. The categories overlap.</string>
     <string name="insights_info_metrics">Outstanding includes qualifying incomplete commitments. Loose Ends are unscheduled. Scheduled counts incomplete commitments with a schedule. Overdue counts commitments past their due time or Work Period boundary.</string>
+    <string name="insights_advanced_title">Advanced Insights</string>
+    <string name="insights_open_advanced">Open Advanced Insights</string>
+    <string name="insights_back_to_basic">Back to Personal Insights</string>
+    <string name="insights_activity_chart">Recorded completion activity</string>
+    <string name="insights_advanced_total">%1$s recorded</string>
+    <string name="insights_partial_activity">This period is in progress. The chart ends at the report cutoff.</string>
+    <string name="insights_comparison">Comparable periods</string>
+    <string name="insights_matched_cutoffs">Recorded counts through matching local calendar cutoffs.</string>
+    <string name="insights_current_period">Current period: %1$s</string>
+    <string name="insights_prior_period">Previous period: %1$s</string>
+    <string name="insights_exclusive_span">%1$s to before %2$s</string>
+    <string name="insights_comparison_limited">There is not enough dated history to compare these periods.</string>
+    <string name="insights_comparison_unmatched">There is no equivalent earlier cutoff for this report.</string>
+    <string name="insights_distribution">Current commitment distribution</string>
+    <string name="insights_distribution_total">%1$s outstanding right now</string>
+    <string name="insights_distribution_incomplete">Some commitments have no reliable schedule classification. Only the known counts are shown.</string>
+    <string name="insights_overdue_subset">Overdue within scheduled: %1$s</string>
 </resources>

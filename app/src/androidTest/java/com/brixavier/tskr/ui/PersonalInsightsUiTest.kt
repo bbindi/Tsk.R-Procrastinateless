@@ -34,6 +34,7 @@ import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.ReminderOccurrence
 import java.text.NumberFormat
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -59,7 +60,7 @@ class PersonalInsightsUiTest {
     private val report get() = compose.onNodeWithTag("personal-insights")
 
     @After fun removeFixtures() = runBlocking {
-        for (id in listOf("h03-completed", "h03-unknown", "h03-loose", "h03-point", "h03-timed")) {
+        for (id in listOf("h03-completed", "h03-unknown", "h03-loose", "h03-point", "h03-timed", "h04-archived", "h04-current", "h04-loose")) {
             dao.getOccurrenceById("$id-occ")?.let { dao.deleteOccurrence(it) }
             dao.getOccurrencesForTemplate(id).forEach { dao.deleteOccurrence(it) }
             dao.deleteTemplateTransaction(id)
@@ -191,6 +192,46 @@ class PersonalInsightsUiTest {
             }
             assertMetric("Scheduled outstanding commitments: 1")
             assertMetric("Overdue incomplete commitments: 1", timeout = 75_000)
+        }
+    }
+
+    @Test fun advancedSharesTheReportAndTracksCanonicalUpdates() {
+        context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+        val advanced = compose.onNodeWithTag("advanced-insights")
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            lateinit var digits: NumberFormat
+            activity.onActivity { digits = NumberFormat.getIntegerInstance(it.resources.configuration.locales[0]) }
+            await("Weekly Progress")
+            compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("Personal Insights"))
+            compose.onNodeWithText("Personal Insights").performClick()
+            await("Recorded completions")
+            report.performScrollToNode(hasText("Open Advanced Insights"))
+            compose.onNodeWithText("Open Advanced Insights").performClick()
+            await("Recorded completion activity")
+            compose.onNodeWithText("${digits.format(0)} recorded").assertIsDisplayed()
+
+            val monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            runBlocking {
+                insert("h04-archived", true, monday.minusWeeks(2).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+                insert("h04-current")
+                dao.completeOccurrenceTransaction("h04-current-occ", Instant.now().minusSeconds(2).toEpochMilli())
+                insert("h04-loose")
+            }
+            await("${digits.format(1)} recorded")
+            advanced.performScrollToNode(hasText("Previous period: ${digits.format(0)}"))
+            compose.onNodeWithText("Previous period: ${digits.format(0)}").assertIsDisplayed()
+            advanced.performScrollToNode(hasText("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}"))
+            compose.onNodeWithText("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}").assertIsDisplayed()
+
+            runBlocking { dao.restoreOccurrenceTransaction("h04-current-occ") }
+            advanced.performScrollToNode(hasText("Recorded completion activity"))
+            await("${digits.format(0)} recorded")
+            activity.recreate()
+            await("Advanced Insights")
+            compose.onNodeWithContentDescription("Back to Personal Insights").performClick()
+            await("Recorded completions")
+            assertMetric("Outstanding incomplete commitments: ${digits.format(2)}")
         }
     }
 

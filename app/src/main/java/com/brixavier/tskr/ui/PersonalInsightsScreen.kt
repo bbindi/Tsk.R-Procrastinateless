@@ -54,6 +54,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +107,8 @@ internal fun PersonalInsightsScreen(
 ) {
     var period by rememberSaveable { mutableStateOf(InsightsPeriod.THIS_WEEK) }
     var retry by remember { mutableIntStateOf(0) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    val goBack = { if (advanced) advanced = false else onBack() }
     var info by rememberSaveable { mutableStateOf(false) }
     var report by remember(period, retry) { mutableStateOf<Result<PersonalInsights>?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -124,18 +127,19 @@ internal fun PersonalInsightsScreen(
             }
         }
     }
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = goBack)
     if (info) InsightsInformation(report?.getOrNull()) { info = false }
 
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                InsightsText(stringResource(R.string.insights_title), Modifier.semantics { heading() },
+                InsightsText(stringResource(if (advanced) R.string.insights_advanced_title else R.string.insights_title),
+                    Modifier.semantics { heading() },
                     fontWeight = FontWeight.SemiBold)
             },
             navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.insights_back))
+                IconButton(onClick = goBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(if (advanced) R.string.insights_back_to_basic else R.string.insights_back))
                 }
             },
             actions = {
@@ -146,41 +150,54 @@ internal fun PersonalInsightsScreen(
         )
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = 620.dp).fillMaxSize().testTag("personal-insights"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                item {
-                    InsightsText(stringResource(R.string.insights_intro), style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                item { InsightsPeriodPicker(period) { period = it } }
-                val result = report
-                val data = result?.getOrNull()
-                when {
-                    result == null -> item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(24.dp))
-                            InsightsText(stringResource(R.string.insights_loading))
-                        }
+            key(advanced) {
+                LazyColumn(
+                    Modifier.widthIn(max = 620.dp).fillMaxSize().testTag(if (advanced) "advanced-insights" else "personal-insights"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    if (!advanced) item {
+                        InsightsText(stringResource(R.string.insights_intro), style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    data == null -> item {
-                        Column {
-                            InsightsText(stringResource(R.string.insights_load_failed))
-                            TextButton(onClick = { retry++ }) { InsightsText(stringResource(R.string.insights_retry)) }
+                    item { InsightsPeriodPicker(period) { period = it } }
+                    val result = report
+                    val data = result?.getOrNull()
+                    when {
+                        result == null -> item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(24.dp))
+                                InsightsText(stringResource(R.string.insights_loading))
+                            }
                         }
-                    }
-                    else -> {
-                        item { InsightsCompletions(data) }
-                        item { InsightsBacklog(data) }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp))
-                                InsightsText(stringResource(R.string.insights_coverage), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        data == null -> item {
+                            Column {
+                                InsightsText(stringResource(R.string.insights_load_failed))
+                                TextButton(onClick = { retry++ }) { InsightsText(stringResource(R.string.insights_retry)) }
+                            }
+                        }
+                        else -> {
+                            if (advanced) {
+                                item { RecordedActivityChart(data) }
+                                item { EquivalentPeriodSummary(data) }
+                                item { CommitmentDistributionCard(data) }
+                            } else {
+                                item { InsightsCompletions(data) }
+                                item { InsightsBacklog(data) }
+                                item {
+                                    TextButton(onClick = { advanced = true }) {
+                                        InsightsText(stringResource(R.string.insights_open_advanced))
+                                    }
+                                }
+                            }
+                            item {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp))
+                                    InsightsText(stringResource(R.string.insights_coverage), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -442,7 +459,7 @@ private fun InsightsPeriod.label(): Int = when (this) {
 }
 
 @Composable
-private fun InsightsText(
+internal fun InsightsText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
