@@ -92,6 +92,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
+import com.brixavier.tskr.personality.InsightsPersonalitySurface
+import com.brixavier.tskr.personality.PersonalityEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
@@ -189,13 +191,17 @@ internal fun PersonalInsightsScreen(
                         else -> {
                             when (destination) {
                                 InsightsDestination.ADVANCED -> {
-                                    item { RecordedActivityChart(data) }
+                                    val reflection = PersonalityEngine.getInsightsMessages(data, InsightsPersonalitySurface.ADVANCED)?.reflection
+                                    item { RecordedActivityChart(data, reflection) }
                                     item { EquivalentPeriodSummary(data) }
                                     item { CommitmentDistributionCard(data) }
                                 }
                                 InsightsDestination.WEEKLY_REVIEW -> weeklyReviewSections(data)
                                 InsightsDestination.BASIC -> {
-                                    item { InsightsCompletions(data) }
+                                    val reflection = checkNotNull(
+                                        PersonalityEngine.getInsightsMessages(data, InsightsPersonalitySurface.BASIC)
+                                    ).reflection
+                                    item { InsightsCompletions(data, reflection) }
                                     item { InsightsBacklog(data) }
                                     item { WeeklyReviewEntry { destination = InsightsDestination.WEEKLY_REVIEW } }
                                     item {
@@ -282,7 +288,7 @@ private fun InsightsPeriodPicker(selected: InsightsPeriod, onSelect: (InsightsPe
 }
 
 @Composable
-private fun InsightsCompletions(report: PersonalInsights) {
+private fun InsightsCompletions(report: PersonalInsights, @StringRes encouragement: Int) {
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val date = remember(locale) {
@@ -300,11 +306,6 @@ private fun InsightsCompletions(report: PersonalInsights) {
     }
     val completed = report.recordedCompletions.count
     val undated = report.recordedCompletions.retainedWithoutCompletionTime
-    val encouragement = when {
-        completed > 0 -> R.string.insights_follow_through
-        undated == 0 && end?.isAfter(window.asOf) == true -> R.string.insights_small_start
-        else -> null
-    }
 
     Card(
         Modifier.fillMaxWidth(),
@@ -329,14 +330,12 @@ private fun InsightsCompletions(report: PersonalInsights) {
                 InsightsText(pluralStringResource(R.plurals.insights_undated, undated, undated),
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (encouragement != null) {
-                HorizontalDivider(Modifier.padding(top = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(24.dp))
-                    InsightsText(stringResource(encouragement), style = MaterialTheme.typography.bodyMedium,
-                        fontStyle = FontStyle.Italic)
-                }
+            HorizontalDivider(Modifier.padding(top = 4.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(24.dp))
+                InsightsText(stringResource(encouragement), style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic)
             }
         }
     }

@@ -39,7 +39,7 @@ import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
 
 @Composable
-internal fun RecordedActivityChart(report: PersonalInsights) {
+internal fun RecordedActivityChart(report: PersonalInsights, @androidx.annotation.StringRes reflection: Int?) {
     val locale = LocalConfiguration.current.locales[0]
     val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val date = remember(locale) {
@@ -83,6 +83,10 @@ internal fun RecordedActivityChart(report: PersonalInsights) {
             val undated = history.retainedWithoutCompletionTime
             InsightsText(pluralStringResource(R.plurals.insights_undated, undated, undated),
                 style = MaterialTheme.typography.bodySmall)
+        }
+        if (reflection != null) {
+            InsightsText(stringResource(reflection), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

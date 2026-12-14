@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.brixavier.tskr.R
+import com.brixavier.tskr.personality.InsightsPersonalitySurface
+import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.model.OutstandingCommitments
 import com.brixavier.tskr.model.PersonalInsights
 import java.text.FieldPosition
@@ -193,7 +195,7 @@ private fun ReviewCommitments(backlog: OutstandingCommitments) {
         }
         InsightsText(stringResource(R.string.review_current_scope), style = MaterialTheme.typography.bodyMedium)
         if (backlog.total == 0 && backlog.activeWithoutPendingOccurrence == 0) {
-            InsightsText(stringResource(R.string.insights_no_outstanding), style = MaterialTheme.typography.bodyMedium)
+            InsightsText(stringResource(R.string.review_no_current), style = MaterialTheme.typography.bodyMedium)
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val scheduled: @Composable (Modifier) -> Unit = { modifier ->
@@ -256,16 +258,15 @@ private fun ReviewMetric(
 
 @Composable
 private fun ReviewReflection(report: PersonalInsights) {
-    val message = when {
-        report.outstanding.looseEnds > 0 -> R.string.review_reflection_loose
-        report.outstanding.overdue > 0 -> R.string.review_reflection_overdue
-        report.recordedCompletions.count > 0 -> R.string.review_reflection_completed
-        else -> R.string.review_reflection_neutral
-    }
+    val messages = checkNotNull(
+        PersonalityEngine.getInsightsMessages(report, InsightsPersonalitySurface.WEEKLY_REVIEW)
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider()
         ReviewHeading(R.string.review_reflection_title)
-        InsightsText(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+        InsightsText(stringResource(messages.reflection), style = MaterialTheme.typography.bodyMedium)
+        InsightsText(stringResource(messages.guidance), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -2,6 +2,7 @@ package com.brixavier.tskr.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,6 +33,7 @@ import com.brixavier.tskr.model.WorkPeriodReminderConfig
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.ReminderOccurrence
+import java.io.File
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.Instant
@@ -95,6 +97,7 @@ class PersonalInsightsUiTest {
             compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("Personal Insights"))
             compose.onNodeWithText("Personal Insights").performClick()
             await("No dated completions recorded in this period.")
+            await("These records can only tell part of the story.")
             compose.onNodeWithText("no date", substring = true).assertExists()
             val loose = "Loose Ends, incomplete unscheduled commitments: %s"
             assertMetric(loose.format(number.format(0)))
@@ -104,8 +107,13 @@ class PersonalInsightsUiTest {
             if (!lastWeek) compose.onNodeWithText("This week").performClick()
             compose.onNodeWithText("Last week").performClick()
             await("Grouped by when each commitment was completed.")
+            val personality = "Look at you, following through."
+            report.performScrollToNode(hasText(personality))
+            compose.onNodeWithText(personality).assertIsDisplayed()
+            captureInsightsEvidence(context, "basic")
             activity.recreate()
             await("Grouped by when each commitment was completed.")
+            await(personality)
             compose.onNodeWithText("Last week").assertIsDisplayed()
 
             compose.onNodeWithContentDescription("About Personal Insights").performClick()
@@ -210,6 +218,11 @@ class PersonalInsightsUiTest {
             compose.onNodeWithText("Open Advanced Insights").performClick()
             await("Recorded completion activity")
             compose.onNodeWithText("${digits.format(0)} recorded").assertIsDisplayed()
+            await("Make room for what matters.")
+            val limited = "There is not enough dated history to compare these periods."
+            advanced.performScrollToNode(hasText(limited))
+            compose.onNodeWithText(limited).assertIsDisplayed()
+            captureInsightsEvidence(context, "advanced")
 
             val monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             runBlocking {
@@ -219,6 +232,7 @@ class PersonalInsightsUiTest {
                 insert("h04-loose")
             }
             await("${digits.format(1)} recorded")
+            await("Each recorded completion is a small step worth noting.")
             advanced.performScrollToNode(hasText("Previous period: ${digits.format(0)}"))
             compose.onNodeWithText("Previous period: ${digits.format(0)}").assertIsDisplayed()
             advanced.performScrollToNode(hasText("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}"))
@@ -253,5 +267,17 @@ class PersonalInsightsUiTest {
                 status = if (completed) ReminderOccurrence.STATUS_COMPLETED else ReminderOccurrence.STATUS_PENDING,
                 completedAtMs = timestamp, notifyDueNow = false)
         )
+    }
+}
+
+internal fun captureInsightsEvidence(context: Context, label: String) {
+    if (InstrumentationRegistry.getArguments().getString("h06Evidence") != "true") return
+    val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    try {
+        File(context.getExternalFilesDir(null), "h06-$label.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    } finally {
+        bitmap.recycle()
     }
 }

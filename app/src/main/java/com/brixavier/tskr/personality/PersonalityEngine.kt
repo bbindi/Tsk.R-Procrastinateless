@@ -1,5 +1,16 @@
 package com.brixavier.tskr.personality
 
+import androidx.annotation.StringRes
+import com.brixavier.tskr.R
+import com.brixavier.tskr.model.PersonalInsights
+
+internal enum class InsightsPersonalitySurface { BASIC, ADVANCED, WEEKLY_REVIEW }
+
+internal data class InsightsPersonalityMessages(
+    @StringRes val reflection: Int,
+    @StringRes val guidance: Int
+)
+
 interface MessageRotationStore {
     fun getIndex(poolId: String): Int
     fun setIndex(poolId: String, index: Int)
@@ -33,6 +44,39 @@ class PersonalityEngine(
     private val store: MessageRotationStore = InMemoryRotationStore(),
     private val randomizer: PersonalityRandomizer = DefaultPersonalityRandomizer()
 ) {
+    companion object {
+        /** Insights keeps the same message for equivalent report facts, independently of action-message rotation. */
+        internal fun getInsightsMessages(
+            report: PersonalInsights?,
+            surface: InsightsPersonalitySurface
+        ): InsightsPersonalityMessages? {
+            if (report == null) return null
+
+            val completions = report.recordedCompletions
+            val reflection = when {
+                completions.count > 0 -> when (surface) {
+                    InsightsPersonalitySurface.BASIC -> R.string.insights_follow_through
+                    InsightsPersonalitySurface.ADVANCED -> R.string.insights_personality_advanced_positive
+                    InsightsPersonalitySurface.WEEKLY_REVIEW -> R.string.review_reflection_completed
+                }
+                completions.retainedWithoutCompletionTime > 0 -> R.string.insights_personality_partial
+                surface == InsightsPersonalitySurface.ADVANCED -> R.string.insights_personality_neutral
+                report.window.endExclusive?.isAfter(report.window.asOf) == true -> R.string.insights_small_start
+                else -> R.string.review_reflection_neutral
+            }
+
+            val current = report.outstanding
+            val guidance = when {
+                current.total == 0 && current.activeWithoutPendingOccurrence == 0 ->
+                    R.string.insights_personality_caught_up
+                current.overdue > 0 -> R.string.review_reflection_overdue
+                current.looseEnds > 0 -> R.string.review_reflection_loose
+                else -> R.string.insights_personality_neutral
+            }
+            return InsightsPersonalityMessages(reflection, guidance)
+        }
+    }
+
     fun getMessage(context: PersonalityContext): PersonalityContent {
         return try {
             val poolId = selectPool(context)

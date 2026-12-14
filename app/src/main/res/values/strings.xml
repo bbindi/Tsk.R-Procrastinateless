@@ -167,7 +167,12 @@
     <string name="review_overdue_help">Already included in Scheduled.</string>
     <string name="review_reflection_title">A little perspective</string>
     <string name="review_reflection_loose">You don’t have to finish everything at once. Give the important things a place in your plans.</string>
-    <string name="review_reflection_overdue">If something is past due, take another look when you’re ready.</string>
+    <string name="review_reflection_overdue">Some commitments could use another look when you’re ready.</string>
     <string name="review_reflection_completed">Every finished commitment counts.</string>
     <string name="review_reflection_neutral">A new week brings another opportunity.</string>
+    <string name="insights_personality_advanced_positive">Each recorded completion is a small step worth noting.</string>
+    <string name="insights_personality_partial">These records can only tell part of the story.</string>
+    <string name="insights_personality_neutral">Make room for what matters.</string>
+    <string name="insights_personality_caught_up">Your list has a little room to breathe.</string>
+    <string name="review_no_current">No outstanding commitments.</string>
 </resources>

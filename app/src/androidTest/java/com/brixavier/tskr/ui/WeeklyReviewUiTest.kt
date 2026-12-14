@@ -2,7 +2,6 @@ package com.brixavier.tskr.ui
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,7 +30,6 @@ import com.brixavier.tskr.model.ReminderOccurrence
 import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodReminderConfig
 import com.brixavier.tskr.model.WorkPeriodResult
-import java.io.File
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -103,8 +101,10 @@ class WeeklyReviewUiTest {
             basic.performScrollToNode(hasText("Weekly Review"))
             compose.onNodeWithText("Weekly Review").performClick()
             awaitCount(digits, 0)
-            if (visual == "light") capture("empty")
-            verifyVisible("You’re all caught up. No outstanding commitments.")
+            verifyVisible("No outstanding commitments.")
+            verifyVisible("A new week brings another opportunity.")
+            verifyVisible("Your list has a little room to breathe.")
+            if (visual == "light") captureInsightsEvidence(context, "empty")
 
             val loose = runBlocking {
                 val repeat = point("repeat", today.plusDays(1), recurring = true)
@@ -135,9 +135,11 @@ class WeeklyReviewUiTest {
 
             review.performScrollToNode(hasText("Your week in review"))
             awaitCount(digits, 5)
-            if (visual != null) capture(visual)
             verifyVisible("${digits.format(6)} outstanding right now")
             verifyVisible("Already included in Scheduled.")
+            verifyVisible("Every finished commitment counts.")
+            verifyVisible("Some commitments could use another look when you’re ready.")
+            if (visual != null) captureInsightsEvidence(context, "weekly-$visual")
             val coverage = hasText("Based on available task records.", substring = true)
             review.performScrollToNode(coverage)
             compose.onNode(coverage).assertIsDisplayed()
@@ -163,6 +165,8 @@ class WeeklyReviewUiTest {
             verifyVisible("${digits.format(7)} outstanding right now")
             activity.recreate()
             awaitText("Your week in review")
+            verifyVisible("Every finished commitment counts.")
+            verifyVisible("Some commitments could use another look when you’re ready.")
             activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             awaitText("Recorded completions")
         }
@@ -205,17 +209,5 @@ class WeeklyReviewUiTest {
         val id = "h05-$label"
         ids.add(id)
         return editor.capture(QuickCaptureRequest("Synthetic Loose End", id)) as QuickCaptureResult.Created
-    }
-
-    private fun capture(name: String) {
-        compose.waitForIdle()
-        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        try {
-            File(context.getExternalFilesDir(null), "h05-$name.png").outputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }
-        } finally {
-            bitmap.recycle()
-        }
     }
 }

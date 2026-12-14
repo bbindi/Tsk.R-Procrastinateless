@@ -1528,7 +1528,7 @@ The owner approved retaining native midnight rollover, extreme counts, populated
 
 ### TSKR-V3-H-05 · Weekly Review
 
-**PASS WITH OBSERVATIONS, owner-accepted.** The accepted H-04 checkpoint was pushed and independently verified at `07027619c7eabcac5abff5ba63d3ff9617e302ce` on `origin/v3-development` before H-05 began. The H-04 observation dispositions above remain in effect.
+**PASS WITH OBSERVATIONS, owner-accepted.** The accepted H-04 checkpoint was pushed and independently verified at `07027619c7eabcac5abff5ba63d3ff9617e302ce` on `origin/v3-development` before H-05 began. The H-04 observation dispositions above remain in effect. The H-05 acceptance checkpoint was pushed and independently verified at `ff632f1208af3775a7f7ae2765c397270f5e3add` on `origin/v3-development` before H-06 began.
 
 Weekly Review is a dedicated read-only destination reached from Basic Personal Insights. It restores across activity recreation, and both Back actions return to Basic with its prior period selection. The review covers only the previous completed Monday–Sunday calendar week in the current reporting timezone and displays the localized date range. There is no additional period selector. Existing Insights invalidation and one logical Room snapshot provide the dated occurrence count, day-by-day completion strip, present-day backlog and coverage indicators. The current total counts Scheduled and Loose Ends, with Overdue explicitly shown as a subset of Scheduled. The screen uses the app's existing Material theme, a compact date-and-count fallback for the activity strip, and stacked cards where needed. Stable factual reflection text is separate from the calculations. Room remains at schema 22.
 
@@ -1536,7 +1536,17 @@ Weekly Review is a dedicated read-only destination reached from Basic Personal I
 
 **Owner-approved observation dispositions.** Retain full live TalkBack for release readiness. H-07 will cover native midnight and weekly rollover, varied daily chart counts, extreme counts, richer Advanced Insights fixtures and Activity Mode starts feasibility. Weekly Review joins the existing V3-UX inventory for screen-by-screen review. Weekly Review remains a separate capability for future V3-A entitlement decisions. Derived data and stable inputs preserve V3-I restore and sync boundaries and the future V3-E structured access path. Automated delivery and persisted archives remain outside H-05.
 
-**Recommended H-06 scope.** Use the existing Personality Engine to select localized, stable contextual messages for Basic Insights, Advanced Insights and Weekly Review from factual report state. Verify known-zero, partial coverage and populated states with bounded tests. Preserve existing metrics, reporting windows and quiet behavior. H-06 has not begun.
+**Recommended H-06 scope.** Use the existing Personality Engine to select localized, stable contextual messages for Basic Insights, Advanced Insights and Weekly Review from factual report state. Verify known-zero, partial coverage and populated states with bounded tests. Preserve existing metrics, reporting windows and quiet behavior.
+
+### TSKR-V3-H-06 · Contextual Personality Engine Integration
+
+**PASS WITH OBSERVATIONS, owner-accepted.** The existing Personality Engine now selects Insights string resources from the report already loaded on-device. Basic uses its completion-card message slot, Advanced uses a restrained line in its completion-activity card, and Weekly Review presents separate historical reflection and current guidance under A little perspective. The selection recognizes recorded activity, zero recorded activity, incomplete history, a known empty list, Loose Ends and verified overdue counts, with neutral guidance when appropriate. Known positive activity can coexist with factual coverage disclosures. Current guidance prioritizes verified overdue over Loose Ends. Loading and unavailable states display the existing status. A fixed mapping by surface and report facts keeps wording stable without action-message rotation or message storage. Room remains at schema 22. Existing metric, lifecycle and Mission Mode behavior is preserved.
+
+**Verification.** Five focused selection tests passed within 631 JVM tests. Pixel_4 API 35 passed four standard instrumented tests and one compact 360 dp dark Arabic RTL test at 1.6×. The live checks covered positive and zero activity, incomplete comparison coverage, empty and mixed Weekly Review states, unchanged wording after a report refresh and activity recreation, retained numerical values and reachable bottom coverage. Both debug APKs built successfully. Debug lint matched the accepted diagnostic set (0 errors, 51 warnings, 3 hints), and Git whitespace checks passed. New copy uses default-language Android resources, with English fallback and RTL layout verified. Emulator settings were restored and the test packages and data were removed.
+
+**Owner-approved observation dispositions.** H-07 covers native midnight and weekly rollover, richer charts, extreme counts, integrated contextual messaging and Activity Mode start-count feasibility only. English-only personality resources remain a localization observation. V3-UX retains collaborative review, including the MagicPath-assisted option, and Weekly Review vertical density, supporting copy length, empty chart, completion-card expressiveness and visual polish. Full live TalkBack remains in Phase 6 release readiness. Preserve future application-wide personality modernization, V3-E Gemini and AppFunctions, unresolved V3-A Free and Plus allocations, and V3-I backup, recovery and synchronization.
+
+**Recommended H-07 scope.** Verify Basic, Advanced and Weekly Review together using varied daily counts, a populated matched-period comparison, mixed current distribution and extreme counts. Verify native midnight and weekly rollover, and regress contextual wording across coverage and lifecycle changes. Reassess Activity Mode start-count feasibility using retained session timestamps and the approved read-only boundary before any implementation. H-07 and Phase 3 closure remain outside this increment.
 
 ## V3-UX · Design Refinement and Experience Cohesion
 
@@ -1545,6 +1555,21 @@ Owner-approved roadmap workstream after major V3 feature implementation and befo
 The initial inventory covers Home and At a Glance, Task Library and cards, Task Details, the full editor, Quick Capture and Quick Scheduling, Loose Ends, all Calendar modes, Work Periods, Plans, Activity Mode, Mission Mode, Personal Insights and Weekly Review, Settings and personalization, Gemini, Free and Plus, backup and sync, both widgets, navigation, dialogs, animations and feedback. Reconcile it against the implemented product when the workstream begins.
 
 Apply expressive styling with restraint, balanced spacing, efficient interactions, purposeful personality and accessible design. For Loose Ends, retain better space distribution, clearer outstanding counts and hierarchy, shorter size-specific personality messages, refined Capture and Review icons, clearer preview organization, distinct Tsk.R styling and balanced controls. For Quick Capture, retain reduced vertical spacing, refined title fields, compact scheduling controls and improved visual rhythm. For Quick Scheduling, retain adaptive controls with consistent proportions, tighter reminder spacing and improved dialog composition. Retain scheduling dialog proportions, irregular control widths, reminder spacing, Loose Ends spacing, the compact RTL Recurring label and exploratory 262 dp constraints. Resolve serious usability or accessibility defects in the affected increment.
+
+### Owner-approved Personal Insights design review
+
+These items await the collaborative V3-UX review and design approval. Use actual screenshots, compare alternatives and use editable prototypes when useful. Implement only the selected design and verify the before and after behavior.
+
+| ID | Review item |
+|---|---|
+| UX-H-01 | Reduce excessive vertical spacing. |
+| UX-H-02 | Improve personality message hierarchy and avoid unnecessary duplication. |
+| UX-H-03 | Introduce more intentional empty chart states. |
+| UX-H-04 | Reduce repetitive explanatory text while preserving metric definitions and history limitations. |
+| UX-H-05 | Improve Advanced Insights distribution visuals. |
+| UX-H-06 | Give Weekly Review a more distinctive editorial identity. |
+| UX-H-07 | Improve the visual treatment of contextual reflections. |
+| UX-H-08 | Refine large-number typography and responsive layouts. |
 
 ## Release acceptance
 
