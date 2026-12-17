@@ -54,6 +54,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".debug"
             // Debug build variant strictly uses Google sample test AdMob IDs
             manifestPlaceholders["adMobAppId"] = sampleTestAppId
             buildConfigField("String", "ADMOB_NATIVE_AD_UNIT_ID", "\"$sampleTestAdUnitId\"")
@@ -146,6 +147,9 @@ ksp {
 }
 
 dependencies {
+    debugImplementation("androidx.appfunctions:appfunctions:1.0.0")
+    add("kspDebug", "androidx.appfunctions:appfunctions-compiler:1.0.0")
+
     // Jetpack Glance (Widgets)
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")

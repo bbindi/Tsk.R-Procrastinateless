@@ -19,6 +19,7 @@ class VersionAndReleaseConfigTest {
 
     @Test
     fun testApplicationId_isCorrect() {
-        assertEquals("com.brixavier.tskr", BuildConfig.APPLICATION_ID)
+        val expected = if (BuildConfig.DEBUG) "com.brixavier.tskr.debug" else "com.brixavier.tskr"
+        assertEquals(expected, BuildConfig.APPLICATION_ID)
     }
 }

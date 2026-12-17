@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/debug_data_extraction_rules"
+        android:label="Tsk.R DEV"
+        tools:replace="android:allowBackup,android:label">
+        <service
+            android:name="com.brixavier.tskr.appfunctions.PlatformProbeService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="platform_probe_service.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+        <receiver android:name="com.brixavier.tskr.widget.TskRWidgetReceiver"
+            android:label="Tsk.R DEV Next Up" tools:replace="android:label" />
+        <receiver android:name="com.brixavier.tskr.widget.LooseEndsWidgetReceiver"
+            android:label="Tsk.R DEV Loose Ends" tools:replace="android:label" />
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_metadata" />
+    </application>
+</manifest>
