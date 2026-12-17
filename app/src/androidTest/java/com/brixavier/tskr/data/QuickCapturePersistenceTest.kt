@@ -76,6 +76,32 @@ class QuickCapturePersistenceTest {
         }
     }
 
+    @Test fun reviewedCaptureRechecksCommitPermissionBeforeWriting() = runBlocking<Unit> {
+        val room = open()
+        try {
+            val editor = TaskEditor(room)
+            val dao = room.reminderDao()
+            val request = QuickCaptureRequest("E-03 guarded review")
+            assertEquals(QuickCaptureResult.Conflict, editor.capture(request) { false })
+            assertNull(dao.getReminderById(request.taskId))
+            assertTrue(dao.getOccurrencesForTemplate(request.taskId).isEmpty())
+            assertTrue(dao.observePendingUnscheduledTasks().first().isEmpty())
+
+            val attempts = listOf(
+                async { editor.capture(request) { true } },
+                async { editor.capture(request) { true } }
+            ).map { it.await() }
+            val created = attempts.filterIsInstance<QuickCaptureResult.Created>().single()
+            assertTrue(QuickCaptureResult.Conflict in attempts)
+            assertEquals(created.occurrenceId, dao.getOccurrencesForTemplate(request.taskId).single().id)
+            assertEquals(request.taskId, dao.observePendingUnscheduledTasks().first().single().taskId)
+            assertNull(room.alarmDao().state("template", request.taskId))
+            assertNull(room.alarmDao().state("occurrence", created.occurrenceId))
+        } finally {
+            room.close()
+        }
+    }
+
     @Test fun firstSchedulePreservesIdentityAndOnlyCreatesTheSelectedPlatformAlarm() = runBlocking<Unit> {
         val room = open()
         val editor = TaskEditor(room)

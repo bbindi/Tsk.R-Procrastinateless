@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Prepares an unscheduled task for review in Tsk.R. The person must unlock Tsk.R and choose Capture it to save." />

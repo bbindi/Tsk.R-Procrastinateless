@@ -78,7 +78,10 @@ internal class TaskEditor(
     private val tasks = database.reminderDao()
     private val periods = database.workPeriodDao()
 
-    suspend fun capture(request: QuickCaptureRequest): QuickCaptureResult {
+    suspend fun capture(
+        request: QuickCaptureRequest,
+        canCommit: (() -> Boolean)? = null
+    ): QuickCaptureResult {
         if (!validTaskTitle(request.title)) return QuickCaptureResult.InvalidTitle
         return try {
             database.withTransaction {
@@ -96,6 +99,7 @@ internal class TaskEditor(
                     notifyDueNow = schedule?.notifyDueNow == true,
                     createdAtMs = clock.millis()
                 )
+                if (canCommit?.invoke() == false) return@withTransaction QuickCaptureResult.Conflict
                 val occurrence = create(task)
                 QuickCaptureResult.Created(task.id, occurrence.id)
             }

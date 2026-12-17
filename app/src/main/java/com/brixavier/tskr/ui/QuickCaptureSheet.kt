@@ -57,7 +57,8 @@ internal fun QuickCaptureSheet(
     draft: CaptureDraft,
     onEdit: (String) -> Unit,
     onSubmit: (QuickSchedule?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    reviewOnly: Boolean = false
 ) {
     val saving = rememberUpdatedState(draft.saving)
     var scheduling by rememberSaveable(draft.id) { mutableStateOf(false) }
@@ -100,7 +101,8 @@ internal fun QuickCaptureSheet(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(stringResource(R.string.quick_capture_prompt), style = MaterialTheme.typography.bodyMedium)
+                val prompt = if (reviewOnly) R.string.quick_capture_review_prompt else R.string.quick_capture_prompt
+                Text(stringResource(prompt), style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = draft.title,
                     onValueChange = onEdit,
@@ -111,14 +113,18 @@ internal fun QuickCaptureSheet(
                     isError = draft.error == CaptureError.INVALID_TITLE,
                     label = { Text(stringResource(R.string.quick_capture_title)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (!scheduling) onSubmit(null) })
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (reviewOnly) keyboard?.hide() else if (!scheduling) onSubmit(null)
+                    })
                 )
                 Text(stringResource(R.string.quick_capture_decide_later), style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.quick_capture_explanation), style = MaterialTheme.typography.bodySmall)
-                TextButton(enabled = !draft.saving && !scheduling && validTaskTitle(draft.title), onClick = {
-                    keyboard?.hide()
-                    scheduling = true
-                }) { Text(stringResource(R.string.quick_schedule_open)) }
+                if (!reviewOnly) {
+                    TextButton(enabled = !draft.saving && !scheduling && validTaskTitle(draft.title), onClick = {
+                        keyboard?.hide()
+                        scheduling = true
+                    }) { Text(stringResource(R.string.quick_schedule_open)) }
+                }
                 if (!scheduling && failure != null) {
                     Text(
                         stringResource(failure),
@@ -136,7 +142,7 @@ internal fun QuickCaptureSheet(
             }
         }
     }
-    if (scheduling) {
+    if (!reviewOnly && scheduling) {
         QuickScheduleDialog(
             newCapture = true,
             saving = draft.saving,

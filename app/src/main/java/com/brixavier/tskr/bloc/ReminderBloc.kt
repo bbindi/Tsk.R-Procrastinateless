@@ -196,10 +196,14 @@ class ReminderBloc(
     internal fun editQuickCaptureTitle(title: String) = capturePresentation.edit(title)
     internal fun dismissQuickCapture() = capturePresentation.dismiss()
 
-    internal fun submitQuickCapture(schedule: QuickSchedule? = null) {
+    internal fun submitQuickCapture(schedule: QuickSchedule? = null) = submitCapture(schedule, null)
+
+    internal fun submitReviewedCapture(isUnlocked: () -> Boolean) = submitCapture(null, isUnlocked)
+
+    private fun submitCapture(schedule: QuickSchedule?, canCommit: (() -> Boolean)?) {
         val request = capturePresentation.begin(schedule) ?: return
         viewModelScope.launch {
-            val result = captureTask(request)
+            val result = captureTask(request, canCommit)
             if (capturePresentation.finish(request, result)) {
                 if (schedule == null) {
                     emitNotification(context.getString(R.string.quick_capture_saved), personalityAction = ActionType.TASK_CAPTURED)
@@ -213,10 +217,17 @@ class ReminderBloc(
     internal val pendingUnscheduledTasks = reminderDao.observePendingUnscheduledTasks()
     internal val pendingUnscheduledCount = pendingUnscheduledTasks.map { it.size }.distinctUntilChanged()
 
-    internal suspend fun captureTask(request: QuickCaptureRequest): QuickCaptureResult = withContext(Dispatchers.IO) {
-        taskEditor.capture(request).also {
+    internal suspend fun captureTask(
+        request: QuickCaptureRequest,
+        canCommit: (() -> Boolean)? = null
+    ): QuickCaptureResult = withContext(Dispatchers.IO) {
+        taskEditor.capture(request, canCommit).also {
             if (it is QuickCaptureResult.Created) {
-                if (request.schedule != null) reconcileQuickSchedule() else updateWidget()
+                when {
+                    request.schedule != null -> reconcileQuickSchedule()
+                    canCommit != null -> refreshTaskWidgets(context)
+                    else -> updateWidget()
+                }
             }
         }
     }

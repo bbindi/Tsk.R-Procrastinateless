@@ -10,6 +10,7 @@
     <string name="quick_capture_use_shared">Use shared text</string>
     <string name="quick_capture_keep_draft">Keep current draft</string>
     <string name="quick_capture_prompt">Before that thought escapes&#8230;</string>
+    <string name="quick_capture_review_prompt">Review this title before saving. Your task hasn’t been saved yet.</string>
     <string name="quick_capture_title">What do you need to do?</string>
     <string name="quick_capture_decide_later">Decide later</string>
     <string name="quick_capture_explanation">No deadline. No alarm.</string>

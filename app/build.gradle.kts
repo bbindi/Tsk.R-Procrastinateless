@@ -147,8 +147,8 @@ ksp {
 }
 
 dependencies {
-    debugImplementation("androidx.appfunctions:appfunctions:1.0.0")
-    add("kspDebug", "androidx.appfunctions:appfunctions-compiler:1.0.0")
+    implementation("androidx.appfunctions:appfunctions:1.0.0")
+    ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
 
     // Jetpack Glance (Widgets)
     implementation("androidx.glance:glance-appwidget:1.1.1")
