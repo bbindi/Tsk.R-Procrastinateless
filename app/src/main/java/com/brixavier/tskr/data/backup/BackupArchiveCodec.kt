@@ -128,7 +128,7 @@ internal object BackupCryptography {
     }
 }
 
-private fun checkPassphrase(passphrase: CharArray) {
+internal fun checkPassphrase(passphrase: CharArray) {
     backupCheck(passphrase.size in 1..1024, BackupError.INVALID_PASSPHRASE)
     val encoder = Charsets.UTF_8.newEncoder()
     backupCheck(encoder.canEncode(CharBuffer.wrap(passphrase)), BackupError.INVALID_PASSPHRASE)
