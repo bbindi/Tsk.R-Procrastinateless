@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import com.brixavier.tskr.widget.WidgetUpdateWorker
 import com.brixavier.tskr.widget.refreshTaskWidgets
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.review.InAppReviewEligibilityEngine
@@ -196,15 +197,24 @@ class ReminderBloc(
     internal fun editQuickCaptureTitle(title: String) = capturePresentation.edit(title)
     internal fun dismissQuickCapture() = capturePresentation.dismiss()
 
-    internal fun submitQuickCapture(schedule: QuickSchedule? = null) = submitCapture(schedule, null)
+    private val reviewedCaptureSaved = MutableStateFlow(false)
+    internal val captureReviewSaved = reviewedCaptureSaved.asStateFlow()
 
-    internal fun submitReviewedCapture(isUnlocked: () -> Boolean) = submitCapture(null, isUnlocked)
+    internal fun submitQuickCapture(schedule: QuickSchedule? = null) = submitCapture(schedule, null, null)
 
-    private fun submitCapture(schedule: QuickSchedule?, canCommit: (() -> Boolean)?) {
+    internal fun submitReviewedCapture(canConfirm: suspend () -> Boolean, isUnlocked: () -> Boolean) =
+        submitCapture(null, isUnlocked, canConfirm)
+
+    private fun submitCapture(
+        schedule: QuickSchedule?,
+        canCommit: (() -> Boolean)?,
+        canConfirm: (suspend () -> Boolean)?
+    ) {
         val request = capturePresentation.begin(schedule) ?: return
         viewModelScope.launch {
-            val result = captureTask(request, canCommit)
+            val result = if (canConfirm?.invoke() == false) QuickCaptureResult.Conflict else captureTask(request, canCommit)
             if (capturePresentation.finish(request, result)) {
+                if (canCommit != null) reviewedCaptureSaved.value = true
                 if (schedule == null) {
                     emitNotification(context.getString(R.string.quick_capture_saved), personalityAction = ActionType.TASK_CAPTURED)
                 } else {
@@ -225,7 +235,15 @@ class ReminderBloc(
             if (it is QuickCaptureResult.Created) {
                 when {
                     request.schedule != null -> reconcileQuickSchedule()
-                    canCommit != null -> refreshTaskWidgets(context)
+                    canCommit != null -> {
+                        try {
+                            WidgetUpdateWorker.enqueueCaptureRefresh(context)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            refreshTaskWidgets(context)
+                        }
+                    }
                     else -> updateWidget()
                 }
             }

@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.unit.dp
 import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.CaptureDraft
@@ -75,7 +76,10 @@ internal fun QuickCaptureSheet(
             confirmValueChange = { target -> target != SheetValue.Hidden || !saving.value }
         ),
         sheetGesturesEnabled = !draft.saving,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !draft.saving)
+        properties = ModalBottomSheetProperties(
+            securePolicy = if (reviewOnly) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+            shouldDismissOnBackPress = !draft.saving
+        )
     ) {
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current

@@ -5,6 +5,7 @@ import androidx.glance.appwidget.updateAll
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.await
 import kotlinx.coroutines.CancellationException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -19,6 +20,12 @@ class WidgetUpdateWorker(
     }
 
     companion object {
+        internal suspend fun enqueueCaptureRefresh(context: Context) {
+            WorkManager.getInstance(context)
+                .enqueue(OneTimeWorkRequestBuilder<WidgetUpdateWorker>().build())
+                .await()
+        }
+
         fun enqueueRestoreRefresh(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "TaskWidgetRestoreRefresh",

@@ -2,10 +2,14 @@ package com.brixavier.tskr.appfunctions
 
 import android.app.KeyguardManager
 import android.app.PendingIntent
+import android.app.appfunctions.AppFunctionManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.OutcomeReceiver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +34,10 @@ import com.brixavier.tskr.ui.QuickCaptureSheet
 import com.brixavier.tskr.ui.theme.AppThemeMode
 import com.brixavier.tskr.ui.theme.ReminderAppTheme
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlinx.coroutines.withTimeoutOrNull
 
 class QuickCaptureReviewActivity : ComponentActivity() {
     private val bloc: ReminderBloc by viewModels {
@@ -48,13 +56,16 @@ class QuickCaptureReviewActivity : ComponentActivity() {
             return
         }
         if (savedInstanceState == null) {
-            val id = commitmentOccurrenceId(intent.data?.schemeSpecificPart)
-            val title = intent.getStringExtra(EXTRA_TITLE)
-            if (intent.data?.scheme != REVIEW_SCHEME || id == null || title == null || !validTaskTitle(title)) {
+            val draft = reviewDraft(intent)
+            if (draft == null) {
                 finish()
                 return
             }
-            bloc.restoreCapture(CaptureDraft(id = id, title = title), null)
+            bloc.restoreCapture(draft, null)
+        } else if (bloc.captureReviewSaved.value) {
+            setResult(RESULT_OK)
+            finish()
+            return
         } else if (bloc.captureDraft.value == null) {
             // A recreated process has no live review or confirmation to resume.
             finish()
@@ -72,8 +83,9 @@ class QuickCaptureReviewActivity : ComponentActivity() {
             ReminderAppTheme(darkTheme = dark) {
                 Surface(Modifier.fillMaxSize()) {
                     val draft by bloc.captureDraft.collectAsStateWithLifecycle()
-                    LaunchedEffect(draft?.id) {
-                        if (draft == null && !isFinishing) {
+                    val saved by bloc.captureReviewSaved.collectAsStateWithLifecycle()
+                    LaunchedEffect(saved) {
+                        if (saved && !isFinishing) {
                             setResult(RESULT_OK)
                             finish()
                         }
@@ -104,12 +116,32 @@ class QuickCaptureReviewActivity : ComponentActivity() {
             return
         }
         val context = applicationContext
-        bloc.submitReviewedCapture { context.deviceIsUnlocked() }
+        bloc.submitReviewedCapture(
+            canConfirm = {
+                context.reviewFunctionEnabled() && !isFinishing &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            },
+            isUnlocked = { context.deviceIsUnlocked() }
+        )
     }
 
     companion object {
         private const val REVIEW_SCHEME = "tskr-appfunction-review"
         private const val EXTRA_TITLE = "reviewTitle"
+
+        internal fun reviewDraft(intent: Intent): CaptureDraft? {
+            val data = intent.data ?: return null
+            val id = commitmentOccurrenceId(data.schemeSpecificPart) ?: return null
+            if (data != Uri.fromParts(REVIEW_SCHEME, id, null) || intent.type != null || intent.clipData != null) {
+                return null
+            }
+            val title = try {
+                intent.getStringExtra(EXTRA_TITLE)
+            } catch (_: RuntimeException) {
+                null
+            } ?: return null
+            return CaptureDraft(id = id, title = title).takeIf { validTaskTitle(it.title) }
+        }
 
         internal fun prepare(context: Context, title: String): PendingIntent {
             val intent = Intent(context, QuickCaptureReviewActivity::class.java)
@@ -120,7 +152,32 @@ class QuickCaptureReviewActivity : ComponentActivity() {
     }
 }
 
+internal suspend fun Context.reviewFunctionEnabled(): Boolean {
+    if (Build.VERSION.SDK_INT < 36) return true
+    return try {
+        val manager = getSystemService(AppFunctionManager::class.java) ?: return false
+        // The platform reports the function state, independently of the original token recipient's grant.
+        withTimeoutOrNull(5_000) {
+            suspendCancellableCoroutine { continuation ->
+                manager.isAppFunctionEnabled(
+                    QuickCaptureFunctionService.FUNCTION_ID_PREPARE_QUICK_CAPTURE,
+                    mainExecutor,
+                    object : OutcomeReceiver<Boolean, Exception> {
+                        override fun onResult(result: Boolean) = continuation.resume(result)
+                        override fun onError(error: Exception) = continuation.resume(false)
+                    }
+                )
+            }
+        } == true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+}
+
 private fun Context.deviceIsUnlocked(): Boolean {
     val keyguard = getSystemService(KeyguardManager::class.java) ?: return false
-    return !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
+    val power = getSystemService(PowerManager::class.java) ?: return false
+    return power.isInteractive && !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
 }

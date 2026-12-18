@@ -102,6 +102,22 @@ class QuickCapturePersistenceTest {
         }
     }
 
+    @Test fun confirmationRevokedAfterInsertRollsBackBothRecords() = runBlocking<Unit> {
+        val room = open()
+        try {
+            val request = QuickCaptureRequest("E-04 lock transition")
+            var checks = 0
+            val denied = TaskEditor(room).capture(request) { ++checks == 1 }
+            assertEquals(QuickCaptureResult.Conflict, denied)
+            assertEquals(2, checks)
+            assertNull(room.reminderDao().getReminderById(request.taskId))
+            assertTrue(room.reminderDao().getOccurrencesForTemplate(request.taskId).isEmpty())
+            assertTrue(room.reminderDao().observePendingUnscheduledTasks().first().isEmpty())
+        } finally {
+            room.close()
+        }
+    }
+
     @Test fun firstSchedulePreservesIdentityAndOnlyCreatesTheSelectedPlatformAlarm() = runBlocking<Unit> {
         val room = open()
         val editor = TaskEditor(room)

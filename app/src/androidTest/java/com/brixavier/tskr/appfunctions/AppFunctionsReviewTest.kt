@@ -4,6 +4,9 @@ import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -75,6 +78,34 @@ class AppFunctionsReviewTest {
                 completed = true
             } finally {
                 if (!retainForLauncher || !completed) removeFixtures(title)
+            }
+        }
+    }
+
+    @Test fun reviewedCapturePublishesToAnAlreadyPinnedLauncher() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("appFunctionsTarget") == "e04-widget")
+        val title = "E-04 automatic widget review"
+        val launcherDone = File(context.cacheDir, "e04_launcher_observed")
+        launcherDone.delete()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            try {
+                assertEquals(0, matching(title).size)
+                launch(scenario, QuickCaptureReviewActivity.prepare(context, title))
+                awaitReview()
+                assertEquals(0, matching(title).size)
+                compose.onNodeWithText(submit).performClick()
+                awaitClosed()
+                assertSaved(title)
+                InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+                    putString("e04Widget", "committed_observe_launcher")
+                })
+                val deadline = SystemClock.elapsedRealtime() + 120_000
+                while (!launcherDone.exists() && SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(150)
+                }
+                assertTrue("The launcher fixture did not observe the refreshed widget", launcherDone.exists())
+            } finally {
+                launcherDone.delete()
             }
         }
     }

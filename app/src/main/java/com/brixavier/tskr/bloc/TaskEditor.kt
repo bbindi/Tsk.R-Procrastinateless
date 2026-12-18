@@ -101,14 +101,19 @@ internal class TaskEditor(
                 )
                 if (canCommit?.invoke() == false) return@withTransaction QuickCaptureResult.Conflict
                 val occurrence = create(task)
+                if (canCommit?.invoke() == false) throw CaptureCommitDenied()
                 QuickCaptureResult.Created(task.id, occurrence.id)
             }
+        } catch (_: CaptureCommitDenied) {
+            QuickCaptureResult.Conflict
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             QuickCaptureResult.PersistenceFailure(failure)
         }
     }
+
+    private class CaptureCommitDenied : RuntimeException()
 
     suspend fun firstSchedule(request: FirstTaskSchedule): WorkPeriodResult {
         val original = target(request.occurrenceId) ?: return WorkPeriodResult.MissingOccurrence
