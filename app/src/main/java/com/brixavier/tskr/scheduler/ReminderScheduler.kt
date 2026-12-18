@@ -40,7 +40,7 @@ import com.brixavier.tskr.model.workPeriodInstant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
-private const val PERIOD_SKIPPED = 256
+internal const val PERIOD_SKIPPED = 256
 
 class ReminderScheduler(
     context: Context,

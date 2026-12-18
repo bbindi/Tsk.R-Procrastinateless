@@ -73,7 +73,7 @@ internal class BackupEnvelope private constructor(
 
     companion object {
         private val MAGIC = "TSKRBAK!".toByteArray(Charsets.US_ASCII)
-        private const val VERSION: Short = 1
+        const val VERSION: Short = 1
         private const val AES_GCM: Byte = 1
         private const val PBKDF2_SHA256: Byte = 1
         private const val SALT_BYTES = 16

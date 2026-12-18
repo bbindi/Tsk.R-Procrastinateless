@@ -34,7 +34,7 @@ class BackupRoomExportTest {
         withDatabase { database ->
             val empty = database.readBackupSnapshot(clock)
             assertEquals(BackupSnapshot("2.2.0", 22, clock.millis()), empty)
-            database.populate()
+            database.populateExportFixture()
             val original = database.readBackupSnapshot(clock)
             val ledger = database.alarmDao().state("occurrence", "bkp-occ")
             val session = database.reminderDao().getActiveSession()
@@ -96,7 +96,7 @@ class BackupRoomExportTest {
 
     @Test fun snapshotNeverSeesHalfOfConcurrentPlanEditAndRemainsStableAfterLaterWrites() = runBlocking {
         withDatabase { database ->
-            database.populate()
+            database.populateExportFixture()
             val before = database.readBackupSnapshot(clock)
             val firstUpdate = CompletableDeferred<Unit>()
             val commit = CompletableDeferred<Unit>()
@@ -130,7 +130,7 @@ class BackupRoomExportTest {
 
     @Test fun largeCanonicalTextFailsWithoutTruncatingOrSelectingDocument() = runBlocking {
         withDatabase { database ->
-            database.populate()
+            database.populateExportFixture()
             val original = "é".repeat(BackupLimits.TEXT_BYTES / 2 + 1)
             database.withTransaction {
                 database.openHelper.writableDatabase.execSQL(
@@ -155,38 +155,38 @@ class BackupRoomExportTest {
             database.close()
         }
     }
+}
 
-    private suspend fun ReminderDatabase.populate() = withTransaction {
-        val sql = openHelper.writableDatabase
-        sql.execSQL("""INSERT INTO plans VALUES('bkp-plan','Sample plan','','',NULL,'ACTIVE',1,
-            'PERSONAL','AUTOMATIC','SLATE','CATEGORY',NULL)""")
-        sql.execSQL("""INSERT INTO reminders VALUES('bkp-series','Sample series','2026-12-12','10:00',1,
-            'IMPORTANT','','[ ] Synthetic item','','WEEKLY',1,1,0,1,'bkp-plan','SAT',
-            'DAY_OF_MONTH','SPECIFIC_DATE','','',0,2)""")
-        sql.execSQL("""INSERT INTO reminders VALUES('bkp-capture','Sample unscheduled',NULL,NULL,1,
-            'NORMAL','','','','NONE',1,0,0,0,NULL,'','DAY_OF_MONTH','SPECIFIC_DATE','','',0,NULL)""")
-        sql.execSQL("""INSERT INTO reminders VALUES('bkp-template','Sample legacy','2026-12-14','10:00',1,
-            'NORMAL','','','','NONE',1,0,0,0,NULL,'','DAY_OF_MONTH','SPECIFIC_DATE','','',0,NULL)""")
-        sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-occ','bkp-series','Sample series',
-            'IMPORTANT','2026-12-13','11:00','PENDING',NULL,'[x] Synthetic item',1800000000200,
-            1,0,1,'bkp-plan',1,'2026-12-12',NULL)""")
-        sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-loose','bkp-capture','Sample unscheduled',
-            'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
-        sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-period',NULL,'Sample period',
-            'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,'bkp-plan',0,NULL,NULL)""")
-        sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-done',NULL,'Sample history',
-            'NORMAL','2026-12-10','10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
-        sql.execSQL("""INSERT INTO plan_note_sections VALUES('bkp-note','bkp-plan','Sample note',
-            '{"v":1,"blocks":[{"type":"p","text":"Sample 🧪"}]}',0,1,2)""")
-        sql.execSQL("INSERT INTO plan_steps VALUES('bkp-step','bkp-plan','Sample step',1,0,1,2)")
-        sql.execSQL("INSERT INTO work_periods VALUES('bkp-period','DATE_ONLY','2026-12-11','2026-12-12')")
-        sql.execSQL("INSERT INTO work_period_reminders VALUES('bkp-period','END','2026-12-12T16:00',NULL)")
-        sql.execSQL("""INSERT INTO activity_sessions VALUES('bkp-active','bkp-occ','CHECK_DUE',1,
-            1800000000000,100,1800000000100,1200,3,NULL,NULL,7)""")
-        sql.execSQL("""INSERT INTO activity_sessions VALUES('bkp-ended','bkp-deleted','ENDED',NULL,
-            10,NULL,NULL,NULL,NULL,20,'STOPPED',0)""")
-        sql.execSQL("UPDATE alarm_state SET claimed=12,published=4 WHERE kind='occurrence' AND ownerId='bkp-occ'")
-        sql.execSQL("UPDATE alarm_state SET legacySnoozeMs=1800000000300 WHERE kind='template' AND ownerId='bkp-template'")
-        sql.execSQL("UPDATE alarm_state SET published=256 WHERE kind='WORK_PERIOD_END' AND ownerId='bkp-period'")
-    }
+internal suspend fun ReminderDatabase.populateExportFixture() = withTransaction {
+    val sql = openHelper.writableDatabase
+    sql.execSQL("""INSERT INTO plans VALUES('bkp-plan','Sample plan','','',NULL,'ACTIVE',1,
+        'PERSONAL','AUTOMATIC','SLATE','CATEGORY',NULL)""")
+    sql.execSQL("""INSERT INTO reminders VALUES('bkp-series','Sample series','2026-12-12','10:00',1,
+        'IMPORTANT','','[ ] Synthetic item','','WEEKLY',1,1,0,1,'bkp-plan','SAT',
+        'DAY_OF_MONTH','SPECIFIC_DATE','','',0,2)""")
+    sql.execSQL("""INSERT INTO reminders VALUES('bkp-capture','Sample unscheduled',NULL,NULL,1,
+        'NORMAL','','','','NONE',1,0,0,0,NULL,'','DAY_OF_MONTH','SPECIFIC_DATE','','',0,NULL)""")
+    sql.execSQL("""INSERT INTO reminders VALUES('bkp-template','Sample legacy','2026-12-14','10:00',1,
+        'NORMAL','','','','NONE',1,0,0,0,NULL,'','DAY_OF_MONTH','SPECIFIC_DATE','','',0,NULL)""")
+    sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-occ','bkp-series','Sample series',
+        'IMPORTANT','2026-12-13','11:00','PENDING',NULL,'[x] Synthetic item',1800000000200,
+        1,0,1,'bkp-plan',1,'2026-12-12',NULL)""")
+    sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-loose','bkp-capture','Sample unscheduled',
+        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
+    sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-period',NULL,'Sample period',
+        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,'bkp-plan',0,NULL,NULL)""")
+    sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-done',NULL,'Sample history',
+        'NORMAL','2026-12-10','10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
+    sql.execSQL("""INSERT INTO plan_note_sections VALUES('bkp-note','bkp-plan','Sample note',
+        '{"v":1,"blocks":[{"type":"p","text":"Sample 🧪"}]}',0,1,2)""")
+    sql.execSQL("INSERT INTO plan_steps VALUES('bkp-step','bkp-plan','Sample step',1,0,1,2)")
+    sql.execSQL("INSERT INTO work_periods VALUES('bkp-period','DATE_ONLY','2026-12-11','2026-12-12')")
+    sql.execSQL("INSERT INTO work_period_reminders VALUES('bkp-period','END','2026-12-12T16:00',NULL)")
+    sql.execSQL("""INSERT INTO activity_sessions VALUES('bkp-active','bkp-occ','CHECK_DUE',1,
+        1800000000000,100,1800000000100,1200,3,NULL,NULL,7)""")
+    sql.execSQL("""INSERT INTO activity_sessions VALUES('bkp-ended','bkp-deleted','ENDED',NULL,
+        10,NULL,NULL,NULL,NULL,20,'STOPPED',0)""")
+    sql.execSQL("UPDATE alarm_state SET claimed=12,published=4 WHERE kind='occurrence' AND ownerId='bkp-occ'")
+    sql.execSQL("UPDATE alarm_state SET legacySnoozeMs=1800000000300 WHERE kind='template' AND ownerId='bkp-template'")
+    sql.execSQL("UPDATE alarm_state SET published=256 WHERE kind='WORK_PERIOD_END' AND ownerId='bkp-period'")
 }

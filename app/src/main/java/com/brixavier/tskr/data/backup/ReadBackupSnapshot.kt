@@ -7,6 +7,7 @@ import androidx.sqlite.db.SimpleSQLiteQuery
 import com.brixavier.tskr.BuildConfig
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.scheduler.AlarmPurpose
+import com.brixavier.tskr.scheduler.PERIOD_SKIPPED
 import java.time.Clock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -251,7 +252,7 @@ private class SnapshotRows(private val database: ReminderDatabase) {
 
     private fun disposition(purpose: AlarmPurpose, claimed: Int, published: Int): String? = when {
         published and purpose.bit != 0 -> "PUBLISHED"
-        purpose.period != null && published and 256 != 0 -> "SKIPPED" // Scheduler's durable period skip bit.
+        purpose.period != null && published and PERIOD_SKIPPED != 0 -> "SKIPPED"
         claimed and purpose.bit != 0 -> "CLAIMED"
         else -> null
     }
