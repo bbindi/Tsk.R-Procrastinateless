@@ -1,5 +1,24 @@
 package com.brixavier.tskr.ui
 
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.ContentValues
+import android.content.Intent
+import android.provider.MediaStore
+import androidx.room.Room
+import com.brixavier.tskr.data.backup.BackupArchiveCodec
+import com.brixavier.tskr.data.backup.BackupResult
+import com.brixavier.tskr.data.backup.futureRecoveryFixture
+import com.brixavier.tskr.data.backup.readBackupSnapshot
+import com.brixavier.tskr.receiver.AlarmReceiver
+import com.brixavier.tskr.scheduler.AlarmIdentity
+import com.brixavier.tskr.scheduler.AlarmPurpose
+import com.brixavier.tskr.scheduler.ReminderScheduler
+import com.brixavier.tskr.widget.LooseEndsWidgetReceiver
+import com.brixavier.tskr.widget.TskRWidgetReceiver
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.graphics.Bitmap
@@ -147,6 +166,116 @@ class BackupSettingsUiTest {
             preferences.edit().putString("theme_mode", oldTheme).commit()
         }
     }
+
+
+    @Test fun restoredRecordsAndNotificationsRemainCorrectWhileReconciliationIsPending() {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val widgetManager = AppWidgetManager.getInstance(context)
+        fun widgetIds(receiver: Class<*>) =
+            widgetManager.getAppWidgetIds(ComponentName(context, receiver)).toList()
+        val nextUp = widgetIds(TskRWidgetReceiver::class.java)
+        val looseEnds = widgetIds(LooseEndsWidgetReceiver::class.java)
+        assertEquals(1, nextUp.size)
+        assertEquals(1, looseEnds.size)
+        assertFalse(alarms.canScheduleExactAlarms())
+        assertFalse(notifications.areNotificationsEnabled())
+        assertTrue(runBlocking { database.isFreshRestoreDestination() })
+
+        val name = "I09-Local-${SystemClock.uptimeMillis()}"
+        val resolver = context.contentResolver
+        val archive = runBlocking {
+            val source = Room.inMemoryDatabaseBuilder(context, ReminderDatabase::class.java)
+                .addCallback(ReminderDatabase.ALARM_SCHEMA_CALLBACK).build()
+            try {
+                source.populateExportFixture()
+                val snapshot = futureRecoveryFixture(source.readBackupSnapshot())
+                (BackupArchiveCodec().encodeStandard(snapshot) as BackupResult.Success).value
+            } finally {
+                source.close()
+            }
+        }
+        val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.tskrbackup")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        val sql = database.openHelper.writableDatabase
+        fun releaseFailure() = sql.execSQL("DROP TRIGGER IF EXISTS i09_hold_alarm_reconciliation")
+
+        val handled = AlarmIdentity("occurrence", "bkp-occ", AlarmPurpose.DUE)
+        val eligible = AlarmIdentity("occurrence", "i04-point", AlarmPurpose.DUE)
+        val unscheduled = AlarmIdentity("occurrence", "bkp-loose", AlarmPurpose.DUE)
+        fun assertAlarmEvidence() = runBlocking {
+            val receipt = checkNotNull(database.alarmDao().state(handled.kind, handled.ownerId))
+            assertEquals(handled.purpose.bit, receipt.published and handled.purpose.bit)
+            assertTrue(notifications.activeNotifications.none { it.tag == ReminderScheduler.notificationTag(handled) })
+            assertNull(alarmToken(handled))
+            assertNull(alarmToken(unscheduled))
+            assertNotNull(alarmToken(eligible))
+        }
+
+        try {
+            checkNotNull(resolver.openOutputStream(document)).use { it.write(archive) }
+            resolver.update(document, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            // Fail the real scheduler's durable acknowledgement after the recovery transaction.
+            sql.execSQL("""
+                CREATE TRIGGER i09_hold_alarm_reconciliation
+                BEFORE UPDATE OF dirty ON alarm_state
+                WHEN NEW.dirty = 0 AND NEW.kind = 'occurrence' AND NEW.ownerId = 'i04-point'
+                BEGIN SELECT RAISE(ABORT, 'I-09 synthetic reconciliation failure'); END
+            """.trimIndent())
+            launch().use {
+                openBackup()
+                press("Restore a backup")
+                open(name)
+                await("Backup validated")
+                press("Restore")
+                await("Your data is restored. Some reminders are still being set up.")
+                capture("i09-pending")
+                assertRestored()
+                runBlocking {
+                    assertEquals("i04-point", database.alarmDao().dirty(32).single().ownerId)
+                }
+                assertAlarmEvidence()
+                releaseFailure()
+
+                // Verify the fallback after the durable acknowledgement can be written again.
+                val scheduler = ReminderScheduler(context, database)
+                runBlocking {
+                    assertTrue(scheduler.drain(recover = true))
+                    assertTrue(database.alarmDao().dirty(1).isEmpty())
+                }
+                assertAlarmEvidence()
+                assertFalse(alarms.canScheduleExactAlarms())
+                assertFalse(notifications.areNotificationsEnabled())
+            }
+
+            val automation = instrumentation.uiAutomation
+            automation.executeShellCommand("cmd appops set ${context.packageName} SCHEDULE_EXACT_ALARM allow").close()
+            automation.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS").close()
+            compose.waitUntil(timeoutMillis = 15_000) {
+                alarms.canScheduleExactAlarms() && notifications.areNotificationsEnabled()
+            }
+            runBlocking {
+                ReminderScheduler(context, database).recoverOnForeground()
+                assertTrue(database.alarmDao().dirty(1).isEmpty())
+            }
+            assertRestored()
+            assertAlarmEvidence()
+            assertEquals(nextUp, widgetIds(TskRWidgetReceiver::class.java))
+            assertEquals(looseEnds, widgetIds(LooseEndsWidgetReceiver::class.java))
+        } finally {
+            releaseFailure()
+            resolver.delete(document, null, null)
+        }
+    }
+
+    private fun alarmToken(identity: AlarmIdentity): PendingIntent? = PendingIntent.getBroadcast(
+        context, 0,
+        Intent(context, AlarmReceiver::class.java).setData(identity.uri()).setAction("com.brixavier.tskr.DELIVER_ALARM_V1"),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE,
+    )
 
     private fun launch(): ActivityScenario<MainActivity> {
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
