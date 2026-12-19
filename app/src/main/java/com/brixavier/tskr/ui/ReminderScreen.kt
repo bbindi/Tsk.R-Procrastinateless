@@ -1494,6 +1494,7 @@ fun ReminderScreen(
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
     onOpenPersonalInsights: (() -> Unit)? = null,
+    onOpenBackup: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
     initialEditingReminderId: String? = null,
@@ -2339,7 +2340,8 @@ fun ReminderScreen(
                         onOpenWhatsNew = onOpenWhatsNew,
                         onOpenPrivacyOptions = onOpenPrivacyOptions,
                         onRateApp = onRateApp,
-                        onThemeModeChange = onThemeModeChange
+                        onThemeModeChange = onThemeModeChange,
+                        onOpenBackup = onOpenBackup
                     )
                 }
             }

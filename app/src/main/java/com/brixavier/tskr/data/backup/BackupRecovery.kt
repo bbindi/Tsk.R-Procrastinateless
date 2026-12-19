@@ -1,6 +1,5 @@
 package com.brixavier.tskr.data.backup
 
-import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +30,7 @@ internal data class RestorePreview(
     val workPeriods: Int,
     val historicalSessions: Int,
     val interruptedSessions: Int,
+    val protection: BackupProtection,
 )
 
 /** Instance identity binds approval to this exact preview and one fresh-install operation. */
@@ -48,6 +48,8 @@ internal sealed interface RecoveryResult {
 internal sealed interface RecoveryState {
     data object Idle : RecoveryState
     data object Reading : RecoveryState
+    data object Unlocking : RecoveryState
+    data object Validating : RecoveryState
     data class AwaitingConfirmation(val request: FreshInstallConfirmation) : RecoveryState
     data object Restoring : RecoveryState
     data object Reconciling : RecoveryState
@@ -68,11 +70,24 @@ internal class BackupRecovery(
         source: BackupSource?,
         passphrase: CharArray,
         confirm: suspend (FreshInstallConfirmation) -> FreshInstallConfirmation?,
+    ): RecoveryResult = recover(source, { passphrase.copyOf() }, false, confirm)
+
+    suspend fun recover(
+        source: BackupSource?,
+        requestPassphrase: suspend (previousError: BackupError?) -> CharArray?,
+        confirm: suspend (FreshInstallConfirmation) -> FreshInstallConfirmation?,
+    ): RecoveryResult = recover(source, requestPassphrase, true, confirm)
+
+    private suspend fun recover(
+        source: BackupSource?,
+        requestPassphrase: suspend (BackupError?) -> CharArray?,
+        retry: Boolean,
+        confirm: suspend (FreshInstallConfirmation) -> FreshInstallConfirmation?,
     ): RecoveryResult = withContext(Dispatchers.IO) {
         if (!guard.tryLock()) return@withContext RecoveryResult.AlreadyRunning
         try {
             if (source == null) return@withContext finish(RecoveryResult.Cancelled)
-            runRecovery(source, passphrase, confirm)
+            runRecovery(source, requestPassphrase, retry, confirm)
         } catch (cancelled: CancellationException) {
             // A cancellation delivered across the dispatcher boundary may arrive after the commit.
             if ((mutableState.value as? RecoveryState.Finished)?.result !is RecoveryResult.Committed) {
@@ -86,34 +101,54 @@ internal class BackupRecovery(
 
     private suspend fun runRecovery(
         source: BackupSource,
-        passphrase: CharArray,
+        requestPassphrase: suspend (BackupError?) -> CharArray?,
+        retry: Boolean,
         confirm: suspend (FreshInstallConfirmation) -> FreshInstallConfirmation?,
     ): RecoveryResult {
         val caller = checkNotNull(currentCoroutineContext()[Job])
         mutableState.value = RecoveryState.Reading
-        val snapshot = try {
-            val secret = passphrase.copyOf()
-            try {
-                val input = source.open() ?: return finish(RecoveryResult.Failed(RecoveryFailure.INPUT))
-                val decoded = input.use {
-                    withContext(Dispatchers.Default) { codec.decode(it, secret) }
-                }
-                when (decoded) {
-                    is BackupResult.Success -> decoded.value
-                    is BackupResult.Rejected -> return finish(RecoveryResult.Failed(
-                        if (decoded.error == BackupError.IO_FAILURE) RecoveryFailure.INPUT else RecoveryFailure.ARCHIVE,
-                        decoded.error,
-                    ))
-                }
-            } finally {
-                secret.fill('\u0000')
+        val loaded = try {
+            val input = source.open() ?: return finish(RecoveryResult.Failed(RecoveryFailure.INPUT))
+            when (val read = input.use(codec::read)) {
+                is BackupResult.Success -> read.value
+                is BackupResult.Rejected -> return rejectArchive(read.error)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IOException) {
+        } catch (_: Exception) {
             return finish(RecoveryResult.Failed(RecoveryFailure.INPUT))
-        } catch (_: RuntimeException) {
-            return finish(RecoveryResult.Failed(RecoveryFailure.INPUT))
+        }
+        val protection = loaded.protection
+        val snapshot = loaded.use {
+            if (protection == BackupProtection.STANDARD) {
+                mutableState.value = RecoveryState.Validating
+                when (val decoded = withContext(Dispatchers.Default) { codec.decode(loaded) }) {
+                    is BackupResult.Success -> decoded.value
+                    is BackupResult.Rejected -> return rejectArchive(decoded.error)
+                }
+            } else {
+                var prior: BackupError? = null
+                var unlocked: BackupSnapshot? = null
+                while (unlocked == null) {
+                    mutableState.value = RecoveryState.Unlocking
+                    val secret = requestPassphrase(prior) ?: return finish(RecoveryResult.Cancelled)
+                    val decoded = try {
+                        mutableState.value = RecoveryState.Validating
+                        withContext(Dispatchers.Default) { codec.decode(loaded, secret) }
+                    } finally {
+                        secret.fill('\u0000')
+                    }
+                    when (decoded) {
+                        is BackupResult.Success -> unlocked = decoded.value
+                        is BackupResult.Rejected -> {
+                            if (!retry || decoded.error != BackupError.AUTHENTICATION_FAILED &&
+                                decoded.error != BackupError.INVALID_PASSPHRASE) return rejectArchive(decoded.error)
+                            prior = decoded.error
+                        }
+                    }
+                }
+                unlocked
+            }
         }
 
         val empty = try {
@@ -124,7 +159,7 @@ internal class BackupRecovery(
             return finish(RecoveryResult.Failed(RecoveryFailure.DATABASE))
         }
         if (!empty) return finish(RecoveryResult.Failed(RecoveryFailure.NONEMPTY_DESTINATION))
-        val request = FreshInstallConfirmation(snapshot.preview())
+        val request = FreshInstallConfirmation(snapshot.preview(protection))
         mutableState.value = RecoveryState.AwaitingConfirmation(request)
         val approval = try {
             confirm(request)
@@ -157,6 +192,10 @@ internal class BackupRecovery(
         }
     }
 
+    private fun rejectArchive(error: BackupError) = finish(RecoveryResult.Failed(
+        if (error == BackupError.IO_FAILURE) RecoveryFailure.INPUT else RecoveryFailure.ARCHIVE, error,
+    ))
+
     private fun finish(result: RecoveryResult): RecoveryResult {
         mutableState.value = RecoveryState.Finished(result)
         return result
@@ -176,13 +215,13 @@ private suspend fun afterCommit(action: suspend () -> Boolean): Boolean = try {
     false
 }
 
-private fun BackupSnapshot.preview(): RestorePreview {
+private fun BackupSnapshot.preview(protection: BackupProtection): RestorePreview {
     val pending = occurrences.filter { it.status == "PENDING" }
     val periodOwners = workPeriods.mapTo(mutableSetOf()) { it.occurrenceId }
     return RestorePreview(
         createdAtMs, sourceAppVersion, sourceRoomSchema, BackupEnvelope.VERSION.toInt(), tasks.size, occurrences.size,
         pending.size, occurrences.count { it.status == "COMPLETED" },
         pending.count { it.date == null && it.id !in periodOwners },
-        plans.size, workPeriods.size, sessions.count { it.state == "ENDED" }, sessions.count { it.state != "ENDED" },
+        plans.size, workPeriods.size, sessions.count { it.state == "ENDED" }, sessions.count { it.state != "ENDED" }, protection,
     )
 }

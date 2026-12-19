@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Check
@@ -54,7 +55,8 @@ fun SettingsPage(
     onOpenWhatsNew: () -> Unit = {},
     onOpenPrivacyOptions: () -> Unit = {},
     onRateApp: () -> Unit = {},
-    onThemeModeChange: (AppThemeMode) -> Unit = {}
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    onOpenBackup: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -73,6 +75,27 @@ fun SettingsPage(
                 color = MaterialTheme.colorScheme.onBackground
             )
         )
+
+        if (onOpenBackup != null) {
+            Card(
+                onClick = onOpenBackup,
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Archive, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Backup & recovery", style = MaterialTheme.typography.titleMedium)
+                        Text("Save or restore a local copy of your commitments.",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
 
         // APPEARANCE
         SettingsSection(title = "APPEARANCE") {

@@ -102,6 +102,8 @@ import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
 import com.brixavier.tskr.sound.SoundType
+import com.brixavier.tskr.ui.BackupRecoveryScreen
+import com.brixavier.tskr.ui.BackupScreenModel
 import com.brixavier.tskr.ui.PersonalInsightsScreen
 import com.brixavier.tskr.ui.PlanDetailScreen
 import com.brixavier.tskr.ui.PlanFilter
@@ -138,6 +140,8 @@ class MainActivity : ComponentActivity() {
         const val ACTIVITY_START_ROUTE = "start-task"
         const val EXTRA_OPEN_REMINDER_ID = "EXTRA_OPEN_REMINDER_ID"
     }
+
+    private val backupScreenModel: BackupScreenModel by viewModels()
 
     private val reminderBloc: ReminderBloc by viewModels {
         ReminderViewModelFactory(
@@ -438,6 +442,7 @@ class MainActivity : ComponentActivity() {
                         var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
                         var showPersonalInsights by rememberSaveable { mutableStateOf(false) }
+                        var showBackup by rememberSaveable { mutableStateOf(false) }
                         var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
@@ -681,10 +686,11 @@ class MainActivity : ComponentActivity() {
                                     .padding(paddingValues)
                             ) {
                                 val density = LocalDensity.current
-                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId, showPersonalInsights) {
+                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId, showPersonalInsights, showBackup) {
                                     when {
                                         selectedUiItem != null -> "reminder_detail_${selectedUiItem.occurrenceId}"
                                         selectedPlanId != null -> "plan_detail_${selectedPlanId}"
+                                        showBackup -> "backup_recovery"
                                         showPersonalInsights -> "personal_insights"
                                         else -> "main"
                                     }
@@ -777,6 +783,15 @@ class MainActivity : ComponentActivity() {
                                             onOpenOccurrence = { selectedReminderId = it },
                                             onBack = { selectedPlanId = null }
                                         )
+                                    } else if (targetKey == "backup_recovery") {
+                                        BackupRecoveryScreen(
+                                            model = backupScreenModel,
+                                            onBack = { showBackup = false },
+                                            onHome = {
+                                                activeTab = Screen.Home
+                                                showBackup = false
+                                            }
+                                        )
                                     } else if (targetKey == "personal_insights") {
                                         val database = remember { ReminderDatabase.getDatabase(applicationContext) }
                                         val insightsChanges = remember(database) {
@@ -800,6 +815,10 @@ class MainActivity : ComponentActivity() {
                                             personalityEngine = personalityEngine,
                                             unscheduledTasks = unscheduled,
                                             onOpenPersonalInsights = { showPersonalInsights = true },
+                                            onOpenBackup = {
+                                                activeTab = Screen.Settings
+                                                showBackup = true
+                                            },
                                             taskFilter = taskFilter,
                                             onTaskFilterSelected = { taskFilter = it },
                                             onQuickCapture = reminderBloc::openQuickCapture,

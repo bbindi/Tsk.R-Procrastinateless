@@ -61,23 +61,29 @@ internal class BackupExport(
     private val mutableState = MutableStateFlow<BackupExportState>(BackupExportState.Running(BackupExportPhase.IDLE))
     val state = mutableState.asStateFlow()
 
+    suspend fun export(passphrase: CharArray, chooseDestination: suspend (String) -> BackupDestination?) =
+        export(BackupProtection.PASSWORD_PROTECTED, passphrase, chooseDestination)
+
     suspend fun export(
-        passphrase: CharArray,
+        protection: BackupProtection,
+        passphrase: CharArray? = null,
         chooseDestination: suspend (filename: String) -> BackupDestination?,
     ): BackupExportResult = withContext(Dispatchers.IO) {
         if (!guard.tryLock()) return@withContext BackupExportResult.AlreadyRunning
         try {
-            runExport(passphrase, chooseDestination)
+            runExport(protection, passphrase, chooseDestination)
         } finally {
             guard.unlock()
         }
     }
 
     private suspend fun runExport(
-        passphrase: CharArray,
+        protection: BackupProtection,
+        passphrase: CharArray?,
         chooseDestination: suspend (String) -> BackupDestination?,
     ): BackupExportResult {
         var staging: EncryptedStaging? = null
+        var inMemory: ByteArray? = null
         var destination: BackupDestination? = null
         var result: BackupExportResult? = null
         var cancellation: CancellationException? = null
@@ -87,35 +93,52 @@ internal class BackupExport(
         setPhase(BackupExportPhase.PREPARING)
         try {
             step = BackupExportError.STAGING
-            EncryptedStaging.prepare(stagingDirectory)
-            val secret = passphrase.copyOf()
+            if (protection == BackupProtection.PASSWORD_PROTECTED) EncryptedStaging.prepare(stagingDirectory)
+            val secret = passphrase?.copyOf()
             val expectedDigest: ByteArray
             val archiveBytes: Long
             try {
-                checkPassphrase(secret)
+                if (protection == BackupProtection.PASSWORD_PROTECTED) {
+                    if (secret == null) throw BackupRejected(BackupError.INVALID_PASSPHRASE)
+                    checkPassphrase(secret)
+                }
                 step = BackupExportError.SNAPSHOT
                 setPhase(BackupExportPhase.CAPTURING)
                 val snapshot = readSnapshot()
                 step = BackupExportError.ARCHIVE
-                setPhase(BackupExportPhase.ENCRYPTING)
-                val encrypted = withContext(Dispatchers.Default) { codec.encode(snapshot, secret).valueOrReject() }
-                step = BackupExportError.STAGING
-                if (stagingDirectory.usableSpace < encrypted.size.toLong()) {
-                    throw ExportRejected(BackupExportError.STAGING_SPACE)
-                }
-                val staged = EncryptedStaging.create(stagingDirectory).also { staging = it }
-                staged.write(encrypted)
-                archiveBytes = encrypted.size.toLong()
-                setPhase(BackupExportPhase.VERIFYING)
-                expectedDigest = withContext(Dispatchers.Default) {
-                    val digest = sha256()
-                    DigestInputStream(FileInputStream(staged.ready), digest).use {
-                        backupCheck(codec.decode(it, secret).valueOrReject() == snapshot, BackupError.CORRUPT_ARCHIVE)
+                if (protection == BackupProtection.STANDARD) {
+                    setPhase(BackupExportPhase.VERIFYING)
+                    expectedDigest = withContext(Dispatchers.Default) {
+                        val bytes = codec.encodeStandard(snapshot).valueOrReject().also { inMemory = it }
+                        backupCheck(codec.decodeStandard(bytes.inputStream()).valueOrReject() == snapshot,
+                            BackupError.CORRUPT_ARCHIVE)
+                        sha256().digest(bytes)
                     }
-                    digest.digest()
+                    archiveBytes = checkNotNull(inMemory).size.toLong()
+                } else {
+                    setPhase(BackupExportPhase.ENCRYPTING)
+                    val encrypted = withContext(Dispatchers.Default) {
+                        codec.encode(snapshot, checkNotNull(secret)).valueOrReject()
+                    }
+                    step = BackupExportError.STAGING
+                    if (stagingDirectory.usableSpace < encrypted.size.toLong()) {
+                        throw ExportRejected(BackupExportError.STAGING_SPACE)
+                    }
+                    val staged = EncryptedStaging.create(stagingDirectory).also { staging = it }
+                    staged.write(encrypted)
+                    archiveBytes = encrypted.size.toLong()
+                    setPhase(BackupExportPhase.VERIFYING)
+                    expectedDigest = withContext(Dispatchers.Default) {
+                        val digest = sha256()
+                        DigestInputStream(FileInputStream(staged.ready), digest).use {
+                            backupCheck(codec.decode(it, checkNotNull(secret)).valueOrReject() == snapshot,
+                                BackupError.CORRUPT_ARCHIVE)
+                        }
+                        digest.digest()
+                    }
                 }
             } finally {
-                secret.fill('\u0000')
+                secret?.fill('\u0000')
             }
             currentCoroutineContext().ensureActive()
             setPhase(BackupExportPhase.SAVING)
@@ -130,7 +153,7 @@ internal class BackupExport(
                 val output = destination.openOutput() ?: throw ExportRejected(BackupExportError.DESTINATION_UNAVAILABLE)
                 step = BackupExportError.DESTINATION_WRITE
                 output.use {
-                    FileInputStream(checkNotNull(staging).ready).use { input ->
+                    (inMemory?.inputStream() ?: FileInputStream(checkNotNull(staging).ready)).use { input ->
                         val actualDigest = transfer(input, it, archiveBytes, step)
                         exportCheck(MessageDigest.isEqual(expectedDigest, actualDigest), step)
                     }
@@ -160,6 +183,7 @@ internal class BackupExport(
         } catch (_: RuntimeException) {
             result = BackupExportResult.Failed(step)
         } finally {
+            inMemory?.fill(0)
             val destinationRemains = selectionPending || (!committed && destination?.let {
                 !cleanup(it::discardNewDocument)
             } == true)
