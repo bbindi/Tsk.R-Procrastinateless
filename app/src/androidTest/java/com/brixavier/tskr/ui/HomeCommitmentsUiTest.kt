@@ -53,6 +53,7 @@ class HomeCommitmentsUiTest {
             compose.onNodeWithText("Loose Ends").assertDoesNotExist()
             clickDescription("Tasks")
             await(hasText("Task Library"))
+            click("All (0)")
             click("Active (0)")
             clickDescription("Home")
 
@@ -105,7 +106,7 @@ class HomeCommitmentsUiTest {
             compose.onNodeWithText("3 outstanding commitments").assertExists()
             reviewAboveNavigation().performTouchInput { click() }
             await(hasText("Task Library"))
-            compose.onNodeWithText("Unscheduled (3)").assertIsSelected()
+            compose.onNodeWithText("Unscheduled (3)").assertIsDisplayed()
             click("F-03 Exact edit")
             await(hasText("Task Details"))
             compose.onNodeWithText("Schedule task").performScrollTo().performClick()
@@ -124,7 +125,7 @@ class HomeCommitmentsUiTest {
             assertFalse(scheduled.notify7Days || scheduled.notify24Hours || scheduled.notifyDueNow)
             clickDescription("Back")
             await(hasText("Unscheduled (2)"))
-            compose.onNodeWithText("Unscheduled (2)").assertIsSelected()
+            compose.onNodeWithText("Unscheduled (2)").assertIsDisplayed()
             compose.onNodeWithText("F-03 Exact edit").assertDoesNotExist()
             clickDescription("Home")
             scrollHomeTo("Loose Ends")
@@ -132,9 +133,7 @@ class HomeCommitmentsUiTest {
 
             reviewAboveNavigation().performTouchInput { click() }
             await(hasText("Task Library"))
-            val completion = hasContentDescription("Toggle completion") and
-                hasAnyAncestor(hasText(second.title) and hasClickAction())
-            compose.onNode(completion).performClick()
+            clickDescription("Complete ${second.title}")
             await(hasText("Unscheduled (1)"))
             assertTrue(runBlocking { dao.getOccurrenceById(second.occurrenceId)?.isCompleted() == true })
             click(duplicate.title)
@@ -176,7 +175,7 @@ class HomeCommitmentsUiTest {
             captureScreen("compact")
             review.performTouchInput { click() }
             await(hasText("Task Library"))
-            compose.onNodeWithText(localizedFilter).assertIsSelected()
+            compose.onNodeWithText(localizedFilter).assertIsDisplayed()
             click(longTitle)
             await(hasText("Task Details"))
             compose.onNodeWithText(longTitle).assertExists()

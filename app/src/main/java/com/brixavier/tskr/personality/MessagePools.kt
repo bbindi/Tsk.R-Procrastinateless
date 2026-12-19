@@ -15,6 +15,7 @@ object MessagePools {
     const val TASK_DELETED = "task_deleted"
     const val TASK_RESTORED = "task_restored"
     const val TASK_APPROACHING = "task_approaching"
+    const val TASK_PERIOD_IN_PROGRESS = "task_period_in_progress"
     const val TASK_DUE_NORMAL = "task_due_normal"
     const val TASK_DUE_IMPORTANT = "task_due_important"
     const val TASK_OVERDUE_EARLY = "task_overdue_early"
@@ -122,6 +123,10 @@ object MessagePools {
             "Welcome back to the active roster, little task.",
             "Task resurrected. Hope you are ready this time. 🚀",
             "Restored. I knew you couldn't stay away."
+        ),
+        TASK_PERIOD_IN_PROGRESS to listOf(
+            "The window's open. Pick a small step and make it count.",
+            "You're inside the Work Period. A little progress still counts."
         ),
         TASK_APPROACHING to listOf(
             "Just a heads up, this is coming for you soon.",

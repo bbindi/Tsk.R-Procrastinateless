@@ -76,6 +76,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.*
 import com.brixavier.tskr.ad.AdConsentManager
@@ -453,6 +454,15 @@ class MainActivity : ComponentActivity() {
                         var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
                         var strictWidgetOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
+                        var taskSearch by rememberSaveable { mutableStateOf("") }
+                        val taskListState = rememberLazyListState()
+                        var libraryDetails by rememberSaveable { mutableStateOf(false) }
+                        var returnToLibraryTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+
+                        fun openTaskDetails(id: String?, fromLibrary: Boolean = false) {
+                            selectedReminderId = id
+                            libraryDetails = fromLibrary
+                        }
                         val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
                         val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
@@ -546,7 +556,7 @@ class MainActivity : ComponentActivity() {
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
                                     if (activeTab == Screen.Insights) activeTab = Screen.Home
-                                    selectedReminderId = delivery.identity.ownerId
+                                    openTaskDetails(delivery.identity.ownerId)
                                     scheduleAlert = delivery.takeIf { route == "snooze-period" }
                                     startPromptId = null
                                 }
@@ -558,7 +568,7 @@ class MainActivity : ComponentActivity() {
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
                                     if (activeTab == Screen.Insights) activeTab = Screen.Home
-                                    selectedReminderId = delivery.identity.ownerId
+                                    openTaskDetails(delivery.identity.ownerId)
                                     if (route == ACTIVITY_START_ROUTE) {
                                         startPromptId = delivery.identity.ownerId
                                         scheduleAlert = null
@@ -571,7 +581,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 request.getStringExtra(EXTRA_OPEN_REMINDER_ID)?.let {
                                     if (activeTab == Screen.Insights) activeTab = Screen.Home
-                                    selectedReminderId = it
+                                    openTaskDetails(it)
                                     request.removeExtra(EXTRA_OPEN_REMINDER_ID)
                                 }
                             }
@@ -583,7 +593,7 @@ class MainActivity : ComponentActivity() {
                             }
                             if (activeTab == Screen.Insights) activeTab = Screen.Home
                             strictWidgetOccurrence = exact
-                            selectedReminderId = exact
+                            openTaskDetails(exact)
                             selectedPlanId = null
                             startPromptId = null
                             scheduleAlert = null
@@ -725,8 +735,9 @@ class MainActivity : ComponentActivity() {
                                             plans = state?.plans.orEmpty(),
                                             onEditTask = { templateId ->
                                                 returnToPlanIdAfterTaskSheet = selectedPlanId
+                                                returnToLibraryTaskId = templateId.takeIf { libraryDetails }
                                                 selectedPlanId = null
-                                                selectedReminderId = null
+                                                openTaskDetails(null)
                                                 taskPreselectedReminderId = templateId
                                                 taskPreselectedOccurrenceId = selectedUiItem.occurrenceId
                                                 initialSheetShow = true
@@ -759,7 +770,7 @@ class MainActivity : ComponentActivity() {
                                             onBack = {
                                                 startPromptId = null
                                                 scheduleAlert = null
-                                                selectedReminderId = null
+                                                openTaskDetails(null)
                                             }
                                         )
                                     } else if (targetKey.startsWith("plan_detail_") && selectedPlanId != null) {
@@ -777,8 +788,8 @@ class MainActivity : ComponentActivity() {
                                                 taskPreselectedPlanId = planId
                                                 initialSheetShow = true
                                             },
-                                            onReminderClick = { selectedReminderId = it.id },
-                                            onOpenOccurrence = { selectedReminderId = it },
+                                            onReminderClick = { openTaskDetails(it.id) },
+                                            onOpenOccurrence = { openTaskDetails(it) },
                                             onBack = { selectedPlanId = null }
                                         )
                                     } else if (targetKey == "backup_recovery") {
@@ -790,7 +801,7 @@ class MainActivity : ComponentActivity() {
                                                 showBackup = false
                                             }
                                         )
-                                    } else {
+                                    } else if (targetKey == "main") {
                                         ReminderScreen(
                                             state = state,
                                             personalityEngine = personalityEngine,
@@ -819,7 +830,22 @@ class MainActivity : ComponentActivity() {
                                                 showBackup = true
                                             },
                                             taskFilter = taskFilter,
-                                            onTaskFilterSelected = { taskFilter = it },
+                                            onTaskFilterSelected = {
+                                                if (taskFilter != it) {
+                                                    taskFilter = it
+                                                    taskListState.requestScrollToItem(0)
+                                                }
+                                            },
+                                            taskSearch = taskSearch,
+                                            onTaskSearchChange = {
+                                                taskSearch = it
+                                                taskListState.requestScrollToItem(0)
+                                            },
+                                            taskListState = taskListState,
+                                            onOpenLibraryTask = {
+                                                strictWidgetOccurrence = null
+                                                openTaskDetails(it, fromLibrary = true)
+                                            },
                                             onQuickCapture = reminderBloc::openQuickCapture,
                                             adManager = adManager,
                                             initialScreen = activeTab,
@@ -860,8 +886,8 @@ class MainActivity : ComponentActivity() {
                                                 sharedPref.edit { putString("theme_mode", newMode.name) }
                                                 currentThemeMode = newMode
                                             },
-                                            onReminderClick = { reminder -> selectedReminderId = reminder.id },
-                                            onOpenOccurrence = { selectedReminderId = it },
+                                            onReminderClick = { reminder -> openTaskDetails(reminder.id) },
+                                            onOpenOccurrence = { openTaskDetails(it) },
                                             observeCalendarPeriods = reminderBloc::observeCalendarPeriods,
                                             calendarDate = calendarDate,
                                             calendarMode = calendarMode,
@@ -871,17 +897,32 @@ class MainActivity : ComponentActivity() {
                                             onPlanClick = { planId -> selectedPlanId = planId },
                                             selectedPlanFilter = selectedPlanFilter,
                                             onPlanFilterSelected = { filter -> selectedPlanFilter = filter },
-                                            onTabSelected = { screen -> activeTab = screen },
+                                            onTabSelected = { screen ->
+                                                if (activeTab == Screen.Tasks && screen != Screen.Tasks) {
+                                                    taskSearch = ""
+                                                    taskListState.requestScrollToItem(0)
+                                                }
+                                                activeTab = screen
+                                            },
                                             onEvent = { event ->
                                                 reminderBloc.onEvent(event)
                                             },
                                             onSheetClosed = {
+                                                val libraryTask = returnToLibraryTaskId
+                                                val editedOccurrence = taskPreselectedOccurrenceId
                                                 initialSheetShow = false
                                                 taskPreselectedPlanId = null
                                                 taskPreselectedReminderId = null
                                                 taskPreselectedOccurrenceId = null
                                                 selectedPlanId = returnToPlanIdAfterTaskSheet
                                                 returnToPlanIdAfterTaskSheet = null
+                                                returnToLibraryTaskId = null
+                                                if (libraryTask != null && selectedReminderId == null) {
+                                                    val items = state?.uiItems.orEmpty()
+                                                    val origin = items.firstOrNull { it.occurrenceId == editedOccurrence }
+                                                        ?: items.firstOrNull { it.templateId == libraryTask }
+                                                    if (origin != null) openTaskDetails(origin.occurrenceId, fromLibrary = true)
+                                                }
                                             }
                                         )
                                     }

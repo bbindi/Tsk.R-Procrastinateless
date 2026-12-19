@@ -15,10 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.model.ReminderUiItem
 import com.brixavier.tskr.model.Plan
+import com.brixavier.tskr.model.WorkPeriodStatus
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.brixavier.tskr.personality.ActionType
@@ -26,7 +31,7 @@ import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.UrgencyLevel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReminderDetailScreen(
     item: ReminderUiItem,
@@ -48,13 +53,24 @@ fun ReminderDetailScreen(
     var showPlanPicker by remember(item.occurrenceId) { mutableStateOf(false) }
     var expectedPlanId by remember(item.occurrenceId) { mutableStateOf<String?>(null) }
 
-    val randomMotivation = remember(item.occurrenceId) {
-        val ctx = PersonalityContext(
-            actionType = ActionType.TASK_DUE,
+    val now = taskPresentationTime()
+    val point = remember(item.date, item.time) { taskLocalDateTime(item.date, item.time) }
+    val overdue = isLibraryTaskOverdue(item.isPending(), point, periodState, now)
+    val action = when {
+        item.isCompleted() -> ActionType.COMPLETION
+        item.workPeriod == null && point == null -> ActionType.UNSCHEDULED_COMMITMENTS
+        overdue -> ActionType.TASK_OVERDUE
+        periodState?.status == WorkPeriodStatus.IN_PERIOD -> ActionType.TASK_PERIOD_IN_PROGRESS
+        item.workPeriod == null && point?.atZone(now.zone)?.isAfter(now) == false -> ActionType.TASK_DUE
+        else -> ActionType.TASK_APPROACHING
+    }
+    val companionMessage = remember(item.occurrenceId, action, item.priority, item.recurrenceType, personalityEngine) {
+        personalityEngine.getMessage(PersonalityContext(
+            actionType = action,
             urgency = if (item.isImportant()) UrgencyLevel.IMPORTANT else UrgencyLevel.NORMAL,
-            isRecurring = item.isRecurring()
-        )
-        personalityEngine.getMessage(ctx).text
+            isRecurring = item.isRecurring(),
+            outstandingCommitments = if (action == ActionType.UNSCHEDULED_COMMITMENTS) 1 else 0
+        )).text
     }
 
     if (showPlanPicker) {
@@ -229,126 +245,61 @@ fun ReminderDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(scrollState)
+                .padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Urgency & Recurrence Badges Row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = item.title,
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Intentional Urgency Badge (No Emojis)
-                Surface(
-                    color = if (item.isImportant()) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (item.isImportant()) Icons.Default.NotificationsActive else Icons.Default.Check,
-                            contentDescription = null,
-                            tint = if (item.isImportant()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (item.isImportant()) "Important" else "Normal",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (item.isImportant()) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                TaskPriorityLabel(item.isImportant())
+                if (item.isCompleted()) {
+                    TaskMetadataLine(Icons.Default.CheckCircle, stringResource(R.string.task_completed))
                 }
-
                 if (item.isRecurring()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Repeat,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = item.getRecurrenceCleanName(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    TaskMetadataLine(Icons.Default.Repeat, item.getRecurrenceCleanName())
                 }
             }
 
-            // Task Title
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            // Timeline / Schedule Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                )
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarToday,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(text = item.workPeriod?.let { "Work Period" } ?: item.date ?: "Unscheduled", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val period = item.workPeriod
                     if (period != null) {
+                        TaskMetadataLine(Icons.Default.DateRange, stringResource(R.string.task_work_period), overdue)
                         WorkPeriodDetails(periodState, period, periodSchedule)
                         if (deliveryLimited && item.isPending()) {
-                            Text("Android may delay or suppress reminder notifications.", style = MaterialTheme.typography.bodySmall)
+                            Text("Android may delay or suppress reminder notifications.",
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                    } else if (item.date != null && item.time != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = item.time, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        }
-
-                        if (item.isPending()) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = getRelativeTimeSpan(item.date, item.time),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
+                        if (item.isPending()) schedulingControls()
+                    } else {
+                        val label = taskScheduleLabel(point, null, now, item.isCompleted(), overdue)
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            if (item.isPending() && item.date == null && item.time == null &&
+                                maxWidth >= 286.dp * LocalDensity.current.fontScale
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.weight(1f)) { TaskScheduleLine(label, overdue) }
+                                    schedulingControls()
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TaskScheduleLine(label, overdue)
+                                    if (item.isPending()) schedulingControls()
+                                }
                             }
                         }
                     }
@@ -391,8 +342,6 @@ fun ReminderDetailScreen(
                     }
                 }
             }
-
-            if (item.isPending()) schedulingControls()
 
             // Checklist / Steps Breakdown
             if (item.subTasksRaw.isNotBlank()) {
@@ -504,36 +453,19 @@ fun ReminderDetailScreen(
                 }
             }
 
-            // Tsk.R Companion Quote Card
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "A word from Tsk.R",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                    )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Row(
+                    Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Text(
-                            text = randomMotivation,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontStyle = FontStyle.Italic
-                            ),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Text(companionMessage, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

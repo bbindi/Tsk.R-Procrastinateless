@@ -757,6 +757,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | V3-UX | TSKR-V3-UX-03 · Personal Insights and Weekly Review assessment | ACCEPTED | Owner accepted COMPLETE WITH FINDINGS and authorized UX-04. |
 | V3-UX | TSKR-V3-UX-04 · Personal Insights and Weekly Review refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and formally closed the refinement scope. |
 | V3-UX | TSKR-V3-UX-05 · Task Library and task management assessment | ACCEPTED | Owner accepted COMPLETE WITH FINDINGS and authorized UX-06. |
+| V3-UX | TSKR-V3-UX-06 · Task Library and task management refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and closed the refinement scope. |
 | 6 | V3 production readiness | PLANNED | Applicable release acceptance checks and owner approval. |
 | V4 | Mascot | DEFERRED | Separate owner authorization. |
 
@@ -2054,6 +2055,18 @@ Primary Insights now uses the peer destination Back behavior. Weekly Progress en
 **Evidence and cleanup.** Nine emulator captures cover empty and populated lists, filtered search, no results, Unscheduled, task details, recurring deletion confirmation, Completed, and compact dark mode. Reviewed actions and dismissal paths with no task-management commits in the app. Removed synthetic files and the temporary APK, restored emulator settings and stopped Pixel_4. The roadmap assessment is the only local change. The review used the existing APK without a build or regression run.
 
 **Natural personality integration · OWNER APPROVED for the remaining V3-UX increments.** Use existing Personality Engine preferences and entitlement boundaries to offer concise, playful and supportive messages tied to actual screen state. Show contextual copy directly, with an optional subtle icon. In Task Details, remove the explanatory personality heading. Distinguish unscheduled, upcoming, overdue and completed tasks, and distinguish an empty Library, empty filter and no search matches. Preserve neutral or disabled behavior where supported and avoid repetitive card-level copy.
+
+### TSKR-V3-UX-06 · Task Library and task management refinement
+
+**Verdict · PASS WITH OBSERVATIONS, owner-accepted.** Started from UX-05 acceptance at 8cc4498a2156f60c71d03c9b14ced9d63ae9495e, verified directly on origin/v3-development. The owner closed the Task Library and Task Details UX refinement scope.
+
+The compact Task Library header retains Settings and search. An accessible dropdown keeps the selected filter visible and distinguishes six whole-Library counts from the current search result count. Cards retain canonical sort order and separate title, schedule, Plan, recurrence, notes and checklist progress. Explicit priority and overdue cues can coexist. Complete and Restore identify the task and retain 48 dp targets. Task Details places scheduling actions with the schedule and shows contextual Personality Engine copy without a heading. Saving or dismissing the Library editor returns to the originating task while it exists. Library search, filter and scroll survive the round trip. The lifecycle-aware display clock refreshes local calendar labels and overdue membership while visible and on resume. Room 22, release metadata, approved navigation, task identity, recurrence, scheduling, Activity Mode, metrics, Gemini, Free and Plus, and local Backup & Recovery remain in scope under their existing contracts. Cloud backup, accounts and synchronization remain on hold.
+
+**Focused verification.** Both debug APKs built. All 18 focused JVM tests and three targeted Android tests passed, covering local-date boundaries, Work Period precedence, personality, primary navigation, Home and Quick Capture task management, and the completed-task Restore label. The first emulator pass identified a status-bar inset and an obsolete assertion for the old completion label. Both were corrected before the final run. Pixel_4 API 35 verified all six filter totals and representative membership, one result within two overdue tasks, exact scroll bounds across editor cancellation, correct dates, context-aware unscheduled and Work Period copy, Snooze and Reschedule availability, and the recurring-delete confirmation with history preserved by its stated contract. At simulated local midnight, Tomorrow became Today while the Library stayed open. Overdue rose from zero to one at 00:01 without leaving its filter, then refreshed on resume after the clock moved back. Six emulator captures cover default light and compact dark at 360 dp and 1.3× text, including intact checklist fractions and bottom clearance. Temporary APKs and fixtures were removed and emulator clock, network and display settings restored.
+
+**Outstanding observations.** Full live TalkBack remains in release readiness, chart pluralization remains with visual consistency, and the very narrow pill fallback remains with integrated UX acceptance. The owner retained compact date formatting and minor density observations for integrated UX acceptance. UX-06 used the bounded Pixel_4 verification scope.
+
+**UX-07 owner authorization.** The next numbered increment is a read-only Task Creation and Editing UX review covering Quick Capture, the full editor and existing scheduling entry paths. Production changes require later owner approval.
 
 ## Release acceptance
 

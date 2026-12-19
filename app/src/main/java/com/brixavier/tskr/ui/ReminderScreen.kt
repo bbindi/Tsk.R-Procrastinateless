@@ -352,264 +352,6 @@ enum class TaskFilter {
 }
 
 /**
- * Tasks Page for managing active missions independently.
- */
-@Composable
-fun TasksPage(
-    state: ReminderState,
-    personalityEngine: PersonalityEngine,
-    selectedFilter: TaskFilter,
-    onFilterSelected: (TaskFilter) -> Unit,
-    unscheduledCount: Int,
-    unscheduledOccurrences: Map<String, String> = emptyMap(),
-    onOpenOccurrence: ((String) -> Unit)? = null,
-    adManager: AdManager? = null,
-    onEvent: (ReminderEvent) -> Unit,
-    onReminderClick: (Reminder) -> Unit = {},
-    onEditTemplate: (Reminder) -> Unit,
-    onOpenSettings: () -> Unit,
-    bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
-) {
-    var searchQuery by remember { mutableStateOf("") }
-
-    val canRequestAds = adManager?.canRequestAds?.collectAsState()?.value ?: false
-    val isSdkInitialized = adManager?.isInitialized?.collectAsState()?.value ?: false
-
-    val nowStr = remember {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-    }
-
-    val pendingOccMap = remember(state.pendingOccurrences) {
-        state.pendingOccurrences.associateBy { it.templateId }
-    }
-
-    val completedOccMap = remember(state.completedOccurrences) {
-        state.completedOccurrences.associateBy { it.templateId ?: it.id }
-    }
-
-    val planMap = remember(state.plans) {
-        state.plans.associateBy { it.id }
-    }
-
-    // Map active master templates to display their current pending occurrence's scheduled date/time and checklist
-    val displayReminders = remember(state.reminders, pendingOccMap) {
-        state.reminders.map { rem ->
-            val pendingOcc = pendingOccMap[rem.id]
-            if (rem.isActive && pendingOcc != null) {
-                rem.copy(
-                    date = pendingOcc.date,
-                    time = pendingOcc.time,
-                    subTasksRaw = pendingOcc.subTasksRaw
-                )
-            } else {
-                rem
-            }
-        }
-    }
-
-    val periodsByTask = (state.completedOccurrences + state.pendingOccurrences).mapNotNull { occurrence ->
-        state.workPeriods[occurrence.id]?.takeIf { it.period != null }
-            ?.let { (occurrence.templateId ?: occurrence.id) to it }
-    }.toMap()
-    fun overdue(reminder: Reminder): Boolean = reminder.isActive &&
-        (periodsByTask[reminder.id]?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
-            ?: (reminder.date != null && reminder.time != null && "${reminder.date} ${reminder.time}" < nowStr))
-    val filteredReminders = remember(displayReminders, selectedFilter, searchQuery, nowStr, planMap, completedOccMap, periodsByTask, unscheduledOccurrences) {
-        val baseList = when (selectedFilter) {
-            TaskFilter.ALL -> displayReminders
-            TaskFilter.ACTIVE -> displayReminders.filter { it.isActive }
-            TaskFilter.RECURRING -> displayReminders.filter { it.isActive && it.isRecurring() }
-            TaskFilter.COMPLETED -> displayReminders.filter { !it.isActive }
-            TaskFilter.OVERDUE -> displayReminders.filter(::overdue)
-            TaskFilter.UNSCHEDULED -> displayReminders.filter { it.id in unscheduledOccurrences }
-        }
-
-        val searchedList = if (searchQuery.isBlank()) {
-            baseList
-        } else {
-            val q = searchQuery.trim().lowercase(Locale.US)
-            baseList.filter { reminder ->
-                val planName = reminder.planId?.let { planMap[it]?.name } ?: ""
-                reminder.title.lowercase(Locale.US).contains(q) ||
-                        reminder.notes.lowercase(Locale.US).contains(q) ||
-                        reminder.subTasksRaw.lowercase(Locale.US).contains(q) ||
-                        planName.lowercase(Locale.US).contains(q)
-            }
-        }
-
-        // Sorting: Group 0 = Active Overdue, Group 1 = Active Upcoming, Group 2 = Completed
-        searchedList.sortedWith { r1, r2 ->
-            val group1 = if (!r1.isActive) 2 else if (overdue(r1)) 0 else 1
-            val group2 = if (!r2.isActive) 2 else if (overdue(r2)) 0 else 1
-
-            if (group1 != group2) {
-                return@sortedWith group1.compareTo(group2)
-            }
-
-            if (group1 == 2) {
-                // Completed group: Most recently completed first
-                val c1 = completedOccMap[r1.id]?.completedAtMs ?: 0L
-                val c2 = completedOccMap[r2.id]?.completedAtMs ?: 0L
-                if (c1 != c2) {
-                    return@sortedWith c2.compareTo(c1)
-                }
-                "${r2.date} ${r2.time}".compareTo("${r1.date} ${r1.time}")
-            } else {
-                // Active Overdue or Active Upcoming group: Important first, then earliest date/time
-                val imp1 = if (r1.isImportant()) 0 else 1
-                val imp2 = if (r2.isImportant()) 0 else 1
-                if (imp1 != imp2) {
-                    return@sortedWith imp1.compareTo(imp2)
-                }
-                "${r1.date} ${r1.time}".compareTo("${r2.date} ${r2.time}")
-            }
-        }
-    }
-
-    val noUnscheduledMessage = stringResource(R.string.unscheduled_empty)
-    val emptyMessage = remember(selectedFilter, searchQuery, filteredReminders.isEmpty(), noUnscheduledMessage) {
-        when {
-            searchQuery.isNotBlank() -> "No tasks matching \"$searchQuery\". Tsk.R checked everywhere."
-            selectedFilter == TaskFilter.UNSCHEDULED -> noUnscheduledMessage
-            selectedFilter == TaskFilter.OVERDUE -> "Zero overdue tasks! You're strictly on schedule. 🎉"
-            selectedFilter == TaskFilter.RECURRING -> "No active recurring tasks scheduled."
-            selectedFilter == TaskFilter.COMPLETED -> "No completed tasks yet. Time to get to work!"
-            selectedFilter == TaskFilter.ACTIVE -> "All active tasks completed! Take a breather or create a new mission."
-            else -> {
-                val ctx = PersonalityContext(actionType = ActionType.EMPTY_STATE, isAllCaughtUp = true)
-                personalityEngine.getMessage(ctx).text
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        TopBarHeader(
-            title = "Task Library",
-            subtitle = "Everything you asked Tsk.R to remember",
-            onOpenSettings = onOpenSettings
-        )
-
-        // M3 Expressive Search Bar
-        TextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search tasks, notes, plans...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-            trailingIcon = {
-                if (searchQuery.isNotBlank()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent
-            )
-        )
-
-        // Filter Chips Row
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(listOf(TaskFilter.ALL, TaskFilter.UNSCHEDULED, TaskFilter.ACTIVE, TaskFilter.RECURRING,
-                TaskFilter.COMPLETED, TaskFilter.OVERDUE)) { filter ->
-                val label = when (filter) {
-                    TaskFilter.ALL -> "All (${state.reminders.size})"
-                    TaskFilter.ACTIVE -> "Active (${state.reminders.count { it.isActive }})"
-                    TaskFilter.RECURRING -> "Recurring (${state.reminders.count { it.isActive && it.isRecurring() }})"
-                    TaskFilter.COMPLETED -> "Completed (${state.reminders.count { !it.isActive }})"
-                    TaskFilter.UNSCHEDULED -> stringResource(R.string.unscheduled_filter, unscheduledCount)
-                    TaskFilter.OVERDUE -> "Overdue (${state.reminders.count(::overdue)})"
-                }
-                FilterChip(
-                    selected = selectedFilter == filter,
-                    onClick = { onFilterSelected(filter) },
-                    label = { Text(label, fontWeight = FontWeight.SemiBold) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (filteredReminders.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = emptyMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            } else {
-                val adIndex = NativeAdEligibility.getTaskLibraryAdIndex(filteredReminders.size)
-                val showAd = adManager != null && NativeAdEligibility.shouldShowTaskLibraryAd(
-                    taskCount = filteredReminders.size,
-                    canRequestAds = canRequestAds,
-                    isSdkInitialized = isSdkInitialized
-                )
-
-                itemsIndexed(filteredReminders, key = { _, item -> item.id }) { index, reminder ->
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(modifier = Modifier.animateItem()) {
-                            ReminderCard(
-                                reminder = reminder,
-                                plans = state.plans,
-                                workPeriod = periodsByTask[reminder.id],
-                                onClick = {
-                                    val exact = unscheduledOccurrences[reminder.id]
-                                    if (exact != null && onOpenOccurrence != null) onOpenOccurrence(exact)
-                                    else onReminderClick(reminder)
-                                },
-                                onToggle = { isActive ->
-                                    onEvent(ReminderEvent.ToggleReminder(reminder.id, isActive))
-                                },
-                                onDelete = {
-                                    onEvent(ReminderEvent.DeleteReminder(reminder.id))
-                                }
-                            )
-                        }
-
-                        if (showAd && index == adIndex - 1 && adManager != null) {
-                            NativeAdCard(adManager = adManager)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
  * Filter modes for the Plans screen.
  */
 enum class PlanFilter {
@@ -1492,6 +1234,10 @@ fun ReminderScreen(
     initialScreen: Screen = Screen.Home,
     unscheduledTasks: List<PendingUnscheduledTask> = emptyList(),
     taskFilter: TaskFilter = TaskFilter.ALL,
+    taskSearch: String,
+    onTaskSearchChange: (String) -> Unit,
+    taskListState: androidx.compose.foundation.lazy.LazyListState,
+    onOpenLibraryTask: (String) -> Unit,
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
     insightsContent: (@Composable (showBack: Boolean, onBack: () -> Unit) -> Unit)? = null,
@@ -1927,15 +1673,13 @@ fun ReminderScreen(
                         adManager = adManager,
                         selectedFilter = taskFilter,
                         onFilterSelected = onTaskFilterSelected,
+                        searchQuery = taskSearch,
+                        onSearchChange = onTaskSearchChange,
+                        listState = taskListState,
                         unscheduledCount = unscheduledCount,
                         unscheduledOccurrences = unscheduledOccurrences,
-                        onOpenOccurrence = onOpenOccurrence,
+                        onOpenTask = onOpenLibraryTask,
                         onEvent = onEvent,
-                        onReminderClick = onReminderClick,
-                        onEditTemplate = { reminder ->
-                            editingReminderId = reminder.id
-                            showBottomSheet = true
-                        },
                         onOpenSettings = { openScreen(Screen.Settings) },
                         bottomClearance = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     )

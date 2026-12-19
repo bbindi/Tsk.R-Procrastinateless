@@ -144,6 +144,7 @@ class PersonalityEngine(
             ActionType.TASK_DELETED -> MessagePools.TASK_DELETED
             ActionType.TASK_RESTORED -> MessagePools.TASK_RESTORED
             ActionType.TASK_APPROACHING -> MessagePools.TASK_APPROACHING
+            ActionType.TASK_PERIOD_IN_PROGRESS -> MessagePools.TASK_PERIOD_IN_PROGRESS
             ActionType.TASK_DUE -> if (context.urgency == UrgencyLevel.IMPORTANT) MessagePools.TASK_DUE_IMPORTANT else MessagePools.TASK_DUE_NORMAL
             ActionType.TASK_OVERDUE -> if (context.overdueMinutes > 60) MessagePools.TASK_OVERDUE_LATE else MessagePools.TASK_OVERDUE_EARLY
             ActionType.TASK_SNOOZED -> {

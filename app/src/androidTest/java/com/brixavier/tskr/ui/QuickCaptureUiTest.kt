@@ -70,6 +70,7 @@ class QuickCaptureUiTest {
             await(hasText("Task Library"))
             await(hasText("F-02 Capture"))
             captureScreen("tasks")
+            compose.onNodeWithTag("task-library-search").performTextInput("F-02")
             details("F-02 Capture")
             clickDescription("Edit Task")
             compose.onNode(hasSetTextAction() and hasText("What needs to be done?"))
@@ -77,7 +78,8 @@ class QuickCaptureUiTest {
             compose.onNode(hasText("No Plan") and hasClickAction()).performScrollTo().performClick()
             click(plan.name)
             click("Save Changes")
-            details("F-02 Edited")
+            await(hasText("Task Details"))
+            await(hasText("F-02 Edited"))
             compose.waitUntil(8_000) {
                 runBlocking { dao.getOccurrenceById(captured.occurrenceId)?.planId == plan.id }
             }
@@ -101,14 +103,19 @@ class QuickCaptureUiTest {
             assertFalse(scheduled.notifyDueNow || scheduled.notify24Hours || scheduled.notify7Days)
             clickDescription("Back")
             await(hasText("Unscheduled (0)"))
+            await(hasTestTag("task-library-search") and hasText("F-02"))
+            await(hasText("0 matching tasks"))
 
             create("F-02 Finish")
             val finishing = awaitPending("F-02 Finish")
             openUnscheduled(1)
             await(hasText("F-02 Finish"))
-            clickDescription("Toggle completion")
+            clickDescription("Complete F-02 Finish")
             await(hasText("Unscheduled (0)"))
             assertTrue(runBlocking { dao.getOccurrenceById(finishing.occurrenceId)?.isCompleted() == true })
+            compose.onNodeWithTag("task-library-filter").performClick()
+            click("Completed (1)")
+            await(hasContentDescription("Restore F-02 Finish"))
 
             create("F-02 Delete")
             val deleting = awaitPending("F-02 Delete")
@@ -165,8 +172,11 @@ class QuickCaptureUiTest {
 
     private fun openUnscheduled(count: Int) {
         val filter = "Unscheduled ($count)"
-        if (compose.onAllNodesWithText(filter).fetchSemanticsNodes().isEmpty()) clickDescription("Tasks")
-        click(filter)
+        if (compose.onAllNodesWithTag("task-library-filter").fetchSemanticsNodes().isEmpty()) clickDescription("Tasks")
+        if (compose.onAllNodesWithText(filter).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("task-library-filter").performClick()
+            click(filter)
+        }
     }
 
     private fun details(title: String) {

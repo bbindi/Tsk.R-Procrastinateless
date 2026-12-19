@@ -79,6 +79,46 @@
     <string name="first_schedule_week">Remind me one week before</string>
     <string name="first_schedule_invalid">Choose a future local time that exists on this date.</string>
     <string name="first_schedule_failed">Couldn&#8217;t schedule this task. Check it and try again.</string>
+    <string name="task_library_title">Task Library</string>
+    <string name="task_search_hint">Search tasks, notes, plans</string>
+    <string name="task_search_clear">Clear search</string>
+    <string name="task_filter_accessibility">Filter tasks</string>
+    <string name="task_filter_all">All (%1$s)</string>
+    <string name="task_filter_active">Active (%1$s)</string>
+    <string name="task_filter_recurring">Recurring (%1$s)</string>
+    <string name="task_filter_completed">Completed (%1$s)</string>
+    <string name="task_filter_overdue">Overdue (%1$s)</string>
+    <string name="task_filter_unscheduled">Unscheduled (%1$s)</string>
+    <string name="task_filter_whole_library">Filter counts: whole Library</string>
+    <string name="task_search_empty">No matches in this filter. Try another search or filter.</string>
+    <string name="task_empty_overdue">Nothing overdue. I can take a breather.</string>
+    <string name="task_empty_recurring">No active recurring tasks.</string>
+    <string name="task_empty_completed">Nothing completed yet.</string>
+    <string name="task_empty_active">No active tasks. Take a breather.</string>
+    <string name="task_important">Important</string>
+    <string name="task_normal">Normal</string>
+    <string name="task_completed">Completed</string>
+    <string name="task_unscheduled">Unscheduled</string>
+    <string name="task_yesterday">Yesterday</string>
+    <string name="task_today">Today</string>
+    <string name="task_tomorrow">Tomorrow</string>
+    <string name="task_date_time">%1$s, %2$s</string>
+    <string name="task_overdue_date">Overdue · %1$s</string>
+    <string name="task_scheduled_date">Scheduled · %1$s</string>
+    <string name="task_period_date">Work Period · %1$s</string>
+    <string name="task_work_period">Work Period</string>
+    <string name="task_checklist_progress">%1$d/%2$d steps</string>
+    <string name="task_complete_action">Complete %1$s</string>
+    <string name="task_restore_action">Restore %1$s</string>
+    <plurals name="task_results">
+        <item quantity="one">%d task</item>
+        <item quantity="other">%d tasks</item>
+    </plurals>
+    <plurals name="task_search_results">
+        <item quantity="one">%d matching task</item>
+        <item quantity="other">%d matching tasks</item>
+    </plurals>
+
     <string name="insights_title">Personal Insights</string>
     <string name="insights_back">Back to Home</string>
     <string name="insights_today">Today</string>
