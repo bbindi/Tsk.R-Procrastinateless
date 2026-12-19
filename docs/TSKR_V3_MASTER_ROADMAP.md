@@ -753,6 +753,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 3 | TSKR-V3-P3-01 · Phase 3 Integrated Acceptance | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and formally closed Phase 3. |
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
+| V3-UX | TSKR-V3-UX-02 · Home and primary navigation refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Follow-up dispositions are recorded in the UX-02 section. |
 | 6 | V3 production readiness | PLANNED | Applicable release acceptance checks and owner approval. |
 | V4 | Mascot | DEFERRED | Separate owner authorization. |
 
@@ -1963,6 +1964,30 @@ Apply expressive styling with restraint, balanced spacing, efficient interaction
 **Owner acceptance and UX-02 approval.** UX-01 is accepted as COMPLETE WITH FINDINGS. The supplied light and dark reference governs UX-02 Home and primary navigation refinement. Approved Home order is greeting, active Activity Mode, Needs your attention, Weekly Progress, At a Glance, Loose Ends, Recurring Tasks, Plans and existing advertising. Keep canonical Home actions and reporting definitions. Approve compact, contextual Home copy, a bounded and urgency-aware attention preview, and the Quick Capture, Task reminder and Plan chooser order.
 
 The revised five-destination pill supersedes the earlier four-destination and elevated Create proposals. Home, Tasks, Plans, Calendar and Basic Personal Insights share the existing navigation, with a selected-only label, accessible selection state, width-aware expansion and an adjacent circular Create control at ordinary widths. Use a safe fallback when five 48 dp targets plus Create cannot fit. Preserve the deeper Insights routes and entitlements. Follow the supplied reference with existing theme tokens and responsive Compose layouts. UX-02 is the only implementation increment authorized.
+
+### TSKR-V3-UX-02 · Home and primary navigation refinement
+
+**Verdict · PASS WITH OBSERVATIONS. The owner accepted UX-02 and authorized its session closure.** UX-01 acceptance and the revised design approval were committed and independently verified on `origin/v3-development` at `13546ce58e8c9f6cb4a2ecb6294ba0b3ca7fcfbd`. V2 remains clean and Room remains at 22.
+
+The approved Home order is implemented. Existing occurrence data drives a three-row attention preview that reserves space for important work due today and distinguishes overdue, upcoming and Work Period states in text and iconography. Rows open the exact occurrence. Home now has its own contextual greeting through the existing Personality Engine, a labeled Activity Mode surface, compact Weekly Progress and At a Glance, and the existing Loose Ends previews and Review action. Recurring, Plans and the advertisement slot retain their established behavior. The single floating pill routes directly to Basic Personal Insights alongside the existing four destinations. The existing Advanced Insights, Weekly Review and entitlement contracts remain in place. The adjacent Create button opens Quick Capture, Task reminder and Plan in the approved order.
+
+**Verification.** Thirty focused JVM tests and three targeted Android Compose tests passed. Both debug APKs built. The Home commitments test identified repeated personality copy and passed after the greeting was separated from the existing Loose Ends pool. The selected tab's Compose semantics and Android parent node were verified after Activity recreation. Pixel_4 API 35 verified all five destinations, both Basic Insights entry points, Advanced Insights and Weekly Review, the three Create routes, exact Plan-linked long-title navigation, live timed and untimed sessions, light and dark Home, and lower content clearance. At 360 dp with 1.3× text and animations disabled, the full Calendar label was visible after a sizing correction, all five tabs retained at least 48 dp targets, and the 56 dp Create button remained adjacent without overlap. Six emulator screenshots were reviewed. The visual run was offline to suppress the debug ad validator. Synthetic fixtures and both temporary packages were removed, and emulator settings were restored. Git scope and whitespace checks passed.
+
+**Observations.** Responsive cards and existing Material colors take precedence over fitting every card into one viewport. Very narrow widths can stack Create above the pill or scroll the pill when five full targets cannot fit. That fallback, live TalkBack, check-due presentation and broader device coverage remain unverified in this increment. No full regression, routine RTL, or lint runs were performed. The owner assigned the following follow-up work.
+
+| Observation | Disposition |
+|---|---|
+| Personal Insights primary-tab Back navigation | Insights UX review |
+| Compact date formatting | Relevant screen refinements |
+| Singular/plural formatting | Visual consistency refinement |
+| Primary destination header consistency | Remaining UX reviews |
+| Very narrow navigation fallback | Integrated UX acceptance |
+| Full live TalkBack | Release readiness |
+| Live Activity Mode check-due presentation | Activity Mode UX review |
+
+**Lean Development Workflow 2.1 · ADOPTED.** Carry forward all Workflow 2.0 requirements, including single-agent sequential implementation and risk-based verification. Use separate Codex conversations for major development stages. Close each stage with a concise checkpoint handoff and start the next conversation by reading the relevant sections of this canonical roadmap. Retain the approved feature contracts, deferred workstreams and owner approval gates.
+
+**Recommended next increment · TSKR-V3-UX-03.** Review Personal Insights and Weekly Review, including Back navigation from the primary Insights tab and the existing UX-H review items. Start with a read-only review. Implementation requires owner approval.
 
 ### Owner-approved Personal Insights design review
 

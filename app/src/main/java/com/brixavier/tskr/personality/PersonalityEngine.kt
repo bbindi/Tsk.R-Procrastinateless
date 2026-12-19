@@ -130,6 +130,7 @@ class PersonalityEngine(
     private fun selectPool(context: PersonalityContext): String {
         return when (context.actionType) {
             ActionType.ONBOARDING -> MessagePools.ONBOARDING
+            ActionType.HOME_GREETING -> MessagePools.HOME_GREETING
             ActionType.TASK_CREATED -> {
                 val hour = context.timeOfDayHour
                 if (hour != null && (hour >= 22 || hour < 5)) MessagePools.TASK_CREATED_LATE_NIGHT

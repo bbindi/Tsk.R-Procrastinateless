@@ -43,7 +43,7 @@ class QuickCaptureUiTest {
         runBlocking { dao.insertPlan(plan) }
         launch().use { activity ->
             openMenu()
-            click("Task (Reminder)")
+            click("Task reminder")
             await(hasSetTextAction() and hasText("What needs to be done?"))
             compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
             await(hasContentDescription("Create"))

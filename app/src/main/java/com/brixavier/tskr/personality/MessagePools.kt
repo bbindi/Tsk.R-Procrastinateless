@@ -4,6 +4,7 @@ object MessagePools {
     const val FALLBACK_MESSAGE = "Stay focused."
 
     const val ONBOARDING = "onboarding"
+    const val HOME_GREETING = "home_greeting"
     const val TASK_CREATED = "task_created"
     const val TASK_CAPTURED = "task_captured"
     const val TASK_FIRST_SCHEDULED = "task_first_scheduled"
@@ -56,6 +57,11 @@ object MessagePools {
     const val PLAN_REOPENED = "plan_reopened"
 
     private val allPools = mapOf(
+        HOME_GREETING to listOf(
+            "One thing at a time. You've got this.",
+            "Pick one small thing. I'll keep track of the rest.",
+            "A little progress counts."
+        ),
         ONBOARDING to listOf(
             "The app that cares about your schedule more than you do. Possibly too much.",
             "Your tasks are waiting. They aren't angry, just... disappointed.",

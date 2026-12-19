@@ -441,7 +441,6 @@ class MainActivity : ComponentActivity() {
 
                         var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
-                        var showPersonalInsights by rememberSaveable { mutableStateOf(false) }
                         var showBackup by rememberSaveable { mutableStateOf(false) }
                         var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -546,7 +545,7 @@ class MainActivity : ComponentActivity() {
                                 if (delivery?.identity?.purpose?.period != null &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
-                                    showPersonalInsights = false
+                                    if (activeTab == Screen.Insights) activeTab = Screen.Home
                                     selectedReminderId = delivery.identity.ownerId
                                     scheduleAlert = delivery.takeIf { route == "snooze-period" }
                                     startPromptId = null
@@ -558,7 +557,7 @@ class MainActivity : ComponentActivity() {
                                 if (delivery?.identity?.kind == "occurrence" &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
                                 ) {
-                                    showPersonalInsights = false
+                                    if (activeTab == Screen.Insights) activeTab = Screen.Home
                                     selectedReminderId = delivery.identity.ownerId
                                     if (route == ACTIVITY_START_ROUTE) {
                                         startPromptId = delivery.identity.ownerId
@@ -571,7 +570,7 @@ class MainActivity : ComponentActivity() {
                                 request.data = null
                             } else {
                                 request.getStringExtra(EXTRA_OPEN_REMINDER_ID)?.let {
-                                    showPersonalInsights = false
+                                    if (activeTab == Screen.Insights) activeTab = Screen.Home
                                     selectedReminderId = it
                                     request.removeExtra(EXTRA_OPEN_REMINDER_ID)
                                 }
@@ -582,7 +581,7 @@ class MainActivity : ComponentActivity() {
                             val exact = (route as? WidgetCommitmentRoute.Occurrence)?.id?.takeIf { id ->
                                 reminderBloc.pendingUnscheduledTasks.first().any { it.occurrenceId == id }
                             }
-                            showPersonalInsights = false
+                            if (activeTab == Screen.Insights) activeTab = Screen.Home
                             strictWidgetOccurrence = exact
                             selectedReminderId = exact
                             selectedPlanId = null
@@ -686,12 +685,11 @@ class MainActivity : ComponentActivity() {
                                     .padding(paddingValues)
                             ) {
                                 val density = LocalDensity.current
-                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId, showPersonalInsights, showBackup) {
+                                val mainDestinationKey = remember(selectedUiItem, selectedPlanId, showBackup) {
                                     when {
                                         selectedUiItem != null -> "reminder_detail_${selectedUiItem.occurrenceId}"
                                         selectedPlanId != null -> "plan_detail_${selectedPlanId}"
                                         showBackup -> "backup_recovery"
-                                        showPersonalInsights -> "personal_insights"
                                         else -> "main"
                                     }
                                 }
@@ -792,29 +790,29 @@ class MainActivity : ComponentActivity() {
                                                 showBackup = false
                                             }
                                         )
-                                    } else if (targetKey == "personal_insights") {
-                                        val database = remember { ReminderDatabase.getDatabase(applicationContext) }
-                                        val insightsChanges = remember(database) {
-                                            merge(
-                                                database.invalidationTracker.createFlow(
-                                                    "reminders", "reminder_occurrences", "work_periods"
-                                                ).map { Unit },
-                                                reminderBloc.workPeriods.observe(
-                                                    workPeriodClockChanges(this@MainActivity, includeMinuteTicks = true)
-                                                ).map { Unit }
-                                            ).conflate()
-                                        }
-                                        PersonalInsightsScreen(
-                                            changes = insightsChanges,
-                                            loadReport = { period -> database.readPersonalInsights(period) },
-                                            onBack = { showPersonalInsights = false }
-                                        )
                                     } else {
                                         ReminderScreen(
                                             state = state,
                                             personalityEngine = personalityEngine,
                                             unscheduledTasks = unscheduled,
-                                            onOpenPersonalInsights = { showPersonalInsights = true },
+                                            insightsContent = { onBack ->
+                                                val database = remember { ReminderDatabase.getDatabase(applicationContext) }
+                                                val insightsChanges = remember(database) {
+                                                    merge(
+                                                        database.invalidationTracker.createFlow(
+                                                            "reminders", "reminder_occurrences", "work_periods"
+                                                        ).map { Unit },
+                                                        reminderBloc.workPeriods.observe(
+                                                            workPeriodClockChanges(this@MainActivity, includeMinuteTicks = true)
+                                                        ).map { Unit }
+                                                    ).conflate()
+                                                }
+                                                PersonalInsightsScreen(
+                                                    changes = insightsChanges,
+                                                    loadReport = { period -> database.readPersonalInsights(period) },
+                                                    onBack = onBack
+                                                )
+                                            },
                                             onOpenBackup = {
                                                 activeTab = Screen.Settings
                                                 showBackup = true
@@ -867,7 +865,7 @@ class MainActivity : ComponentActivity() {
                                             calendarDate = calendarDate,
                                             calendarMode = calendarMode,
                                             activeActivity = {
-                                                ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle)
+                                                ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle, dashboard = true)
                                             },
                                             onPlanClick = { planId -> selectedPlanId = planId },
                                             selectedPlanFilter = selectedPlanFilter,

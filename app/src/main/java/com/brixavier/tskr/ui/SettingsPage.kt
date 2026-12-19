@@ -56,7 +56,8 @@ fun SettingsPage(
     onOpenPrivacyOptions: () -> Unit = {},
     onRateApp: () -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit = {},
-    onOpenBackup: (() -> Unit)? = null
+    onOpenBackup: (() -> Unit)? = null,
+    bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
 ) {
     val context = LocalContext.current
 
@@ -64,7 +65,7 @@ fun SettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 100.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {

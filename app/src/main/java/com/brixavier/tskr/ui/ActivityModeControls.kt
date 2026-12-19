@@ -2,6 +2,18 @@ package com.brixavier.tskr.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -50,7 +62,8 @@ fun ActivityModeControls(
     activeTitle: String?,
     task: ReminderUiItem? = null,
     autoStart: Boolean = false,
-    onStartPromptShown: () -> Unit = {}
+    onStartPromptShown: () -> Unit = {},
+    dashboard: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     var picker by rememberSaveable(task?.occurrenceId) { mutableStateOf(false) }
@@ -103,8 +116,13 @@ fun ActivityModeControls(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (ownsActive) {
-            ActivityStatus(active, if (task == null) activeTitle else null)
-            OutlinedButton(onClick = { openSession(active.id) }, enabled = !busy) { Text("Manage activity") }
+            ActivityStatus(active, if (task == null) activeTitle else null, dashboard)
+            if (dashboard) {
+                TextButton(onClick = { openSession(active.id) }, modifier = Modifier.align(Alignment.End),
+                    enabled = !busy) { Text("Manage activity") }
+            } else {
+                OutlinedButton(onClick = { openSession(active.id) }, enabled = !busy) { Text("Manage activity") }
+            }
         } else if (task?.isPending() == true) {
             OutlinedButton(onClick = { picker = true }, enabled = !busy) { Text("Start Task") }
         }
@@ -204,7 +222,7 @@ fun ActivityModeControls(
 }
 
 @Composable
-private fun ActivityStatus(session: ActivitySession, title: String?) {
+private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: Boolean = false) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var remaining by remember(session) { mutableStateOf(session.remainingMs(ActivitySessionTime.now(context))) }
@@ -225,9 +243,48 @@ private fun ActivityStatus(session: ActivitySession, title: String?) {
         remaining == 0L -> "Check-in pending"
         else -> activityCountdownLabel(checkNotNull(remaining))
     }
-    Column {
-        if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!dashboard) {
+        Column {
+            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        val identity: @Composable (Modifier) -> Unit = { modifier ->
+            Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Timer, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text("Activity Mode", style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    if (title != null) Text(title, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        val status: @Composable () -> Unit = {
+            Column {
+                if (label.endsWith(" remaining")) {
+                    Text(label.removeSuffix(" remaining"), style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+                    Text("remaining", style = MaterialTheme.typography.bodySmall)
+                } else Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.25f) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                identity(Modifier.fillMaxWidth())
+                status()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                identity(Modifier.weight(1f))
+                Box(Modifier.widthIn(max = 112.dp)) { status() }
+            }
+        }
     }
 }
 

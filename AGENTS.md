@@ -32,6 +32,12 @@
 - Preserve reminder IDs and scheduler request-code semantics so existing alarms and notifications can be cancelled reliably.
 - Do not run destructive Git commands, delete project files, or overwrite user changes.
 
+## Lean Development Workflow 2.1
+
+- Use separate Codex conversations for major development stages and close each stage with a concise handoff tied to its checkpoint.
+- Start by reading the relevant sections of docs/TSKR_V3_MASTER_ROADMAP.md for status, approved contracts, open observations, and deferred work.
+- Retain all Workflow 2.0 requirements in the roadmap. Use one agent, work sequentially, and verify according to risk. Reuse accepted evidence and reserve broad checks for justified integrated acceptance or release milestones.
+
 ## Verification
 
 - For Kotlin/Compose or resource changes, run the narrowest relevant Gradle check; use `./gradlew :app:assembleDebug` when a full compile is appropriate.

@@ -49,7 +49,7 @@ class HomeCommitmentsUiTest {
         assertTrue(pending().isEmpty())
         runBlocking { dao.insertPlan(plan) }
         launch().use { activity ->
-            scrollHomeTo("Coming Up Next")
+            scrollHomeTo("Needs your attention")
             compose.onNodeWithText("Loose Ends").assertDoesNotExist()
             clickDescription("Tasks")
             await(hasText("Task Library"))
@@ -78,7 +78,7 @@ class HomeCommitmentsUiTest {
                 .single { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
             reviewAboveNavigation()
             captureScreen("multiple")
-            scrollHomeTo("Coming Up Next")
+            scrollHomeTo("Needs your attention")
             scrollHomeTo("Loose Ends")
             compose.onNodeWithText(message).assertExists()
 
@@ -144,7 +144,7 @@ class HomeCommitmentsUiTest {
             await(hasText("Unscheduled (0)"))
             compose.onNodeWithText("No unscheduled tasks.").assertExists()
             clickDescription("Home")
-            scrollHomeTo("Coming Up Next")
+            scrollHomeTo("Needs your attention")
             compose.onNodeWithText("Loose Ends").assertDoesNotExist()
             assertTrue(pending().isEmpty())
             assertNoScheduleSideEffects(second, duplicate)

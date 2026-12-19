@@ -85,22 +85,27 @@ internal fun HomeCommitments(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = stringResource(R.string.home_commitments),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                pluralStringResource(R.plurals.home_commitments_count, count, count),
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.home_commitments),
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        pluralStringResource(R.plurals.home_commitments_count, count, count),
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)
+                    )
+                }
+                TextButton(onClick = onReview) { Text(stringResource(R.string.home_review_commitments)) }
+            }
             Text(
                 message,
-                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -149,7 +154,6 @@ internal fun HomeCommitments(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onReview) { Text(stringResource(R.string.home_review_commitments)) }
         }
     }
 }

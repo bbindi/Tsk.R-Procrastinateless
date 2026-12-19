@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +46,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,7 +82,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,9 +91,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -152,6 +150,7 @@ enum class Screen {
     Tasks,
     Plans,
     Calendar,
+    Insights,
     Settings
 }
 
@@ -368,7 +367,8 @@ fun TasksPage(
     onEvent: (ReminderEvent) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
     onEditTemplate: (Reminder) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
 ) {
     var searchQuery by remember { mutableStateOf("") }
 
@@ -486,7 +486,7 @@ fun TasksPage(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 100.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         TopBarHeader(
@@ -632,7 +632,8 @@ fun PlansPage(
     onPlanClick: (String) -> Unit,
     onCreatePlanClick: () -> Unit,
     onEditPlanClick: (Plan) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
 ) {
     val activePlans = remember(state.plans) {
         state.plans.filter { it.isActive() }
@@ -651,7 +652,7 @@ fun PlansPage(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 100.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -1493,7 +1494,7 @@ fun ReminderScreen(
     taskFilter: TaskFilter = TaskFilter.ALL,
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
-    onOpenPersonalInsights: (() -> Unit)? = null,
+    insightsContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     onOpenBackup: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
@@ -1555,7 +1556,7 @@ fun ReminderScreen(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val planSheetState = rememberModalBottomSheetState()
 
-    var currentScreen by remember(initialScreen) { mutableStateOf(initialScreen) }
+    var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
     val unscheduledCount = unscheduledTasks.size
     val unscheduledOccurrences = remember(unscheduledTasks) {
         unscheduledTasks.associate { it.taskId to it.occurrenceId }
@@ -1570,61 +1571,44 @@ fun ReminderScreen(
         ).text
     }
 
+    fun openScreen(screen: Screen) {
+        if (screen != currentScreen) {
+            currentScreen = screen
+            onTabSelected(screen)
+        }
+    }
+
     fun openTasks(filter: TaskFilter) {
         onTaskFilterSelected(filter)
-        currentScreen = Screen.Tasks
-        onTabSelected(Screen.Tasks)
+        openScreen(Screen.Tasks)
     }
 
     val homeLazyListState = rememberLazyListState()
-    val isFabExpanded by remember {
-        derivedStateOf {
-            homeLazyListState.firstVisibleItemIndex == 0
-        }
+    BackHandler(enabled = currentScreen != Screen.Home && currentScreen != Screen.Insights) {
+        openScreen(Screen.Home)
     }
 
-    // Intercept system Back button on non-Home screens to return to Home
-    BackHandler(enabled = currentScreen != Screen.Home) {
-        currentScreen = Screen.Home
-        onTabSelected(Screen.Home)
+    val homeContext = LocalContext.current
+    val homeClockChanges = remember(homeContext) {
+        workPeriodClockChanges(homeContext, includeMinuteTicks = true).map { Clock.systemDefaultZone().instant() }
     }
-
-    // Dynamically calculate greeting based on local clock
-    val (greeting, icon) = remember {
-        val calendar = Calendar.getInstance()
-        val hour = calendar.get(Calendar.HOUR_OF_DAY)
-        when (hour) {
-            in 0..11 -> "Good morning" to "☀️"
-            in 12..16 -> "Good afternoon" to "🌤️"
-            else -> "Good evening" to "🌙"
-        }
+    val homeInstant by homeClockChanges.collectAsStateWithLifecycle(Clock.systemDefaultZone().instant())
+    val homeClock = Clock.fixed(homeInstant, java.time.ZoneId.systemDefault())
+    val hour = java.time.LocalDateTime.now(homeClock).hour
+    val greeting = when (hour) {
+        in 0..11 -> "Good morning ☀️"
+        in 12..16 -> "Good afternoon 🌤️"
+        else -> "Good evening 🌙"
     }
-
-    val periodTasks = (state.pendingOccurrences + state.completedOccurrences)
-        .filter { state.workPeriods[it.id]?.period != null }.mapTo(mutableSetOf()) { it.templateId ?: it.id }
-    val activeReminders = remember(state.reminders, periodTasks) {
-        state.reminders.filter { it.isActive && it.id !in periodTasks && it.date != null && it.time != null }.sortedBy { "${it.date} ${it.time}" }
-    }
-
-    // Daily progress calculation based on today's workload (and active overdue tasks)
-    val todayDate = remember { LocalDate.now().toString() }
-    val todaysReminders = remember(state.reminders, todayDate, periodTasks) {
-        state.reminders.filter { it.id !in periodTasks && it.date != null && it.time != null && (it.date == todayDate || (it.isActive && it.date < todayDate)) }
-    }
-    val todaysTotal = todaysReminders.size
-    val todaysActive = remember(todaysReminders) { todaysReminders.count { it.isActive } }
-    val todaysCompleted = todaysTotal - todaysActive
-    val progress = if (todaysTotal > 0) todaysCompleted.toFloat() / todaysTotal else 0f
-
-    val nextUp = activeReminders.firstOrNull()
-    val randomQuote = remember {
-        val context = PersonalityContext(actionType = ActionType.EMPTY_STATE, isAllCaughtUp = true)
-        personalityEngine.getMessage(context).text
-    }
-
-    val homeSubtitle = remember {
-        val context = PersonalityContext(actionType = ActionType.WIDGET)
-        personalityEngine.getMessage(context).text
+    val attention = remember(state.uiItems, homeClock) { homeAttentionPreview(state.uiItems, homeClock) }
+    val hasPending = state.uiItems.any { it.isPending() }
+    val hasCompletionHistory = state.completedOccurrences.isNotEmpty()
+    val homeSubtitle = rememberSaveable(hasPending, hasCompletionHistory) {
+        personalityEngine.getMessage(PersonalityContext(
+            actionType = if (hasPending) ActionType.HOME_GREETING else ActionType.EMPTY_STATE,
+            intensity = PersonalityIntensity.FRIENDLY,
+            isAllCaughtUp = !hasPending && hasCompletionHistory
+        )).text
     }
 
     var floatingControlsHeightPx by remember { mutableIntStateOf(0) }
@@ -1658,320 +1642,51 @@ fun ReminderScreen(
                             top = 16.dp,
                             bottom = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
                             .animateContentSize()
                             .testTag("home-dashboard")
                     ) {
-                        // 1. Centered Header & Greeting
-                        item {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                IconButton(
-                                    onClick = { currentScreen = Screen.Settings },
-                                    modifier = Modifier.align(Alignment.CenterEnd)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = "Settings",
-                                        tint = MaterialTheme.colorScheme.onBackground
-                                    )
-                                }
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Tsk.R: Procrastinateless",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "$greeting $icon",
-                                        style = MaterialTheme.typography.headlineLarge.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        ),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = homeSubtitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 24.dp)
-                                    )
-
-                                    if (state.streak > 0) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primaryContainer,
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.LocalFireDepartment,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = "${state.streak} DAY STREAK",
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        item("home-greeting") {
+                            HomeGreeting(greeting, homeSubtitle, state.streak) { openScreen(Screen.Settings) }
                         }
 
-                        if (state.activeSession != null) item {
+                        if (state.activeSession != null) item("home-activity") {
+                            val colors = MaterialTheme.colorScheme
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
+                                shape = RoundedCornerShape(20.dp),
+                                color = colors.primary.copy(alpha = 0.12f).compositeOver(colors.surfaceContainerHigh),
+                                contentColor = colors.onSurface
                             ) {
-                                Box(Modifier.fillMaxWidth().padding(16.dp)) { activeActivity() }
-                            }
-                        }
-                        // 2. Weekly Progress Card (Hero Container)
-                        item {
-                            val wp = state.weeklyProgress
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(28.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Weekly Progress",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = "${wp.progressPercent}%",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    val animatedWpProgress by animateFloatAsState(
-                                        targetValue = wp.progressRatio,
-                                        animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard),
-                                        label = "WeeklyProgressAnimation"
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { animatedWpProgress },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(4.dp)),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
-                                    )
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-
-                                    Text(
-                                        text = if (wp.totalScheduledCount > 0) {
-                                            "${wp.completedCount} of ${wp.totalScheduledCount} scheduled tasks completed this week"
-                                        } else {
-                                            "No tasks scheduled for this week."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                    )
-                                    if (onOpenPersonalInsights != null) {
-                                        TextButton(onClick = onOpenPersonalInsights) {
-                                            Text(stringResource(R.string.insights_title))
-                                        }
-                                    }
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                    activeActivity()
                                 }
                             }
                         }
 
-                        // 3. At a Glance Summary Cards (Shortcuts)
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "At a Glance",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                                    )
-                                )
-
-                                val pendingCount = state.uiItems.count { it.isPending() }
-                                val recurringCount = state.reminders.count { it.isRecurring() && it.isActive }
-                                val activePlansCount = state.plans.count { it.isActive() }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    // Pending Card Shortcut
-                                    Surface(
-                                        onClick = {
-                                            openTasks(TaskFilter.ACTIVE)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.TaskAlt,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "$pendingCount",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = "Pending",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    // Recurring Card Shortcut
-                                    Surface(
-                                        onClick = {
-                                            openTasks(TaskFilter.RECURRING)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Repeat,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "$recurringCount",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = "Recurring",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    // Active Plans Shortcut
-                                    Surface(
-                                        onClick = { currentScreen = Screen.Plans },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Flag,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "$activePlansCount",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = "Plans",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
+                        item("home-attention") {
+                            HomeAttention(attention, homeClock, onViewAll = { openTasks(TaskFilter.ACTIVE) }) { task ->
+                                if (onOpenOccurrence != null) onOpenOccurrence(task.occurrenceId)
+                                else state.reminders.firstOrNull { it.id == (task.templateId ?: task.occurrenceId) }
+                                    ?.let(onReminderClick)
                             }
+                        }
+
+                        item("home-weekly-progress") {
+                            HomeWeeklyProgress(state.weeklyProgress, insightsContent?.let { { openScreen(Screen.Insights) } })
+                        }
+
+                        item("home-overview") {
+                            HomeOverview(
+                                pending = state.uiItems.count { it.isPending() },
+                                recurring = state.reminders.count { it.isRecurring() && it.isActive },
+                                plans = state.plans.count { it.isActive() },
+                                onPending = { openTasks(TaskFilter.ACTIVE) },
+                                onRecurring = { openTasks(TaskFilter.RECURRING) },
+                                onPlans = { openScreen(Screen.Plans) }
+                            )
                         }
 
                         if (unscheduledCount > 0 && onOpenOccurrence != null) {
@@ -1986,85 +1701,6 @@ fun ReminderScreen(
                             }
                         }
 
-                        // 4. Coming Up Next Section
-                        val upcomingItems = state.uiItems.filter { it.isPending() &&
-                            (it.workPeriod != null || it.date != null && it.time != null) }.take(2)
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Coming Up Next",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                                    )
-                                )
-
-                                if (upcomingItems.isNotEmpty()) {
-                                    upcomingItems.forEach { item ->
-                                        Surface(
-                                            onClick = {
-                                                if (onOpenOccurrence != null) {
-                                                    onOpenOccurrence(item.occurrenceId)
-                                                } else {
-                                                    state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
-                                                        ?.let(onReminderClick)
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (item.isImportant()) Icons.Default.NotificationsActive else Icons.Default.Schedule,
-                                                    contentDescription = null,
-                                                    tint = if (item.isImportant()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = item.title,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = item.workPeriod?.let(::workPeriodLabel)
-                                                            ?: getRelativeTimeSpan(item.date, item.time),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Icon(
-                                                    imageVector = Icons.Default.ChevronRight,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text(
-                                        text = "No upcoming tasks right now.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                        modifier = Modifier.padding(vertical = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // 5. Recurring Tasks Section
                         val recurringItems = state.uiItems.filter { it.isRecurring() && it.isPending() }.take(2)
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2172,7 +1808,7 @@ fun ReminderScreen(
                                         )
                                     )
                                     TextButton(
-                                        onClick = { currentScreen = Screen.Plans },
+                                        onClick = { openScreen(Screen.Plans) },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
                                         Text("See All")
@@ -2186,7 +1822,7 @@ fun ReminderScreen(
                                         val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
 
                                         Surface(
-                                            onClick = { currentScreen = Screen.Plans },
+                                            onClick = { openScreen(Screen.Plans) },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(vertical = 4.dp),
@@ -2272,7 +1908,7 @@ fun ReminderScreen(
                             }
                         }
 
-                        // 7. Single Native Ad Placement on Dashboard (Placed after Plans section at bottom of main content)
+                        // The dashboard's existing ad slot stays after Plans.
                         if (adManager != null && NativeAdEligibility.shouldShowDashboardAd(canRequestAds, isSdkInitialized)) {
                             item {
                                 NativeAdCard(adManager = adManager)
@@ -2296,7 +1932,8 @@ fun ReminderScreen(
                             editingReminderId = reminder.id
                             showBottomSheet = true
                         },
-                        onOpenSettings = { currentScreen = Screen.Settings }
+                        onOpenSettings = { openScreen(Screen.Settings) },
+                        bottomClearance = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     )
                 }
                 Screen.Plans -> {
@@ -2315,15 +1952,21 @@ fun ReminderScreen(
                             editingPlan = plan
                             showPlanSheet = true
                         },
-                        onOpenSettings = { currentScreen = Screen.Settings }
+                        onOpenSettings = { openScreen(Screen.Settings) },
+                        bottomClearance = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     )
                 }
                 Screen.Calendar -> {
                     CalendarPage(state = state, personalityEngine = personalityEngine, onEvent = onEvent,
                         onReminderClick = onReminderClick, onOpenOccurrence = onOpenOccurrence,
-                        onOpenSettings = { currentScreen = Screen.Settings }, observePeriods = observeCalendarPeriods,
+                        onOpenSettings = { openScreen(Screen.Settings) }, observePeriods = observeCalendarPeriods,
                         floatingControlsHeight = floatingControlsHeight,
                         calendarDate = calendarDate, calendarMode = calendarMode)
+                }
+                Screen.Insights -> {
+                    Box(Modifier.fillMaxSize().padding(bottom = floatingControlsHeight)) {
+                        insightsContent?.invoke { openScreen(Screen.Home) }
+                    }
                 }
                 Screen.Settings -> {
                     SettingsPage(
@@ -2341,330 +1984,59 @@ fun ReminderScreen(
                         onOpenPrivacyOptions = onOpenPrivacyOptions,
                         onRateApp = onRateApp,
                         onThemeModeChange = onThemeModeChange,
-                        onOpenBackup = onOpenBackup
+                        onOpenBackup = onOpenBackup,
+                        bottomClearance = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     )
                 }
             }
             }
 
-            // V1-inspired Pill Navigation Bar + Universal "+" Action Button
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = floatingControlsBottomMargin, start = 16.dp, end = 16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.wrapContentSize()
-                        .onSizeChanged { floatingControlsHeightPx = it.height }
-                        .testTag("floating-navigation")
-                ) {
-                    // Refined Floating Navigation Pill
-                    Surface(
-                        modifier = Modifier
-                            .height(64.dp)
-                            .shadow(8.dp, CircleShape),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        tonalElevation = 4.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp)
-                                .fillMaxHeight(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val navigationItems = listOf(
-                                Triple(Screen.Home, Icons.Default.Home, "Home"),
-                                Triple(Screen.Tasks, Icons.Default.CheckCircle, "Tasks"),
-                                Triple(Screen.Plans, Icons.Default.Flag, "Plans"),
-                                Triple(Screen.Calendar, Icons.Default.CalendarToday, "Calendar")
-                            )
-
-                            val tabAnimatable = remember { Animatable(1f) }
-                            var previousScreen by remember { mutableStateOf(currentScreen) }
-                            val density = LocalDensity.current
-                            val arcHeightPx = with(density) { 12.dp.toPx() }
-
-                            LaunchedEffect(currentScreen) {
-                                if (previousScreen != currentScreen) {
-                                    tabAnimatable.snapTo(0f)
-                                    tabAnimatable.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard)
-                                    )
-                                    previousScreen = currentScreen
-                                }
-                            }
-
-                            navigationItems.forEach { (screen, icon, label) ->
-                                val selected = currentScreen == screen
-                                val animatedContainerColor by animateColorAsState(
-                                    targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                    label = "nav_container"
-                                )
-                                val animatedIconColor by animateColorAsState(
-                                    targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    label = "nav_icon"
-                                )
-
-                                val t = if (selected) tabAnimatable.value else 1f
-                                val arcY = -4f * arcHeightPx * t * (1f - t)
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(animatedContainerColor)
-                                        .graphicsLayer {
-                                            translationY = if (selected) arcY else 0f
-                                        }
-                                        .clickable {
-                                            if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
-                                            currentScreen = screen
-                                            onTabSelected(screen)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = animatedIconColor
-                                    )
-                                }
-                            }
-                        }
+            PrimaryNavigation(
+                selected = currentScreen,
+                showInsights = insightsContent != null,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(bottom = floatingControlsBottomMargin, start = 10.dp, end = 10.dp),
+                onMeasured = { floatingControlsHeightPx = it },
+                onSelect = { screen ->
+                    if (screen != currentScreen) {
+                        if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
+                        openScreen(screen)
                     }
-
-                    val fabInteractionSource = remember { MutableInteractionSource() }
-                    val isFabPressed by fabInteractionSource.collectIsPressedAsState()
-                    val fabScale by animateFloatAsState(
-                        targetValue = if (isFabPressed) 0.97f else 1.0f,
-                        animationSpec = tween(durationMillis = TskRMotion.DURATION_MICRO, easing = TskRMotion.EasingStandard),
-                        label = "FabPressScaleAnimation"
-                    )
-
-                    // Universal "+" Action Button
-                    FloatingActionButton(
-                        onClick = { showCreateMenu = true },
-                        interactionSource = fabInteractionSource,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .graphicsLayer {
-                                scaleX = fabScale
-                                scaleY = fabScale
-                            }
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Create", modifier = Modifier.size(28.dp))
-                    }
-                }
-            }
+                },
+                onCreate = { showCreateMenu = true }
+            )
 
             if (showCreateMenu) {
-                val createChooserSheetState = rememberModalBottomSheetState()
-                val menuAnimatable = remember { Animatable(0f) }
-                LaunchedEffect(Unit) {
-                    menuAnimatable.snapTo(0f)
-                    menuAnimatable.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard)
-                    )
-                }
-                val t = menuAnimatable.value
-                val scale = 0.7f + 0.3f * t
-                val alpha = t
-                val (arcX, arcY) = TskRMotion.calculateParabolicOffset(t, startX = 24f * (1f - t), endX = 0f, startY = 24f * (1f - t), endY = 0f, arcHeightPx = 12f)
-
                 ModalBottomSheet(
                     onDismissRequest = { showCreateMenu = false },
-                    sheetState = createChooserSheetState,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    dragHandle = { BottomSheetDefaults.DragHandle() }
+                    sheetState = rememberModalBottomSheetState(),
+                    containerColor = MaterialTheme.colorScheme.surface
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .verticalScroll(rememberScrollState())
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                this.alpha = alpha
-                                translationX = arcX
-                                translationY = arcY
-                            }
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "What would you like to create?",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 20.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Choose what you'd like to add to Tsk.R.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Task (Reminder) Card
-                        Surface(
-                            onClick = {
-                                showCreateMenu = false
-                                editingReminderId = null
-                                reminderPlanId = null
-                                showBottomSheet = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.TaskAlt,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Task (Reminder)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Something you need to get done.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.outline
-                                )
-                            }
-                        }
-
+                        Text("Create", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         if (onQuickCapture != null) {
-                            Surface(
-                                onClick = {
-                                    showCreateMenu = false
-                                    onQuickCapture()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.tertiaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(stringResource(R.string.quick_capture), style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold)
-                                        Text(stringResource(R.string.quick_capture_explanation), style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Plan (Goal) Card
-                        Surface(
-                            onClick = {
+                            CreateChoice(Icons.Default.Add, stringResource(R.string.quick_capture),
+                                "Remember it now. Schedule it later.") {
                                 showCreateMenu = false
-                                editingPlan = null
-                                showPlanSheet = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Flag,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Plan (Goal)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "A bigger goal you're working toward.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.outline
-                                )
+                                onQuickCapture()
                             }
                         }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { showCreateMenu = false }) {
-                                Text("Cancel")
-                            }
+                        CreateChoice(Icons.Default.TaskAlt, "Task reminder", "Set a commitment with a date and time.") {
+                            showCreateMenu = false
+                            editingReminderId = null
+                            reminderPlanId = null
+                            showBottomSheet = true
                         }
+                        CreateChoice(Icons.Default.Flag, "Plan", "Break a bigger goal into manageable steps.") {
+                            showCreateMenu = false
+                            editingPlan = null
+                            showPlanSheet = true
+                        }
+                        TextButton(onClick = { showCreateMenu = false }, Modifier.align(Alignment.End)) { Text("Cancel") }
                     }
                 }
             }
