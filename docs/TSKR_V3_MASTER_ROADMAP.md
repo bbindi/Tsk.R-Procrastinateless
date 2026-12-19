@@ -754,6 +754,7 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | 4 | V3-E | PLANNED | Verified platform access and viable creation intents. Access blocks assistant shipping only. |
 | 5 | V3-A, V3-I | PLANNED | Stable feature models, ownership/backup design, cost/entitlement decisions and approved provider/account approach. |
 | V3-UX | TSKR-V3-UX-02 · Home and primary navigation refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS. Follow-up dispositions are recorded in the UX-02 section. |
+| V3-UX | TSKR-V3-UX-03 · Personal Insights and Weekly Review assessment | ACCEPTED | Owner accepted COMPLETE WITH FINDINGS and authorized UX-04. |
 | 6 | V3 production readiness | PLANNED | Applicable release acceptance checks and owner approval. |
 | V4 | Mascot | DEFERRED | Separate owner authorization. |
 
@@ -2003,6 +2004,21 @@ These items await the collaborative V3-UX review and design approval. Use actual
 | UX-H-06 | Give Weekly Review a more distinctive editorial identity. |
 | UX-H-07 | Improve the visual treatment of contextual reflections. |
 | UX-H-08 | Refine large-number typography and responsive layouts. |
+
+### TSKR-V3-UX-03 · Personal Insights and Weekly Review assessment
+
+**Verdict · COMPLETE WITH FINDINGS, owner-accepted.** Started from a clean V3 worktree at c26796bf6aba1b29614ff79849e905fc23196f12, independently verified on origin/v3-development. Room remains at 22. Reused the accepted debug APK on Pixel_4 API 35 with isolated synthetic records. Captured populated Basic, Advanced and Weekly Review, zero activity, insufficient comparison history, and a matched comparison in dark mode at 360 dp and 1.3× font scale.
+
+**Observed strengths.** The five-destination pill keeps Insights selected and Create adjacent throughout. All three coverage notes scrolled clear of the pill, including at increased scaling. The period dropdown adapted at increased scaling, and the sampled App Bar actions, period dropdown, report links and primary controls supported at least 48 dp touch targets. Both child screens returned to Basic. The selected period survived the Weekly Review round trip. Exact chart values, localized dates, point-in-time backlog labels and contextual reflections support the existing report definitions.
+
+| Priority | Finding and recommended refinement |
+|---|---|
+| 1 | Both Basic entry paths show Back to Home. The primary route returned to Home even when entered from Tasks. Style primary Basic like a peer destination and reserve a toolbar Back arrow for shortcut entry and child reports. Agree on Android Back behavior for the primary tab. Restore Basic's scroll position when returning from either report. |
+| 2 | Weekly Review and Advanced both sit below the metrics, with an uneven card and text-link emphasis. Give both compact, clearly labeled entry rows higher on Basic. Bring the selected period and readable dates together. Keep accessible period choices when the segmented control collapses. |
+| 3 | Basic's four similarly weighted cards obscure that Overdue is part of Scheduled. Advanced uses a large unlabeled ring with a distant legend and quiet overdue count. Make Outstanding the total, align the Scheduled and Loose Ends values, and nest Overdue under Scheduled using an icon, label and consistent semantic color. |
+| 4 | Advanced repeats full dates, and matching cutoff detail dominates the comparison at larger text. Use compact day labels and aligned current and prior counts while retaining exact cutoffs and coverage. Give zero activity and unavailable comparisons distinct compact states. Weekly Review can pair the existing dated total and activity strip, disambiguate weekday labels and trim repeated copy around the current snapshot. Keep one context-appropriate reflection treatment on each surface and preserve any distinct current guidance. |
+
+**Owner acceptance and UX-04 authorization.** The owner accepted UX-03 as COMPLETE WITH FINDINGS and approved the recommended refinements. UX-04 is the next implementation increment and uses the owner-supplied mockup for hierarchy and layout. Primary Insights follows Android Back behavior for peer destinations. The Weekly Progress shortcut retains Back to Home. Returning from child reports preserves the Basic period and scroll position. The existing navigation pill, period and backlog definitions, and report boundaries govern the approved implementation. Keep metric definitions, reporting windows, coverage disclosures, Free and Plus boundaries, UX-H-01 through UX-H-08, deferred H-08 and all other workstreams. Full live TalkBack remains a release-readiness check. Synthetic fixtures and the temporary debug install were removed, and emulator settings were restored. No implementation started.
 
 ## Release acceptance
 
