@@ -99,12 +99,19 @@ class WeeklyReviewUiTest {
             awaitText("Recorded completions")
 
             basic.performScrollToNode(hasText("Weekly Review"))
-            compose.onNodeWithText("Weekly Review").performClick()
+            val reviewLink = compose.onNodeWithText("Weekly Review")
+            val entryTop = reviewLink.fetchSemanticsNode().boundsInRoot.top
+            reviewLink.performClick()
             awaitCount(digits, 0)
             verifyVisible("No outstanding commitments.")
             verifyVisible("A new week brings another opportunity.")
             verifyVisible("Your list has a little room to breathe.")
             if (visual == "light") captureInsightsEvidence(context, "empty")
+            compose.onNodeWithContentDescription("Back to Personal Insights").performClick()
+            reviewLink.assertIsDisplayed()
+            assertEquals(entryTop, reviewLink.fetchSemanticsNode().boundsInRoot.top, 2f)
+            reviewLink.performClick()
+            awaitCount(digits, 0)
 
             val loose = runBlocking {
                 val repeat = point("repeat", today.plusDays(1), recurring = true)
@@ -133,10 +140,10 @@ class WeeklyReviewUiTest {
                 captureTask("loose-two")
             }
 
-            review.performScrollToNode(hasText("Your week in review"))
+            review.performScrollToNode(hasText("Reviewed week"))
             awaitCount(digits, 5)
-            verifyVisible("${digits.format(6)} outstanding right now")
-            verifyVisible("Already included in Scheduled.")
+            verifyMetric("Outstanding incomplete commitments: ${digits.format(6)}")
+            verifyMetric("Overdue within scheduled: ${digits.format(1)}")
             verifyVisible("Every finished commitment counts.")
             verifyVisible("Some commitments could use another look when you’re ready.")
             if (visual != null) captureInsightsEvidence(context, "weekly-$visual")
@@ -146,7 +153,7 @@ class WeeklyReviewUiTest {
 
             val before = runBlocking { dao.getAllRemindersFlow().first() }
             compose.onNodeWithContentDescription("Back to Personal Insights").performClick()
-            awaitText("Recorded completions")
+            reviewLink.assertIsDisplayed()
             basic.performScrollToNode(hasText("Last week"))
             compose.onNodeWithText("Last week").assertIsDisplayed()
             basic.performScrollToNode(hasText("Weekly Review"))
@@ -162,9 +169,9 @@ class WeeklyReviewUiTest {
                 dao.restoreOccurrenceTransaction("h05-friday-pending")
             }
             awaitCount(digits, 4)
-            verifyVisible("${digits.format(7)} outstanding right now")
+            verifyMetric("Outstanding incomplete commitments: ${digits.format(7)}")
             activity.recreate()
-            awaitText("Your week in review")
+            awaitText("Reviewed week")
             verifyVisible("Every finished commitment counts.")
             verifyVisible("Some commitments could use another look when you’re ready.")
             activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -178,6 +185,11 @@ class WeeklyReviewUiTest {
 
     private fun awaitText(text: String) {
         compose.waitUntilAtLeastOneExists(hasText(text), timeoutMillis = 15_000)
+    }
+
+    private fun verifyMetric(description: String) {
+        review.performScrollToNode(hasContentDescription(description))
+        compose.onNodeWithContentDescription(description).assertIsDisplayed()
     }
 
     private fun verifyVisible(text: String) {

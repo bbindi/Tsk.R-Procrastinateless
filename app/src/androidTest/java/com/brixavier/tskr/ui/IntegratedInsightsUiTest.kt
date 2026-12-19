@@ -67,14 +67,14 @@ class IntegratedInsightsUiTest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             openBasic()
-            choosePrimary("Last week")
+            choosePeriod("This week", "Last week")
             waitForText("No dated completions recorded in this period.")
             basic.performScrollToNode(hasText("Weekly Review"))
             compose.onNodeWithText("Weekly Review").performClick()
             assertReviewCount(0)
             review.performScrollToNode(hasText("A new week brings another opportunity."))
             compose.onNodeWithText("A new week brings another opportunity.").assertIsDisplayed()
-            review.performScrollToNode(hasText("Your week in review"))
+            review.performScrollToNode(hasText("Reviewed week"))
 
             setTime(monday.minusSeconds(22))
             assertReviewCount(0)
@@ -85,32 +85,31 @@ class IntegratedInsightsUiTest {
             compose.onNodeWithText("Every finished commitment counts.").assertIsDisplayed()
             compose.onNodeWithText("Some commitments could use another look when you’re ready.").assertIsDisplayed()
 
-            review.performScrollToNode(hasText("Your week in review"))
+            review.performScrollToNode(hasText("Reviewed week"))
             // In Los Angeles the device is back on Sunday. This completion is outside last week again.
             shell("cmd alarm set-timezone America/Los_Angeles")
             assertReviewCount(0)
             review.performScrollToNode(hasText("A new week brings another opportunity."))
             compose.onNodeWithText("A new week brings another opportunity.").assertIsDisplayed()
             compose.onNodeWithText("Some commitments could use another look when you’re ready.").assertDoesNotExist()
-            review.performScrollToNode(hasText("Your week in review"))
+            review.performScrollToNode(hasText("Reviewed week"))
             shell("cmd alarm set-timezone Atlantic/Reykjavik")
             assertReviewCount(1)
 
             compose.onNodeWithContentDescription("Back to Personal Insights").performClick()
             waitForText("Grouped by when each commitment was completed.")
-            choosePrimary("This week")
+            choosePeriod("Last week", "This week")
             waitForText("No dated completions recorded in this period.")
-            compose.onNodeWithContentDescription("More reporting periods").performClick()
-            compose.onNodeWithText("Today").performClick()
+            choosePeriod("This week", "Today")
 
             setTime(monday.minusSeconds(22))
             waitForText("Grouped by when each commitment was completed.")
             assertTrue("The Today report must update before midnight", Instant.now() < monday)
             waitForText("No dated completions recorded in this period.", 45_000)
             assertTrue(Instant.now() >= monday)
-            val overdue = hasContentDescription("Overdue incomplete commitments: 1")
+            val overdue = hasContentDescription("Overdue within scheduled: 1")
             basic.performScrollToNode(overdue)
-            compose.onNodeWithContentDescription("Overdue incomplete commitments: 1").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Overdue within scheduled: 1").assertIsDisplayed()
         }
     }
 
@@ -152,28 +151,30 @@ class IntegratedInsightsUiTest {
             activity.onActivity { digits = NumberFormat.getIntegerInstance(it.resources.configuration.locales[0]) }
             openBasic()
             waitForText(digits.format(1242))
-            basic.performScrollToNode(hasText("Open Advanced Insights"))
-            compose.onNodeWithText("Open Advanced Insights").performClick()
+            basic.performScrollToNode(hasText("Advanced Insights"))
+            compose.onNodeWithText("Advanced Insights").performClick()
             waitForText("${digits.format(1242)} recorded")
             advanced.performScrollToNode(hasText("Each recorded completion is a small step worth noting."))
             compose.onNodeWithText("Each recorded completion is a small step worth noting.").assertIsDisplayed()
             takeEvidence("advanced")
             for (label in listOf("Current period: ${digits.format(1242)}", "Previous period: ${digits.format(3)}")) {
-                advanced.performScrollToNode(hasText(label))
-                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                advanced.performScrollToNode(hasContentDescription(label))
+                compose.onNodeWithContentDescription(label).performScrollTo().assertIsDisplayed()
             }
-            advanced.performScrollToNode(hasText("${digits.format(2)} outstanding right now"))
-            compose.onNodeWithText("${digits.format(2)} outstanding right now").assertIsDisplayed()
-            advanced.performScrollToNode(hasText("Overdue within scheduled: ${digits.format(1)}"))
-            compose.onNodeWithText("Overdue within scheduled: ${digits.format(1)}").assertIsDisplayed()
+            val outstanding = "Outstanding incomplete commitments: ${digits.format(2)}"
+            val overdue = "Overdue within scheduled: ${digits.format(1)}"
+            advanced.performScrollToNode(hasContentDescription(outstanding))
+            compose.onNodeWithContentDescription(outstanding).assertIsDisplayed()
+            advanced.performScrollToNode(hasContentDescription(overdue))
+            compose.onNodeWithContentDescription(overdue).assertIsDisplayed()
             takeEvidence("distribution")
             runBlocking { dao.rescheduleOccurrence("h07-overdue-occ", LocalDate.parse("2026-12-19"), LocalTime.NOON) }
-            waitForText("Overdue within scheduled: ${digits.format(0)}")
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Overdue within scheduled: ${digits.format(0)}"), 15_000)
             compose.onNodeWithContentDescription("Back to Personal Insights").performClick()
             basic.performScrollToNode(hasText("Weekly Review"))
             compose.onNodeWithText("Weekly Review").performClick()
             assertReviewCount(3, digits)
-            review.performScrollToNode(hasText("Your week in review"))
+            review.performScrollToNode(hasText("Reviewed week"))
             takeEvidence("weekly")
 
             runBlocking { dao.getOccurrenceById("h07-repeat-0")?.let { dao.deleteOccurrence(it) } }
@@ -190,9 +191,10 @@ class IntegratedInsightsUiTest {
         waitForText("Recorded completions")
     }
 
-    private fun choosePrimary(text: String) {
-        basic.performScrollToNode(hasText("This week"))
-        compose.onNodeWithText(text).performClick()
+    private fun choosePeriod(current: String, next: String) {
+        basic.performScrollToNode(hasText(current))
+        compose.onNodeWithText(current).performClick()
+        compose.onNodeWithText(next).performClick()
     }
 
     private fun assertReviewCount(count: Int, numbers: NumberFormat = NumberFormat.getIntegerInstance(), timeout: Long = 15_000) {

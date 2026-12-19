@@ -1494,7 +1494,7 @@ fun ReminderScreen(
     taskFilter: TaskFilter = TaskFilter.ALL,
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
-    insightsContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    insightsContent: (@Composable (showBack: Boolean, onBack: () -> Unit) -> Unit)? = null,
     onOpenBackup: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
@@ -1557,6 +1557,7 @@ fun ReminderScreen(
     val planSheetState = rememberModalBottomSheetState()
 
     var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
+    var insightsFromHomeShortcut by rememberSaveable { mutableStateOf(false) }
     val unscheduledCount = unscheduledTasks.size
     val unscheduledOccurrences = remember(unscheduledTasks) {
         unscheduledTasks.associate { it.taskId to it.occurrenceId }
@@ -1571,7 +1572,8 @@ fun ReminderScreen(
         ).text
     }
 
-    fun openScreen(screen: Screen) {
+    fun openScreen(screen: Screen, fromInsightsShortcut: Boolean = false) {
+        if (screen == Screen.Insights) insightsFromHomeShortcut = fromInsightsShortcut
         if (screen != currentScreen) {
             currentScreen = screen
             onTabSelected(screen)
@@ -1584,7 +1586,7 @@ fun ReminderScreen(
     }
 
     val homeLazyListState = rememberLazyListState()
-    BackHandler(enabled = currentScreen != Screen.Home && currentScreen != Screen.Insights) {
+    BackHandler(enabled = currentScreen != Screen.Home) {
         openScreen(Screen.Home)
     }
 
@@ -1675,7 +1677,9 @@ fun ReminderScreen(
                         }
 
                         item("home-weekly-progress") {
-                            HomeWeeklyProgress(state.weeklyProgress, insightsContent?.let { { openScreen(Screen.Insights) } })
+                            HomeWeeklyProgress(state.weeklyProgress, insightsContent?.let {
+                                { openScreen(Screen.Insights, fromInsightsShortcut = true) }
+                            })
                         }
 
                         item("home-overview") {
@@ -1965,7 +1969,7 @@ fun ReminderScreen(
                 }
                 Screen.Insights -> {
                     Box(Modifier.fillMaxSize().padding(bottom = floatingControlsHeight)) {
-                        insightsContent?.invoke { openScreen(Screen.Home) }
+                        insightsContent?.invoke(insightsFromHomeShortcut) { openScreen(Screen.Home) }
                     }
                 }
                 Screen.Settings -> {
@@ -2000,8 +2004,8 @@ fun ReminderScreen(
                 onSelect = { screen ->
                     if (screen != currentScreen) {
                         if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
-                        openScreen(screen)
                     }
+                    openScreen(screen)
                 },
                 onCreate = { showCreateMenu = true }
             )

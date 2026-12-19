@@ -124,7 +124,7 @@ class PersonalInsightsUiTest {
             assertMetric(loose.format(number.format(1)))
             assertMetric("Outstanding incomplete commitments: ${number.format(1)}")
             assertMetric("Scheduled outstanding commitments: ${number.format(0)}")
-            assertMetric("Overdue incomplete commitments: ${number.format(0)}")
+            assertMetric("Overdue within scheduled: ${number.format(0)}")
 
             compose.onNodeWithContentDescription("Back to Home").performClick()
             await("Weekly Progress")
@@ -174,7 +174,7 @@ class PersonalInsightsUiTest {
                     confirmConversion = true
                 )))
             }
-            assertMetric("Overdue incomplete commitments: 1")
+            assertMetric("Overdue within scheduled: 1")
 
             runBlocking { dao.completeOccurrenceTransaction(captured.occurrenceId) }
             assertMetric("Outstanding incomplete commitments: 1")
@@ -199,7 +199,7 @@ class PersonalInsightsUiTest {
                 )
             }
             assertMetric("Scheduled outstanding commitments: 1")
-            assertMetric("Overdue incomplete commitments: 1", timeout = 75_000)
+            assertMetric("Overdue within scheduled: 1", timeout = 75_000)
         }
     }
 
@@ -214,8 +214,8 @@ class PersonalInsightsUiTest {
             compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("Personal Insights"))
             compose.onNodeWithText("Personal Insights").performClick()
             await("Recorded completions")
-            report.performScrollToNode(hasText("Open Advanced Insights"))
-            compose.onNodeWithText("Open Advanced Insights").performClick()
+            report.performScrollToNode(hasText("Advanced Insights"))
+            compose.onNodeWithText("Advanced Insights").performClick()
             await("Recorded completion activity")
             compose.onNodeWithText("${digits.format(0)} recorded").assertIsDisplayed()
             await("Make room for what matters.")
@@ -233,10 +233,10 @@ class PersonalInsightsUiTest {
             }
             await("${digits.format(1)} recorded")
             await("Each recorded completion is a small step worth noting.")
-            advanced.performScrollToNode(hasText("Previous period: ${digits.format(0)}"))
-            compose.onNodeWithText("Previous period: ${digits.format(0)}").assertIsDisplayed()
-            advanced.performScrollToNode(hasText("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}"))
-            compose.onNodeWithText("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}").assertIsDisplayed()
+            advanced.performScrollToNode(hasContentDescription("Previous period: ${digits.format(0)}"))
+            compose.onNodeWithContentDescription("Previous period: ${digits.format(0)}").assertIsDisplayed()
+            advanced.performScrollToNode(hasContentDescription("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}"))
+            compose.onNodeWithContentDescription("Loose Ends, incomplete unscheduled commitments: ${digits.format(1)}").assertIsDisplayed()
 
             runBlocking { dao.restoreOccurrenceTransaction("h04-current-occ") }
             advanced.performScrollToNode(hasText("Recorded completion activity"))

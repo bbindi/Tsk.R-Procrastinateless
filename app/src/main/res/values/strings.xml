@@ -123,6 +123,12 @@
     <string name="insights_info">About Personal Insights</string>
     <string name="insights_intro">Every little commitment counts.</string>
     <string name="insights_more_periods">More reporting periods</string>
+    <string name="insights_through_date">Through %1$s</string>
+    <string name="insights_comparison_details">Cutoff details</string>
+    <string name="insights_overdue_count">%1$s overdue</string>
+    <string name="insights_current_period_label">Current period</string>
+    <string name="insights_prior_period_label">Previous period</string>
+    <string name="review_completed_week">Reviewed week</string>
     <string name="insights_completion_fact">Grouped by when each commitment was completed.</string>
     <string name="insights_follow_through">Look at you, following through.</string>
     <string name="insights_small_start">One small commitment is a good beginning.</string>

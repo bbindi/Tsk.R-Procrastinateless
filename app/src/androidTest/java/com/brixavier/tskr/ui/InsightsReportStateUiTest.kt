@@ -13,6 +13,7 @@ import com.brixavier.tskr.model.insightsWindow
 import com.brixavier.tskr.ui.theme.ReminderAppTheme
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
@@ -52,14 +53,46 @@ class InsightsReportStateUiTest {
         compose.onNodeWithText("Recorded completions").assertDoesNotExist()
         compose.onNodeWithText("Try again").performClick()
         await("One small commitment is a good beginning.")
+        compose.onNodeWithText("This week").performClick()
         compose.onNodeWithText("Last week").performClick()
         await("Loading insights…")
+        compose.onNodeWithText("Last week").performClick()
         compose.onNodeWithText("This month").performClick()
         await("Look at you, following through.")
         previousWeek.complete(Unit)
         compose.waitForIdle()
         compose.onNodeWithText("Look at you, following through.").assertExists()
         compose.onNodeWithText("A new week brings another opportunity.").assertDoesNotExist()
+    }
+
+    @Test fun periodDropdownRequestsEachExistingReportingWindow() {
+        val requested = AtomicReference<InsightsPeriod>()
+        val changes = flowOf(Unit)
+        compose.setContent {
+            ReminderAppTheme {
+                PersonalInsightsScreen(changes = changes, onBack = {}, loadReport = { period ->
+                    val window = insightsWindow(period, Instant.parse("2026-12-16T12:00:00Z"), ZoneOffset.UTC)
+                    requested.set(period)
+                    calculatePersonalInsights(window, emptyList(), emptyList(), emptySet(), emptyMap())
+                })
+            }
+        }
+        var selection = "This week"
+        for ((label, period) in listOf(
+            "Today" to InsightsPeriod.TODAY,
+            "Last week" to InsightsPeriod.PREVIOUS_WEEK,
+            "This month" to InsightsPeriod.THIS_MONTH,
+            "Previous month" to InsightsPeriod.PREVIOUS_MONTH,
+            "Last 7 days" to InsightsPeriod.LAST_SEVEN_DAYS,
+            "Last 30 days" to InsightsPeriod.LAST_THIRTY_DAYS,
+            "All time" to InsightsPeriod.ALL_TIME,
+            "This week" to InsightsPeriod.THIS_WEEK
+        )) {
+            compose.onNodeWithText(selection).performClick()
+            compose.onNodeWithText(label).performClick()
+            compose.waitUntil(timeoutMillis = 10_000) { requested.get() == period }
+            selection = label
+        }
     }
 
     private fun await(text: String) =

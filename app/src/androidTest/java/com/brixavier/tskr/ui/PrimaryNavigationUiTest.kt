@@ -37,11 +37,17 @@ class PrimaryNavigationUiTest {
             compose.waitUntil(timeoutMillis = 10_000) {
                 automation.rootInActiveWindow?.announcesSelectedTab("Insights") == true
             }
-            compose.onNodeWithContentDescription("Home").performClick()
+            compose.onNodeWithContentDescription("Back to Home").assertDoesNotExist()
+            activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             assertDestination("Home", "Needs your attention")
             compose.onNodeWithText("Personal Insights").performClick()
             assertDestination("Insights", "Recorded completions")
             compose.onNodeWithContentDescription("Back to Home").performClick()
+            assertDestination("Home", "Needs your attention")
+            compose.onNodeWithContentDescription("Insights").performClick()
+            compose.onNodeWithContentDescription("Insights").performClick()
+            compose.onNodeWithContentDescription("Back to Home").assertDoesNotExist()
+            activity.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             assertDestination("Home", "Needs your attention")
         }
     }
