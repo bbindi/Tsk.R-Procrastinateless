@@ -7,6 +7,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 
 internal enum class QuickScheduleChoice { TODAY, TOMORROW, WEEKEND, CUSTOM, LATER }
 
@@ -39,6 +40,9 @@ internal data class QuickSchedule(
             futureOccurrenceEpoch(date, time, now.toInstant().toEpochMilli(), now.zone) != null
     }
 }
+
+internal fun isPointTaskOverdue(point: LocalDateTime?, now: ZonedDateTime): Boolean =
+    point?.atZone(now.zone)?.toInstant()?.isBefore(now.toInstant().truncatedTo(ChronoUnit.MINUTES)) == true
 
 internal fun ordinaryAdvanceEpoch(due: LocalDateTime, zone: ZoneId, days: Long): Long =
     due.minusDays(days).atZone(zone).toInstant().toEpochMilli()

@@ -16,13 +16,27 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,29 +87,51 @@ internal fun ScheduleChoice(
 }
 
 @Composable
-internal fun WorkPeriodEditor(draft: WorkPeriodDraft, update: (WorkPeriodDraft) -> Unit, clock: Clock) {
-    val validation = draft.validate(clock)
+internal fun WorkPeriodEditor(
+    draft: WorkPeriodDraft,
+    update: (WorkPeriodDraft) -> Unit,
+    clock: Clock,
+    validation: PeriodDraftValidation,
+    rangeTarget: BringIntoViewRequester,
+    reminderTarget: BringIntoViewRequester
+) {
     val issue = validation as? PeriodDraftValidation.Invalid
+    val missing = draft.missingReminderFields()
+    val remindersNeedAttention = missing.isNotEmpty() || issue?.reminder == true
     var showReminders by rememberSaveable { mutableStateOf(false) }
-    val enabledReminders = listOf(draft.startEnabled, draft.checkInEnabled, draft.endEnabled).count { it }
-    val reminderSummary = when {
-        enabledReminders == 0 -> stringResource(R.string.editor_none)
-        else -> stringResource(R.string.editor_reminders_enabled, enabledReminders)
+    LaunchedEffect(remindersNeedAttention) {
+        if (remindersNeedAttention) showReminders = true
     }
-    Card(Modifier.fillMaxWidth()) {
+    val expanded = showReminders || remindersNeedAttention
+    val reminderToReview = issue?.reminderPurpose ?: missing.firstOrNull()
+    fun reviewTarget(purpose: WorkPeriodReminderPurpose): Modifier =
+        if (reminderToReview == purpose) Modifier.bringIntoViewRequester(reminderTarget) else Modifier
+    val enabledReminders = listOf(draft.startEnabled, draft.checkInEnabled, draft.endEnabled).count { it }
+    val count = if (enabledReminders == 0) stringResource(R.string.editor_none)
+        else stringResource(R.string.editor_reminders_enabled, enabledReminders)
+    val reminderSummary = if (remindersNeedAttention) "$count · ${stringResource(R.string.editor_reminders_attention)}"
+        else count
+
+    Card(Modifier.fillMaxWidth().bringIntoViewRequester(rangeTarget)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ScheduleChoice(listOf("Date only", "Date & time"), if (draft.timed) 1 else 0) {
                 update(draft.switchRangeType(it == 1))
             }
-            DateField("Start date", draft.startDate) { update(draft.copy(startDate = it)) }
-            if (draft.timed) {
-                TimeField("Start time", draft.startBoundary) { update(draft.copy(startBoundary = it)) }
+            val startDate: @Composable (Modifier) -> Unit = {
+                DateField("Start date", draft.startDate, modifier = it) { date -> update(draft.copy(startDate = date)) }
             }
-            DateField("End date", draft.endDate) { update(draft.copy(endDate = it)) }
+            val endDate: @Composable (Modifier) -> Unit = {
+                DateField("End date", draft.endDate, modifier = it) { date -> update(draft.copy(endDate = date)) }
+            }
             if (draft.timed) {
-                TimeField("End time", draft.endBoundary) { update(draft.copy(endBoundary = it)) }
-                val start = draft.startBoundary?.let { draft.startDate.atTime(it) }
-                val end = draft.endBoundary?.let { draft.endDate.atTime(it) }
+                PeriodFieldRow(startDate) {
+                    TimeField("Start time", draft.startBoundary, it) { time -> update(draft.copy(startBoundary = time)) }
+                }
+                PeriodFieldRow(endDate) {
+                    TimeField("End time", draft.endBoundary, it) { time -> update(draft.copy(endBoundary = time)) }
+                }
+                val start = draft.startBoundary?.let(draft.startDate::atTime)
+                val end = draft.endBoundary?.let(draft.endDate::atTime)
                 val duration = start?.let { s -> end?.let { e -> resolvedDuration(s, e, clock.zone) } }
                 if (duration != null) Text(durationLabel(duration), style = MaterialTheme.typography.bodyMedium)
                 repeatedOffset(start, clock.zone)?.let { Text("Start time uses $it.", style = MaterialTheme.typography.bodySmall) }
@@ -103,36 +139,100 @@ internal fun WorkPeriodEditor(draft: WorkPeriodDraft, update: (WorkPeriodDraft) 
                 if (draft.endBoundary == LocalTime.MIDNIGHT) {
                     Text("Ends at midnight before work on the end date begins.", style = MaterialTheme.typography.bodySmall)
                 }
-            } else if (draft.endDate >= draft.startDate) {
-                Text(dayCount(draft.startDate, draft.endDate), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                PeriodFieldRow(startDate, endDate)
+                if (draft.endDate >= draft.startDate) {
+                    Text(dayCount(draft.startDate, draft.endDate), style = MaterialTheme.typography.bodyMedium)
+                }
             }
             if (issue != null && !issue.reminder) EditorValidation(stringResource(issue.message))
         }
     }
     EditorSection(
         stringResource(R.string.editor_reminders), reminderSummary, Icons.Default.Notifications,
-        showReminders, { showReminders = !showReminders }
+        expanded, { showReminders = !expanded },
+        headerModifier = if (reminderToReview == null) Modifier.bringIntoViewRequester(reminderTarget) else Modifier,
+        showExpandedSummary = true,
+        collapseAllowed = !remindersNeedAttention
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val start = WorkPeriodReminderPurpose.START
+            val checkIn = WorkPeriodReminderPurpose.CHECK_IN
+            val end = WorkPeriodReminderPurpose.END
+            Text(stringResource(R.string.editor_period_notification_context), style = MaterialTheme.typography.bodySmall)
+
             ReminderToggle("Start reminder", draft.startEnabled) { update(draft.copy(startEnabled = it)) }
-            if (draft.startEnabled && !draft.timed) {
-                TimeField("Start reminder time", draft.startReminder) { update(draft.copy(startReminder = it)) }
+            if (draft.startEnabled) {
+                Text(localDateLabel(draft.startDate), if (draft.timed) reviewTarget(start) else Modifier, style = MaterialTheme.typography.bodySmall)
+                if (!draft.timed) {
+                    TimeField("Start notification time", draft.startReminder, reviewTarget(start).fillMaxWidth()) { update(draft.copy(startReminder = it)) }
+                }
+                ReminderFieldValidation(start, missing, issue)
             }
+
             ReminderToggle("Progress check-in", draft.checkInEnabled) { update(draft.copy(checkInEnabled = it)) }
             if (draft.checkInEnabled) {
-                DateField("Check-in date", draft.checkInDate, draft.startDate) { update(draft.copy(checkInDate = it)) }
-                TimeField("Check-in time", draft.checkInTime) { update(draft.copy(checkInTime = it)) }
+                PeriodFieldRow(
+                    { DateField("Check-in date", draft.checkInDate, draft.startDate, if (draft.checkInDate == null) it.then(reviewTarget(checkIn)) else it) { date ->
+                        update(draft.copy(checkInDate = date))
+                    } },
+                    { TimeField("Check-in notification time", draft.checkInTime, if (draft.checkInDate == null) it else it.then(reviewTarget(checkIn))) { time ->
+                        update(draft.copy(checkInTime = time))
+                    } }
+                )
+                ReminderFieldValidation(checkIn, missing, issue)
             }
+
             ReminderToggle("End reminder", draft.endEnabled) { update(draft.copy(endEnabled = it)) }
-            if (draft.endEnabled && !draft.timed) {
-                TimeField("End reminder time", draft.endReminder) { update(draft.copy(endReminder = it)) }
-                Text("Your Work Period remains active throughout its final day.", style = MaterialTheme.typography.bodySmall)
+            if (draft.endEnabled) {
+                Text(localDateLabel(draft.endDate), if (draft.timed) reviewTarget(end) else Modifier, style = MaterialTheme.typography.bodySmall)
+                if (!draft.timed) {
+                    TimeField("End notification time", draft.endReminder, reviewTarget(end).fillMaxWidth()) { update(draft.copy(endReminder = it)) }
+                    Text("Your Work Period remains active throughout its final day.", style = MaterialTheme.typography.bodySmall)
+                }
+                ReminderFieldValidation(end, missing, issue)
+            }
+            if (issue?.reminder == true && issue.reminderPurpose == null) {
+                EditorValidation(stringResource(issue.message))
+            }
+            if (validation is PeriodDraftValidation.Valid && enabledReminders != 0) {
+                PeriodReminderSummary(validation.preview.times, clock.zone)
             }
         }
     }
-    if (issue?.reminder == true) EditorValidation(stringResource(issue.message))
-    if (validation is PeriodDraftValidation.Valid && (showReminders || enabledReminders == 0)) {
-        PeriodReminderSummary(validation.preview.times, clock.zone)
+}
+
+@Composable
+private fun ReminderFieldValidation(
+    purpose: WorkPeriodReminderPurpose,
+    missing: Set<WorkPeriodReminderPurpose>,
+    issue: PeriodDraftValidation.Invalid?
+) {
+    val message = if (purpose in missing) purpose.missingFieldMessage() else issue?.takeIf { it.reminderPurpose == purpose }?.message
+    if (message != null) EditorValidation(stringResource(message))
+}
+
+@Composable
+private fun PeriodFieldRow(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 208.dp * fontScale.coerceAtLeast(1f) + 8.dp) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                first(Modifier.weight(1f).fillMaxHeight())
+                second(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -147,10 +247,22 @@ private fun ReminderToggle(label: String, checked: Boolean, change: (Boolean) ->
 }
 
 @Composable
-private fun DateField(label: String, date: LocalDate?, fallback: LocalDate = LocalDate.now(), onSelect: (LocalDate) -> Unit) {
+private fun DateField(
+    label: String,
+    date: LocalDate?,
+    fallback: LocalDate = LocalDate.now(),
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onSelect: (LocalDate) -> Unit
+) {
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("$label · ${date?.let(::localDateLabel) ?: "Choose date"}")
+    val locale = LocalConfiguration.current.locales[0]
+    val value = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)) ?: "Choose date"
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    EditorScheduleField(label, value, "$label, $value", Icons.Default.CalendarToday, modifier) {
+        focus.clearFocus()
+        keyboard?.hide()
+        open = true
     }
     if (open) M3ModalDatePicker(
         initialDate = (date ?: fallback).toString(),
@@ -160,16 +272,29 @@ private fun DateField(label: String, date: LocalDate?, fallback: LocalDate = Loc
 }
 
 @Composable
-private fun TimeField(label: String, time: LocalTime?, onSelect: (LocalTime) -> Unit) {
+private fun TimeField(
+    label: String,
+    time: LocalTime?,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onSelect: (LocalTime) -> Unit
+) {
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Text("$label · ${time?.let(::localTimeLabel) ?: "Choose time"}")
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val pattern = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+    val format = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, pattern), locale)
+    val value = time?.format(format) ?: "Choose time"
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    EditorScheduleField(label, value, "$label, $value", Icons.Default.Schedule, modifier) {
+        focus.clearFocus()
+        keyboard?.hide()
+        open = true
     }
     if (open) M3ModalTimePicker(
         initialTime = time?.toString().orEmpty(),
         onTimeSelected = { onSelect(LocalTime.parse(it)); open = false },
-        onDismiss = { open = false },
-        startWithTextInput = true
+        onDismiss = { open = false }
     )
 }
 

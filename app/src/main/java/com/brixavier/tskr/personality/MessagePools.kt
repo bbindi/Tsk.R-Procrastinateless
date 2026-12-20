@@ -27,6 +27,7 @@ object MessagePools {
     const val COMPLETION_EARLY = "completion_early"
     const val COMPLETION_RECURRING = "completion_recurring"
     const val COMPLETION_STREAK = "completion_streak"
+    const val CALENDAR_EMPTY = "calendar_empty"
     const val EMPTY_STATE_NO_TASKS = "empty_state_no_tasks"
     const val EMPTY_STATE_ALL_CAUGHT_UP = "empty_state_all_caught_up"
     const val MISSION_MODE_WARNING = "mission_mode_warning"
@@ -233,6 +234,11 @@ object MessagePools {
             "Killing it! Keep this momentum going.",
             "You're making this look easy. Don't stop now.",
             "Flawless execution. The streak continues!"
+        ),
+        CALENDAR_EMPTY to listOf(
+            "A little breathing room.",
+            "An open day. I can be quiet about it. Probably.",
+            "Some room to think. Or just enjoy the quiet."
         ),
         EMPTY_STATE_NO_TASKS to listOf(
             "Either you're incredibly organized, or you've forgotten to make a checklist. I'm choosing optimism.",

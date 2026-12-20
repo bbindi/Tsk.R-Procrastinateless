@@ -144,7 +144,7 @@ class PlanWorkPeriodsIntegrationTest {
             openTask("D-01 Edit range")
             compose.onNodeWithContentDescription("Edit Work Period").performClick()
             await(hasText("Save Changes"))
-            compose.onNodeWithText("End date ·", substring = true).performScrollTo()
+            compose.onNodeWithContentDescription("End date,", substring = true).performScrollTo()
                 .performSemanticsAction(SemanticsActions.OnClick)
             chooseDateInPicker(newEnd)
             compose.onNodeWithText("Save Changes").performSemanticsAction(SemanticsActions.OnClick)

@@ -37,13 +37,17 @@ internal fun EditorSection(
     icon: ImageVector,
     expanded: Boolean,
     onToggle: () -> Unit,
+    headerModifier: Modifier = Modifier,
+    showExpandedSummary: Boolean = false,
+    collapseAllowed: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val state = stringResource(if (expanded) R.string.editor_expanded else R.string.editor_collapsed)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
             onClick = onToggle,
-            modifier = Modifier.fillMaxWidth().semantics {
+            enabled = collapseAllowed,
+            modifier = headerModifier.fillMaxWidth().semantics {
                 role = Role.Button
                 stateDescription = state
             },
@@ -58,9 +62,9 @@ internal fun EditorSection(
                 Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleSmall)
-                    if (!expanded) Text(summary, style = MaterialTheme.typography.bodySmall)
+                    if (!expanded || showExpandedSummary) Text(summary, style = MaterialTheme.typography.bodySmall)
                 }
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                if (collapseAllowed) Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
             }
         }
         if (expanded) content()

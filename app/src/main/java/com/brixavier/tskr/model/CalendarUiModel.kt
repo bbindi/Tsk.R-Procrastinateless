@@ -2,6 +2,8 @@ package com.brixavier.tskr.model
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -83,6 +85,14 @@ object CalendarUtils {
         return CalendarDateRange(start, end)
     }
 
+    internal fun generateWeekGrid(date: LocalDate, today: LocalDate, firstWeekday: DayOfWeek): List<MonthGridDay> {
+        val first = getWeekRange(date, firstWeekday).startDate
+        return (0L..6L).map { offset ->
+            val day = first.plusDays(offset)
+            MonthGridDay(day, isCurrentMonth = true, isToday = day == today)
+        }
+    }
+
     fun getDayRange(date: LocalDate): CalendarDateRange {
         return CalendarDateRange(date, date)
     }
@@ -110,9 +120,10 @@ object CalendarUtils {
         date: LocalDate,
         taskCount: Int,
         isSelected: Boolean,
-        isToday: Boolean
+        isToday: Boolean,
+        locale: Locale = Locale.getDefault()
     ): String {
-        val formatter = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US)
+        val formatter = DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(locale)
         val dateFormatted = date.format(formatter)
         val selectedPart = if (isSelected) ", selected" else ""
         val todayPart = if (isToday) ", today" else ""
@@ -195,7 +206,7 @@ object CalendarUtils {
         reminders: List<Reminder>,
         pendingOccurrences: List<ReminderOccurrence>,
         plans: List<Plan>,
-        nowStr: String
+        now: ZonedDateTime
     ): List<CalendarItem> {
         val pendingOccMap = pendingOccurrences.associateBy { it.templateId }
         val planMap = plans.associateBy { it.id }
@@ -208,7 +219,8 @@ object CalendarUtils {
             val effectiveSubTasks = if (rem.isActive && pendingOcc != null) pendingOcc.subTasksRaw else rem.subTasksRaw
             val plan = rem.planId?.let { planMap[it] }
 
-            val isOverdue = rem.isActive && "$effectiveDate $effectiveTime" < nowStr
+            val point = runCatching { LocalDateTime.parse("${effectiveDate}T$effectiveTime") }.getOrNull()
+            val isOverdue = rem.isActive && isPointTaskOverdue(point, now)
 
             CalendarItem(
                 id = pendingOcc?.id ?: rem.id,

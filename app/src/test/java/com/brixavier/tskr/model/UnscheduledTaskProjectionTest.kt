@@ -22,7 +22,7 @@ class UnscheduledTaskProjectionTest {
         }
         val now = "2026-12-08 10:00"
         assertEquals(listOf(scheduled.id), CalendarUtils.mapToCalendarItems(
-            listOf(captured, scheduled), pending, emptyList(), now).map { it.templateId })
+            listOf(captured, scheduled), pending, emptyList(), java.time.LocalDateTime.parse(now.replace(' ', 'T')).atZone(java.time.ZoneOffset.UTC)).map { it.templateId })
         assertEquals(listOf(scheduled.id), WidgetDataResolver.mapPendingOccurrencesToWidgetItems(
             pending, listOf(captured, scheduled).associateBy { it.id }, nowStr = now).map { it.reminderId })
         assertEquals(1, WeeklyProgressCalculator.calculate(pending, "2026-12-07", "2026-12-13").totalScheduledCount)

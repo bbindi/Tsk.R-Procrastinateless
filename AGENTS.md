@@ -32,11 +32,11 @@
 - Preserve reminder IDs and scheduler request-code semantics so existing alarms and notifications can be cancelled reliably.
 - Do not run destructive Git commands, delete project files, or overwrite user changes.
 
-## Lean Development Workflow 2.1
+## Lean Development Workflow 2.2
 
 - Use separate Codex conversations for major development stages and close each stage with a concise handoff tied to its checkpoint.
 - Start by reading the relevant sections of docs/TSKR_V3_MASTER_ROADMAP.md for status, approved contracts, open observations, and deferred work.
-- Retain all Workflow 2.0 requirements in the roadmap. Use one agent, work sequentially, and verify according to risk. Reuse accepted evidence and reserve broad checks for justified integrated acceptance or release milestones.
+- Follow the approved Workflow 2.2 section in the canonical roadmap for verification ownership, emulator use and personal-device installation. Use one agent, work sequentially, reuse accepted evidence and verify according to risk.
 
 ## Verification
 

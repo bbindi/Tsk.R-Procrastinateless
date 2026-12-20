@@ -196,6 +196,7 @@ class PersonalityEngine(
                     else -> MessagePools.WIDGET
                 }
             }
+            ActionType.CALENDAR_EMPTY -> MessagePools.CALENDAR_EMPTY
             ActionType.PLAN_CREATED -> MessagePools.PLAN_CREATED
             ActionType.PLAN_START -> MessagePools.PLAN_START
             ActionType.PLAN_NO_TASKS -> MessagePools.PLAN_NO_TASKS

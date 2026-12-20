@@ -59,6 +59,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.brixavier.tskr.model.CalendarViewMode
+import androidx.compose.foundation.ScrollState
 import java.time.LocalDate
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -464,6 +465,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
                         val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
+                        val calendarScroll = rememberSaveable(
+                            calendarDate.value, calendarMode.value, saver = ScrollState.Saver
+                        ) { ScrollState(0) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
                         val planEntryStates = rememberSaveableStateHolder()
                         val activePlansState = rememberLazyListState()
@@ -897,6 +901,7 @@ class MainActivity : ComponentActivity() {
                                             observeCalendarPeriods = reminderBloc::observeCalendarPeriods,
                                             calendarDate = calendarDate,
                                             calendarMode = calendarMode,
+                                            calendarScroll = calendarScroll,
                                             activeActivity = {
                                                 ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle, dashboard = true)
                                             },

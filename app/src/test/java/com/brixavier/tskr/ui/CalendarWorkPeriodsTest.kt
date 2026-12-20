@@ -170,4 +170,26 @@ class CalendarWorkPeriodsTest {
         assertEquals(listOf(skipped.minusDays(1), skipped.plusDays(1)), output.visible.map { it.firstDate })
         assertFalse(period.covers(skipped))
     }
+
+    @Test fun weeklyGridProjectsTheSameCrossMonthOccurrencesAsTheMonthRow() {
+        val week = CalendarUtils.generateWeekGrid(leap, leap, DayOfWeek.MONDAY)
+        val visibleDates = week.map { it.date }
+        val monthRow = CalendarUtils.generateMonthGrid(YearMonth.from(leap), leap, DayOfWeek.MONDAY)
+            .chunked(7).single { row -> row.any { it.date == leap } }
+        assertEquals(monthRow.map { it.date }, visibleDates)
+        assertEquals(listOf(leap), week.filter { it.isToday }.map { it.date })
+
+        val crossMonth = period("cross", WorkPeriod.DateOnly(leap.minusDays(5), leap.plusDays(8)))
+        val midnight = period("midnight", WorkPeriod.Timed(leap.atTime(19, 0), leap.plusDays(1).atStartOfDay()))
+        val periods = listOf(crossMonth, midnight, crossMonth)
+        val weekly = layoutCalendarPeriods(listOf(visibleDates), periods, capacity = 1).single()
+        val monthly = layoutCalendarPeriods(listOf(monthRow.map { it.date }), periods, capacity = 1).single()
+        assertEquals(monthly, weekly)
+        assertEquals(listOf("cross", "cross"), weekly.visible.map { it.period.id })
+        assertEquals(listOf(visibleDates.first(), leap.plusDays(1)), weekly.visible.map { it.firstDate })
+        assertEquals(listOf(leap, visibleDates.last()), weekly.visible.map { it.lastDate })
+        assertEquals(1, weekly.hiddenCount(leap))
+        assertEquals(0, weekly.hiddenCount(leap.plusDays(1)))
+        assertEquals(listOf("cross", "midnight"), periodsForCalendarDate(periods, leap).map { it.id })
+    }
 }

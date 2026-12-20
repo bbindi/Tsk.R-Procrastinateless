@@ -62,4 +62,39 @@ class WorkPeriodDraftTest {
         val valid = WorkPeriodDraft(fall, endReminder = repeated).validate(clock) as PeriodDraftValidation.Valid
         assertEquals(fall.atTime(repeated), valid.preview.times[WorkPeriodReminderPurpose.END])
     }
+
+    @Test fun eachIncompleteReminderIdentifiesItsOwnControls() {
+        val draft = WorkPeriodDraft(spring, startEnabled = true, checkInEnabled = true)
+        val start = WorkPeriodReminderPurpose.START
+        val checkIn = WorkPeriodReminderPurpose.CHECK_IN
+        val end = WorkPeriodReminderPurpose.END
+        assertEquals(setOf(start, checkIn, end), draft.missingReminderFields())
+        assertEquals(checkIn, (draft.validate(clock) as PeriodDraftValidation.Invalid).reminderPurpose)
+
+        val withCheckIn = draft.copy(checkInDate = spring, checkInTime = LocalTime.NOON)
+        assertEquals(setOf(start, end), withCheckIn.missingReminderFields())
+        assertEquals(start, (withCheckIn.validate(clock) as PeriodDraftValidation.Invalid).reminderPurpose)
+        val withStart = withCheckIn.copy(startReminder = LocalTime.of(9, 0))
+        assertEquals(end, (withStart.validate(clock) as PeriodDraftValidation.Invalid).reminderPurpose)
+
+        val complete = withStart.copy(endReminder = LocalTime.of(17, 0))
+        val validated = complete.validate(clock) as PeriodDraftValidation.Valid
+        assertTrue(complete.missingReminderFields().isEmpty())
+        assertEquals(spring.atTime(17, 0), validated.preview.times[end])
+        assertEquals(WorkPeriod.DateOnly(spring, spring), validated.selection.range)
+        val saved = WorkPeriodSchedule(null, null, null, emptyList(), validated.selection.range, validated.preview.times)
+        assertEquals(complete, WorkPeriodDraft.from(saved, spring))
+    }
+
+    @Test fun timedRemindersUseBoundariesWithoutRequiringSeparateClockFields() {
+        val draft = WorkPeriodDraft(spring, timed = true, startBoundary = LocalTime.of(9, 0),
+            endBoundary = LocalTime.of(17, 0), startEnabled = true)
+        assertTrue(draft.missingReminderFields().isEmpty())
+        val validation = draft.validate(clock) as PeriodDraftValidation.Valid
+        assertEquals(spring.atTime(9, 0), validation.preview.times[WorkPeriodReminderPurpose.START])
+        assertEquals(spring.atTime(17, 0), validation.preview.times[WorkPeriodReminderPurpose.END])
+        val dateOnly = draft.switchRangeType(false)
+        assertEquals(setOf(WorkPeriodReminderPurpose.START, WorkPeriodReminderPurpose.END), dateOnly.missingReminderFields())
+        assertEquals(draft, dateOnly.switchRangeType(true))
+    }
 }

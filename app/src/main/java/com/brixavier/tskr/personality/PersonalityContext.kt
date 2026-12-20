@@ -28,7 +28,8 @@ enum class ActionType {
     TASK_CAPTURED,
     UNSCHEDULED_COMMITMENTS,
     TASK_FIRST_SCHEDULED,
-    HOME_GREETING
+    HOME_GREETING,
+    CALENDAR_EMPTY
 }
 
 enum class PersonalityIntensity {

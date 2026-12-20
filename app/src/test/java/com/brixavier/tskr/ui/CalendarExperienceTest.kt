@@ -15,10 +15,11 @@ import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 
 class CalendarExperienceTest {
 
-    private val nowStr = "2026-09-25 12:00"
+    private val now = java.time.ZonedDateTime.parse("2026-09-25T12:00:00Z")
 
     private val plan1 = Plan(id = "p1", name = "App Launch", icon = "🚀")
 
@@ -205,7 +206,7 @@ class CalendarExperienceTest {
             reminders = listOf(task1, task2),
             pendingOccurrences = emptyList(),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         val dayItems25 = items.filter { it.date == "2026-09-25" }
@@ -227,7 +228,7 @@ class CalendarExperienceTest {
             reminders = listOf(taskLater, taskEarlier, taskMidday),
             pendingOccurrences = emptyList(),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         val sorted = items.sortedWith(
@@ -301,7 +302,7 @@ class CalendarExperienceTest {
             reminders = listOf(recurringTask),
             pendingOccurrences = listOf(initialOccurrence),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
         assertEquals("2026-09-25", initialItems.first().date)
 
@@ -309,7 +310,7 @@ class CalendarExperienceTest {
             reminders = listOf(recurringTask),
             pendingOccurrences = listOf(nextOccurrence),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
         assertEquals("2026-09-26", advancedItems.first().date)
     }
@@ -320,7 +321,7 @@ class CalendarExperienceTest {
             reminders = listOf(oneTimeTask, recurringTask),
             pendingOccurrences = listOf(pendingOccurrence),
             plans = listOf(plan1),
-            nowStr = nowStr
+            now = now
         )
 
         assertEquals(2, items.size)
@@ -337,7 +338,7 @@ class CalendarExperienceTest {
             reminders = listOf(recurringTask),
             pendingOccurrences = listOf(pendingOccurrence),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         assertEquals(1, items.size)
@@ -359,7 +360,7 @@ class CalendarExperienceTest {
             reminders = listOf(recurringTask),
             pendingOccurrences = listOf(overdueOccurrence),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         val item = items.first()
@@ -372,7 +373,7 @@ class CalendarExperienceTest {
             reminders = listOf(oneTimeTask),
             pendingOccurrences = emptyList(),
             plans = listOf(plan1),
-            nowStr = nowStr
+            now = now
         )
 
         val item = items.first()
@@ -388,7 +389,7 @@ class CalendarExperienceTest {
             reminders = listOf(recurringTask),
             pendingOccurrences = emptyList(),
             plans = listOf(plan1),
-            nowStr = nowStr
+            now = now
         )
 
         val item = items.first()
@@ -411,7 +412,7 @@ class CalendarExperienceTest {
             reminders = listOf(t1, t2, t3, t4),
             pendingOccurrences = emptyList(),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         // Date with 0 tasks
@@ -440,7 +441,8 @@ class CalendarExperienceTest {
             date = date,
             taskCount = 3,
             isSelected = true,
-            isToday = true
+            isToday = true,
+            locale = Locale.US
         )
 
         assertTrue(descSelected.contains("Friday, September 25, 2026"))
@@ -459,7 +461,7 @@ class CalendarExperienceTest {
             reminders = listOf(normalUrgency, highUrgency, normalUrgencyA),
             pendingOccurrences = emptyList(),
             plans = emptyList(),
-            nowStr = nowStr
+            now = now
         )
 
         val sorted = items.sortedWith(
@@ -524,8 +526,8 @@ class CalendarExperienceTest {
     @Test
     fun testAccessibilitySemanticsFormat_includesDateSelectionAndTaskCount() {
         val date = LocalDate.of(2026, 12, 31)
-        val labelZero = CalendarUtils.getDateCellContentDescription(date, 0, isSelected = false, isToday = false)
-        val labelOne = CalendarUtils.getDateCellContentDescription(date, 1, isSelected = true, isToday = true)
+        val labelZero = CalendarUtils.getDateCellContentDescription(date, 0, isSelected = false, isToday = false, locale = Locale.US)
+        val labelOne = CalendarUtils.getDateCellContentDescription(date, 1, isSelected = true, isToday = true, locale = Locale.US)
 
         assertTrue(labelZero.contains("Thursday, December 31, 2026"))
         assertTrue(labelZero.contains("no tasks scheduled"))
@@ -533,5 +535,18 @@ class CalendarExperienceTest {
         assertTrue(labelOne.contains("selected"))
         assertTrue(labelOne.contains("today"))
         assertTrue(labelOne.contains("1 task scheduled"))
+    }
+
+    @Test fun overdueChangesAfterDeadlineMinuteWithoutChangingOccurrenceIdentity() {
+        val reminder = Reminder(id = "series", title = "Recurring", date = "2026-09-25", time = "12:00",
+            recurrenceType = Reminder.RECURRENCE_DAILY)
+        val occurrence = ReminderOccurrence(id = "pending", templateId = reminder.id, title = reminder.title,
+            date = reminder.date, time = reminder.time)
+        val dueMinute = CalendarUtils.mapToCalendarItems(listOf(reminder), listOf(occurrence), emptyList(), now.plusSeconds(58)).single()
+        val nextMinute = CalendarUtils.mapToCalendarItems(listOf(reminder), listOf(occurrence), emptyList(), now.plusMinutes(1)).single()
+        assertFalse(dueMinute.isOverdue)
+        assertTrue(nextMinute.isOverdue)
+        assertEquals("pending", nextMinute.occurrenceId)
+        assertEquals(dueMinute.copy(isOverdue = true), nextMinute)
     }
 }

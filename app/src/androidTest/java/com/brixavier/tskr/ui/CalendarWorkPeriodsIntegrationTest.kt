@@ -226,7 +226,7 @@ class CalendarWorkPeriodsIntegrationTest {
             openAgenda("Historical Calendar")
             compose.onNodeWithText("Complete Task").performClick()
             await(hasText("Your Schedule"))
-            compose.onNodeWithContentDescription("Next").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Next month").performScrollTo().performClick()
             await(agenda("Historical Calendar"))
             compose.onNode(agenda("Historical Calendar")).performScrollTo().assertIsDisplayed()
             compose.onNodeWithContentDescription("Historical Calendar, Work Period, ${workPeriodLabel(ranged)}, Completed")
@@ -299,7 +299,11 @@ class CalendarWorkPeriodsIntegrationTest {
             hasContentDescription(CalendarUtils.getDateCellContentDescription(date, count, true, today))
         await(cell)
         compose.onNode(cell).performScrollTo().performClick()
-        await(hasText("${date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))}"))
+        val locale = context.resources.configuration.locales[0]
+        val skeleton = if (date.year == LocalDate.now().year) "MMMEd" else "yMMMEd"
+        val pattern = android.icu.text.DateTimePatternGenerator.getInstance(locale).getBestPattern(skeleton)
+        await(hasTestTag("calendar-agenda-header") and
+            hasAnyDescendant(hasText(date.format(DateTimeFormatter.ofPattern(pattern, locale)))))
     }
 
     private fun goBack() {

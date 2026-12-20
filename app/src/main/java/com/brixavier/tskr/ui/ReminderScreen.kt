@@ -25,8 +25,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import com.brixavier.tskr.model.assignCalendarAccents
@@ -43,18 +45,15 @@ import com.brixavier.tskr.model.layoutCalendarPeriods
 import com.brixavier.tskr.model.periodsForCalendarDate
 import com.brixavier.tskr.model.workPeriodState
 import java.time.Clock
-import java.time.Duration
 import java.time.temporal.WeekFields
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.transformLatest
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import com.brixavier.tskr.R
 import com.brixavier.tskr.data.PendingUnscheduledTask
 import androidx.compose.material.icons.Icons
@@ -117,6 +116,7 @@ import com.brixavier.tskr.model.CalendarItem
 import com.brixavier.tskr.model.CalendarUtils
 import com.brixavier.tskr.model.CalendarViewMode
 import com.brixavier.tskr.model.MonthGridDay
+import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.WeekDay
 import com.brixavier.tskr.model.PlanProgress
@@ -645,117 +645,8 @@ data class CalendarDay(
 /**
  * 7-day Week View Strip composable for Calendar 2.0.
  */
-@Composable
-internal fun WeekViewStrip(
-    selectedDate: LocalDate,
-    calendarItems: List<CalendarItem>,
-    onDateSelected: (LocalDate) -> Unit,
-    firstWeekday: java.time.DayOfWeek,
-    locale: Locale,
-    today: LocalDate,
-    periods: List<CalendarWorkPeriod>
-) {
-    val weekDays = remember(selectedDate, today, firstWeekday, locale) {
-        CalendarUtils.getWeekDays(selectedDate, today, firstWeekday, locale)
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        weekDays.forEach { weekDay ->
-            val isSelected = weekDay.date == selectedDate
-            val dateStr = weekDay.date.toString()
-            val dayTasks = remember(calendarItems, dateStr) {
-                calendarItems.filter { it.date == dateStr && it.isActive }
-            }
-            val hasOverdue = dayTasks.any { it.isOverdue }
-            val hasImportant = dayTasks.any { it.isImportant() }
-            val taskCount = CalendarUtils.taskCountForDate(calendarItems, weekDay.date)
-            val dotCount = CalendarUtils.getDensityDotCount(calendarItems, weekDay.date)
-            val cellAccessibilityLabel = CalendarUtils.getDateCellContentDescription(
-                date = weekDay.date,
-                taskCount = taskCount + periods.count { it.covers(weekDay.date) },
-                isSelected = isSelected,
-                isToday = weekDay.isToday
-            )
-
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(84.dp)
-                    .semantics { contentDescription = cellAccessibilityLabel }
-                    .clickable { onDateSelected(weekDay.date) },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = when {
-                        isSelected -> MaterialTheme.colorScheme.primary
-                        weekDay.isToday -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                    }
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = weekDay.dayName,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                            weekDay.isToday -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        }
-                    )
-
-                    Text(
-                        text = weekDay.dayNum.toString(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.onPrimary
-                            weekDay.isToday -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-
-                    // 0 / 1 / 2 / 3+ Task-Density Indicator Dots
-                    if (dotCount > 0) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val dotColor = when {
-                                isSelected -> MaterialTheme.colorScheme.onPrimary
-                                hasOverdue || hasImportant -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.primary
-                            }
-
-                            repeat(dotCount) { dotIdx ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.dp)
-                                        .background(
-                                            color = if (dotIdx == 0) dotColor else dotColor.copy(alpha = 0.8f),
-                                            shape = CircleShape
-                                        )
-                                )
-                            }
-                        }
-                    } else {
-                        Box(modifier = Modifier.size(4.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
 /**
- * 7-column Month View Grid composable for Calendar 2.0.
+ * Seven-column range grid shared by Month and Week.
  */
 @Composable
 internal fun MonthViewGrid(
@@ -766,7 +657,8 @@ internal fun MonthViewGrid(
     locale: Locale,
     onDateSelected: (LocalDate) -> Unit,
     onOverflowSelected: (LocalDate) -> Unit,
-    onOpenOccurrence: ((String) -> Unit)?
+    onOpenOccurrence: ((String) -> Unit)?,
+    weekMode: Boolean = false
 ) {
     val rows = remember(monthGridDays) { monthGridDays.chunked(7) }
     val weeks = remember(rows) { rows.map { row -> row.map { it.date } } }
@@ -797,7 +689,7 @@ internal fun MonthViewGrid(
 
         rows.forEachIndexed { index, week ->
             HybridCalendarWeek(week, selectedDate, ordinaryTasks, layout[index],
-                onDateSelected, onOverflowSelected, onOpenOccurrence)
+                onDateSelected, onOverflowSelected, onOpenOccurrence, weekMode)
         }
     }
 }
@@ -813,7 +705,9 @@ internal fun DayViewTimeline(
     state: ReminderState,
     onReminderClick: (Reminder) -> Unit,
     onOpenOccurrence: ((String) -> Unit)? = null,
-    onEvent: (ReminderEvent) -> Unit
+    onEvent: (ReminderEvent) -> Unit,
+    importantOccurrences: Set<String>,
+    personalityEngine: PersonalityEngine
 ) {
     val sortedDayItems = remember(dayItems) {
         dayItems.sortedWith(
@@ -823,16 +717,12 @@ internal fun DayViewTimeline(
         )
     }
 
-    val fullDateHeader = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMMM dd, yyyy", Locale.US))
-    }
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         periods.forEach { period ->
-            key(period.id) { CalendarPeriodAgendaItem(period, onOpenOccurrence) }
+            key(period.id) { CalendarPeriodAgendaItem(period, onOpenOccurrence, period.id in importantOccurrences) }
         }
         if (sortedDayItems.isEmpty() && periods.isEmpty()) {
             Card(
@@ -856,15 +746,17 @@ internal fun DayViewTimeline(
                         modifier = Modifier.size(32.dp)
                     )
                     Text(
-                        text = "No Commitments Scheduled",
+                        text = stringResource(R.string.calendar_empty),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Your schedule for $fullDateHeader is completely clear.",
+                        text = remember(selectedDate, personalityEngine) {
+                            personalityEngine.getMessage(PersonalityContext(ActionType.CALENDAR_EMPTY)).text
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -888,15 +780,11 @@ internal fun DayViewTimeline(
     }
 }
 
-/**
- * Dynamic layout for the Calendar Page displaying a premium daily planner and schedule.
- */
 @Composable
-@OptIn(ExperimentalCoroutinesApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 fun CalendarPage(
     state: ReminderState,
     personalityEngine: PersonalityEngine,
-    adManager: AdManager? = null,
     onEvent: (ReminderEvent) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
     onOpenOccurrence: ((String) -> Unit)? = null,
@@ -904,59 +792,54 @@ fun CalendarPage(
     observePeriods: ((CalendarDateRange) -> Flow<List<CalendarWorkPeriodRecord>>)? = null,
     floatingControlsHeight: androidx.compose.ui.unit.Dp = 0.dp,
     calendarDate: MutableState<LocalDate>? = null,
-    calendarMode: MutableState<CalendarViewMode>? = null
+    calendarMode: MutableState<CalendarViewMode>? = null,
+    calendarScroll: ScrollState? = null
 ) {
     val localMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
     val localDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
     var viewMode by (calendarMode ?: localMode)
     var selectedDate by (calendarDate ?: localDate)
+    val scroll = calendarScroll ?: rememberSaveable(selectedDate, viewMode, saver = ScrollState.Saver) { ScrollState(0) }
     val displayedYearMonth = YearMonth.from(selectedDate)
-    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val firstWeekday = WeekFields.of(locale).firstDayOfWeek
-    val calendarScroll = rememberScrollState()
-    var agendaTop by remember { mutableFloatStateOf(0f) }
-    val scope = rememberCoroutineScope()
-    val calendarClock = remember(context) {
-        workPeriodClockChanges(context).transformLatest {
-            while (true) {
-                val clock = Clock.systemDefaultZone()
-                val now = clock.instant()
-                emit(Clock.fixed(now, clock.zone))
-                val next = now.atZone(clock.zone).toLocalDate().plusDays(1)
-                    .atStartOfDay(clock.zone).toInstant()
-                delay(Duration.between(now, next).toMillis().coerceAtLeast(1))
-            }
+    val now = taskPresentationTime()
+    val today = now.toLocalDate()
+    val clock = remember(now) { Clock.fixed(now.toInstant(), now.zone) }
+    val agendaTarget = remember { BringIntoViewRequester() }
+    var jumpToAgenda by remember { mutableStateOf<LocalDate?>(null) }
+    val agendaReveal = with(LocalDensity.current) { 96.dp.toPx() }
+    LaunchedEffect(selectedDate, jumpToAgenda, scroll) {
+        if (jumpToAgenda == selectedDate) {
+            withFrameNanos { }
+            agendaTarget.bringIntoView(Rect(0f, 0f, 1f, agendaReveal))
+            jumpToAgenda = null
         }
     }
-    val clock by calendarClock.collectAsStateWithLifecycle(Clock.systemDefaultZone())
-    val today = LocalDate.now(clock)
-    var slideDirection by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
 
-    fun selectDate(newDate: LocalDate) {
-        selectedDate = newDate
-    }
-
-    val nowStr = java.time.LocalDateTime.now(clock).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US))
-    val calendarItems = remember(state.reminders, state.pendingOccurrences, state.completedOccurrences,
-        state.plans, state.workPeriods, nowStr) {
-        val excluded = (state.pendingOccurrences.asSequence() + state.completedOccurrences.asSequence())
+    val rangeTemplateIds = remember(state.pendingOccurrences, state.completedOccurrences, state.workPeriods) {
+        (state.pendingOccurrences.asSequence() + state.completedOccurrences.asSequence())
             .filter { state.workPeriods[it.id]?.period != null }.map { it.templateId ?: it.id }.toSet()
-        CalendarUtils.mapToCalendarItems(state.reminders.filterNot { it.id in excluded },
-            state.pendingOccurrences.filterNot { state.workPeriods[it.id]?.period != null }, state.plans, nowStr)
+    }
+    val calendarItems = remember(state.reminders, state.pendingOccurrences, state.plans, rangeTemplateIds, now) {
+        CalendarUtils.mapToCalendarItems(state.reminders.filterNot { it.id in rangeTemplateIds },
+            state.pendingOccurrences.filterNot { (it.templateId ?: it.id) in rangeTemplateIds }, state.plans, now)
     }
 
-    val monthDays = remember(displayedYearMonth, today, firstWeekday) {
-        CalendarUtils.generateMonthGrid(displayedYearMonth, today, firstWeekday)
+    val visibleDays = remember(viewMode, displayedYearMonth, selectedDate, today, firstWeekday) {
+        when (viewMode) {
+            CalendarViewMode.MONTH -> CalendarUtils.generateMonthGrid(displayedYearMonth, today, firstWeekday)
+            CalendarViewMode.WEEK -> CalendarUtils.generateWeekGrid(selectedDate, today, firstWeekday)
+            CalendarViewMode.DAY -> listOf(MonthGridDay(selectedDate, isCurrentMonth = true, isToday = selectedDate == today))
+        }
     }
-    val dateRange = when (viewMode) {
-        CalendarViewMode.MONTH -> CalendarDateRange(monthDays.first().date, monthDays.last().date)
-        CalendarViewMode.WEEK -> CalendarUtils.getWeekRange(selectedDate, firstWeekday)
-        CalendarViewMode.DAY -> CalendarUtils.getDayRange(selectedDate)
-    }
-    // Color the existing occurrence snapshot so changing the visible window preserves accents.
+    val dateRange = CalendarDateRange(visibleDays.first().date, visibleDays.last().date)
+
+    // Use the same occurrence snapshot for accents in either grid and the agenda.
     val plans = remember(state.plans) { state.plans.associateBy { it.id } }
+    val importantOccurrences = remember(state.uiItems) {
+        state.uiItems.filter { it.isImportant() }.mapTo(mutableSetOf()) { it.occurrenceId }
+    }
     val accents = remember(state.uiItems, state.workPeriods, plans) {
         assignCalendarAccents(state.uiItems.mapNotNull { item ->
             val period = item.workPeriod ?: return@mapNotNull null
@@ -981,16 +864,23 @@ fun CalendarPage(
         }
     }
     val dayPeriods = remember(periods, selectedDate) { periodsForCalendarDate(periods, selectedDate) }
-    val dayCount = dayPeriods.size
-
-    val selectedDateStr = selectedDate.toString()
-    val dayItems = remember(calendarItems, selectedDateStr) {
-        calendarItems.filter { it.date == selectedDateStr }
+    val dayItems = remember(calendarItems, selectedDate) { calendarItems.filter { it.date == selectedDate.toString() } }
+    val taskCount = dayItems.size + dayPeriods.size
+    val monthFormat = insightsDateFormatter("yMMMM")
+    val agendaDateFormat = insightsDateFormatter(if (viewMode == CalendarViewMode.DAY || selectedDate.year != today.year)
+        "yMMMEd" else "MMMEd")
+    val rangeTitle = when (viewMode) {
+        CalendarViewMode.MONTH -> selectedDate.format(monthFormat)
+        CalendarViewMode.WEEK -> compactPlanPeriodLabel(WorkPeriod.DateOnly(dateRange.startDate, dateRange.endDate), locale)
+        CalendarViewMode.DAY -> null
     }
 
-    val calendarSubtitle = remember {
-        val ctx = PersonalityContext(actionType = ActionType.WIDGET)
-        personalityEngine.getMessage(ctx).text
+    fun moveDate(amount: Long) {
+        selectedDate = when (viewMode) {
+            CalendarViewMode.MONTH -> displayedYearMonth.plusMonths(amount).atDay(1)
+            CalendarViewMode.WEEK -> selectedDate.plusWeeks(amount)
+            CalendarViewMode.DAY -> selectedDate.plusDays(amount)
+        }
     }
 
     Column(
@@ -1000,201 +890,99 @@ fun CalendarPage(
             .navigationBarsPadding()
             .padding(bottom = floatingControlsHeight)
             .testTag("calendar-scroll")
-            .verticalScroll(calendarScroll)
-            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .verticalScroll(scroll)
+            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Your Schedule", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(calendarSubtitle, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.calendar_title), Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
+            )
             IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Settings") }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 310.dp).fillMaxWidth()) {
-                CalendarViewMode.entries.forEachIndexed { index, mode ->
-                    val label = when (mode) {
-                        CalendarViewMode.MONTH -> "Month"
-                        CalendarViewMode.WEEK -> "Week"
-                        CalendarViewMode.DAY -> "Day"
-                    }
-                    SegmentedButton(
-                        selected = viewMode == mode,
-                        onClick = { viewMode = mode },
-                        shape = SegmentedButtonDefaults.itemShape(index, CalendarViewMode.entries.size),
-                        icon = {},
-                        label = { Text(label, fontWeight = FontWeight.SemiBold) }
-                    )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            CalendarViewMode.entries.forEachIndexed { index, mode ->
+                val label = when (mode) {
+                    CalendarViewMode.MONTH -> R.string.calendar_month
+                    CalendarViewMode.WEEK -> R.string.calendar_week
+                    CalendarViewMode.DAY -> R.string.calendar_day
                 }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IconButton(onClick = {
-                    slideDirection = -1
-                    when (viewMode) {
-                        CalendarViewMode.MONTH -> {
-                            val nextYm = displayedYearMonth.minusMonths(1)
-                            selectDate(nextYm.atDay(1))
-                        }
-                        CalendarViewMode.WEEK -> selectDate(selectedDate.minusWeeks(1))
-                        CalendarViewMode.DAY -> selectDate(selectedDate.minusDays(1))
-                    }
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous")
-                }
-
-                FilledTonalButton(onClick = {
-                    slideDirection = if (today.isAfter(selectedDate)) 1 else -1
-                    selectDate(today)
-                }) {
-                    Text("Today", fontWeight = FontWeight.Bold)
-                }
-
-                IconButton(onClick = {
-                    slideDirection = 1
-                    when (viewMode) {
-                        CalendarViewMode.MONTH -> {
-                            val nextYm = displayedYearMonth.plusMonths(1)
-                            selectDate(nextYm.atDay(1))
-                        }
-                        CalendarViewMode.WEEK -> selectDate(selectedDate.plusWeeks(1))
-                        CalendarViewMode.DAY -> selectDate(selectedDate.plusDays(1))
-                    }
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next")
-                }
-            }
-        }
-
-        // Active Range Display
-        val rangeTitle = remember(viewMode, selectedDate, displayedYearMonth) {
-            when (viewMode) {
-                CalendarViewMode.MONTH -> displayedYearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
-                CalendarViewMode.WEEK -> "Week of ${dateRange.startDate.format(DateTimeFormatter.ofPattern("MMM dd", Locale.US))}"
-                CalendarViewMode.DAY -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM dd, yyyy", Locale.US))
-            }
-        }
-
-        // Month / Week View Containers with directional transition
-        AnimatedContent(
-            targetState = Triple(viewMode, displayedYearMonth, selectedDate),
-            contentKey = { (mode, month, date) ->
-                when (mode) {
-                    CalendarViewMode.MONTH -> mode to month
-                    CalendarViewMode.WEEK -> mode to CalendarUtils.getWeekRange(date, firstWeekday).startDate
-                    CalendarViewMode.DAY -> mode to date
-                }
-            },
-            transitionSpec = {
-                val dir = slideDirection
-                val slidePx = with(density) { 12.dp.roundToPx() }
-                if (targetState.first != initialState.first) {
-                    TskRMotion.tabTransition()
-                } else {
-                    if (dir >= 0) {
-                        (slideInHorizontally(animationSpec = tween(TskRMotion.DURATION_STANDARD), initialOffsetX = { slidePx }) + fadeIn(animationSpec = tween(TskRMotion.DURATION_STANDARD))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(TskRMotion.DURATION_STANDARD), targetOffsetX = { -slidePx }) + fadeOut(animationSpec = tween(TskRMotion.DURATION_STANDARD)))
-                    } else {
-                        (slideInHorizontally(animationSpec = tween(TskRMotion.DURATION_STANDARD), initialOffsetX = { -slidePx }) + fadeIn(animationSpec = tween(TskRMotion.DURATION_STANDARD))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(TskRMotion.DURATION_STANDARD), targetOffsetX = { slidePx }) + fadeOut(animationSpec = tween(TskRMotion.DURATION_STANDARD)))
-                    }
-                }
-            },
-            label = "CalendarPeriodTransition",
-            modifier = Modifier.fillMaxWidth()
-        ) { stateTriple ->
-            val vm = stateTriple.first
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = rangeTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                SegmentedButton(
+                    selected = viewMode == mode,
+                    onClick = { viewMode = mode },
+                    shape = SegmentedButtonDefaults.itemShape(index, CalendarViewMode.entries.size),
+                    icon = {},
+                    label = { Text(stringResource(label), fontWeight = FontWeight.SemiBold) }
                 )
-
-                if (vm == CalendarViewMode.MONTH) {
-                    MonthViewGrid(
-                        monthGridDays = monthDays,
-                        selectedDate = selectedDate,
-                        calendarItems = calendarItems,
-                        periods = periods,
-                        locale = locale,
-                        onDateSelected = { selectDate(it) },
-                        onOverflowSelected = { date ->
-                            selectDate(date)
-                            scope.launch {
-                                withFrameNanos { }
-                                val inset = with(density) { 24.dp.toPx() }
-                                calendarScroll.animateScrollTo((agendaTop - inset).roundToInt().coerceAtLeast(0))
-                            }
-                        },
-                        onOpenOccurrence = onOpenOccurrence
-                    )
-                } else if (vm == CalendarViewMode.WEEK) {
-                    WeekViewStrip(
-                        selectedDate = selectedDate,
-                        calendarItems = calendarItems,
-                        onDateSelected = { selectDate(it) },
-                        firstWeekday = firstWeekday,
-                        locale = locale,
-                        today = today,
-                        periods = periods
-                    )
-                }
             }
         }
 
-        // Selected-Date Agenda Section Header
-        val selectedDateHeader = remember(selectedDate) {
-            selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val previous = when (viewMode) {
+                CalendarViewMode.MONTH -> R.string.calendar_previous_month
+                CalendarViewMode.WEEK -> R.string.calendar_previous_week
+                CalendarViewMode.DAY -> R.string.calendar_previous_day
+            }
+            val next = when (viewMode) {
+                CalendarViewMode.MONTH -> R.string.calendar_next_month
+                CalendarViewMode.WEEK -> R.string.calendar_next_week
+                CalendarViewMode.DAY -> R.string.calendar_next_day
+            }
+            IconButton(onClick = { moveDate(-1) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(previous))
+            }
+            if (rangeTitle != null) {
+                Text(
+                    rangeTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            FilledTonalButton(onClick = { selectedDate = today }) { Text(stringResource(R.string.task_today)) }
+            IconButton(onClick = { moveDate(1) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(next))
+            }
+        }
+
+        if (viewMode != CalendarViewMode.DAY) {
+            MonthViewGrid(
+                monthGridDays = visibleDays, selectedDate = selectedDate, calendarItems = calendarItems,
+                periods = periods, locale = locale, onDateSelected = { selectedDate = it },
+                onOverflowSelected = { date ->
+                    selectedDate = date
+                    jumpToAgenda = date
+                },
+                onOpenOccurrence = onOpenOccurrence, weekMode = viewMode == CalendarViewMode.WEEK
+            )
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(agendaTarget).testTag("calendar-agenda-header"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                modifier = Modifier.weight(1f).onGloballyPositioned {
-                    agendaTop = it.positionInRoot().y + calendarScroll.value
-                },
-                text = selectedDateHeader,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                selectedDate.format(agendaDateFormat), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
             )
             Text(
-                text = (dayItems.size + dayCount).let { if (it == 1) "1 task" else "$it tasks" },
+                pluralStringResource(R.plurals.calendar_agenda_count, taskCount, taskCount),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // Day View Timeline / Agenda Container
         DayViewTimeline(
-            selectedDate = selectedDate,
-            dayItems = dayItems,
-            periods = dayPeriods,
-            state = state,
-            onReminderClick = onReminderClick,
-            onOpenOccurrence = onOpenOccurrence,
-            onEvent = onEvent
+            selectedDate = selectedDate, dayItems = dayItems, periods = dayPeriods,
+            state = state, onReminderClick = onReminderClick, onOpenOccurrence = onOpenOccurrence,
+            onEvent = onEvent, importantOccurrences = importantOccurrences, personalityEngine = personalityEngine
         )
     }
 }
+
 
 /**
  * Main Composable Screen for Reminders.
@@ -1248,6 +1036,7 @@ fun ReminderScreen(
     observeCalendarPeriods: ((CalendarDateRange) -> Flow<List<CalendarWorkPeriodRecord>>)? = null,
     calendarDate: MutableState<LocalDate>? = null,
     calendarMode: MutableState<CalendarViewMode>? = null,
+    calendarScroll: ScrollState? = null,
     activeActivity: @Composable () -> Unit = {},
     onOpenOccurrence: ((String) -> Unit)? = null,
     onSheetClosed: () -> Unit = {},
@@ -1688,7 +1477,7 @@ fun ReminderScreen(
                         onReminderClick = onReminderClick, onOpenOccurrence = onOpenOccurrence,
                         onOpenSettings = { openScreen(Screen.Settings) }, observePeriods = observeCalendarPeriods,
                         floatingControlsHeight = floatingControlsHeight,
-                        calendarDate = calendarDate, calendarMode = calendarMode)
+                        calendarDate = calendarDate, calendarMode = calendarMode, calendarScroll = calendarScroll)
                 }
                 Screen.Insights -> {
                     Box(Modifier.fillMaxSize().padding(bottom = floatingControlsHeight)) {
@@ -2391,6 +2180,8 @@ fun AddReminderBottomSheet(
         ?: (reminderToEdit != null && reminderToEdit.date == null)
     val periodMode = mode == com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
     val periodValidation = if (periodMode) draft?.validate(clock) else null
+    val rangeTarget = remember { BringIntoViewRequester() }
+    val reminderTarget = remember { BringIntoViewRequester() }
     val originalMode = original?.schedule?.mode
     val converting = originalMode != null && originalMode != mode
     val pointValid = selectedDate.isNotBlank() && selectedTime.isNotBlank() && (!converting || runCatching {
@@ -2584,7 +2375,9 @@ fun AddReminderBottomSheet(
                     if (unscheduledEdit) {
                         Text("Unscheduled", style = MaterialTheme.typography.bodySmall)
                     } else if (periodMode) {
-                        draft?.let { WorkPeriodEditor(it, { draft = it }, clock) }
+                        draft?.let {
+                            WorkPeriodEditor(it, { draft = it }, clock, checkNotNull(periodValidation), rangeTarget, reminderTarget)
+                        }
                         if (deliveryLimited) Text("Exact alarms are unavailable. Reminder delivery may be delayed.")
                     } else {
 
@@ -3241,7 +3034,17 @@ fun AddReminderBottomSheet(
                 } // End of scrollable column
 
                 val footerMessage = saveError ?: blockingReason
-                footerMessage?.let { EditorValidation(it) }
+                val periodIssue = periodValidation as? PeriodDraftValidation.Invalid
+                if (saveError == null && sourceStillCurrent && !editingCompletedPeriod && titleValid &&
+                    recType == RecurrenceType.NONE && periodIssue != null
+                ) {
+                    val target = if (periodIssue.reminder) reminderTarget else rangeTarget
+                    TextButton(onClick = { editorScope.launch { target.bringIntoView() } }) {
+                        Text(stringResource(if (periodIssue.reminder) R.string.editor_review_reminders else R.string.editor_review_range))
+                    }
+                } else {
+                    footerMessage?.let { EditorValidation(it) }
+                }
 
                 // Action Buttons Row
                 Row(
@@ -3732,8 +3535,7 @@ fun M3ModalDatePicker(
 fun M3ModalTimePicker(
     initialTime: String,
     onTimeSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
-    startWithTextInput: Boolean = false
+    onDismiss: () -> Unit
 ) {
     val parts = initialTime.split(":")
     val initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 12
@@ -3744,7 +3546,7 @@ fun M3ModalTimePicker(
         initialMinute = initialMinute,
         is24Hour = DateFormat.is24HourFormat(LocalContext.current)
     )
-    var textInput by rememberSaveable { mutableStateOf(startWithTextInput) }
+    var textInput by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3762,7 +3564,10 @@ fun M3ModalTimePicker(
             }
         },
         text = {
-            Column {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 if (textInput) androidx.compose.material3.TimeInput(state = timePickerState)
                 else TimePicker(state = timePickerState)
                 TextButton(onClick = { textInput = !textInput }) {

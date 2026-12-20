@@ -30,7 +30,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.time.temporal.ChronoUnit
+import com.brixavier.tskr.model.isPointTaskOverdue
 import java.util.Date
 import java.util.TimeZone
 import kotlinx.coroutines.flow.map
@@ -59,7 +59,7 @@ internal fun isLibraryTaskOverdue(
     period: WorkPeriodState?,
     now: ZonedDateTime
 ): Boolean = pending && (period?.let { it.status == WorkPeriodStatus.OVERDUE }
-    ?: (point?.atZone(now.zone)?.toInstant()?.isBefore(now.toInstant().truncatedTo(ChronoUnit.MINUTES)) == true))
+    ?: isPointTaskOverdue(point, now))
 
 @Composable
 internal fun taskPresentationTime(): ZonedDateTime {

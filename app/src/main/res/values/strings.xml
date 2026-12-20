@@ -275,4 +275,26 @@
     <string name="editor_period_reminder_gap">The reminder time does not exist in this time zone.</string>
     <string name="editor_period_reminder_duplicate">Choose different times for each reminder.</string>
     <string name="editor_plan_name_required">Enter a Plan name.</string>
+    <string name="editor_reminders_attention">Needs attention</string>
+    <string name="editor_period_notification_context">Notification times are separate from the Work Period dates and times.</string>
+    <string name="editor_review_reminders">Review Work Period reminders</string>
+    <string name="editor_review_range">Review Work Period dates and times</string>
+    <string name="calendar_title">Your Schedule</string>
+    <string name="calendar_month">Month</string>
+    <string name="calendar_week">Week</string>
+    <string name="calendar_day">Day</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_previous_week">Previous week</string>
+    <string name="calendar_previous_day">Previous day</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_next_week">Next week</string>
+    <string name="calendar_next_day">Next day</string>
+    <string name="calendar_empty">Nothing scheduled</string>
+    <string name="calendar_upcoming">Upcoming</string>
+    <string name="calendar_show_more">Show all tasks for this date</string>
+    <plurals name="calendar_agenda_count">
+        <item quantity="one">%d task</item>
+        <item quantity="other">%d tasks</item>
+    </plurals>
+    <string name="calendar_more_periods">%1$d more Work Periods · %2$s</string>
 </resources>

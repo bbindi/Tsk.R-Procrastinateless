@@ -31,7 +31,7 @@ class CalendarWorkPeriodsRtlTest {
         val range = WorkPeriod.DateOnly(first, last)
         val state = workPeriodState("coverage", WorkPeriodEligibility.ELIGIBLE, range, Clock.systemUTC())
         val task = Reminder("point", "Point", first.toString(), "10:00")
-        val ordinary = CalendarUtils.mapToCalendarItems(listOf(task), emptyList(), emptyList(), "")
+        val ordinary = CalendarUtils.mapToCalendarItems(listOf(task), emptyList(), emptyList(), first.atStartOfDay(java.time.ZoneOffset.UTC))
         compose.setContent {
             ReminderAppTheme {
                 MonthViewGrid(CalendarUtils.generateMonthGrid(month, first, DayOfWeek.MONDAY),

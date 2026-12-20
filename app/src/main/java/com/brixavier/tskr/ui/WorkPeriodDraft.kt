@@ -38,6 +38,12 @@ internal data class WorkPeriodDraft(
         return copy(timed = useTime, endDate = inclusiveEnd)
     }
 
+    fun missingReminderFields(): Set<WorkPeriodReminderPurpose> = buildSet {
+        if (!timed && startEnabled && startReminder == null) add(WorkPeriodReminderPurpose.START)
+        if (checkInEnabled && (checkInDate == null || checkInTime == null)) add(WorkPeriodReminderPurpose.CHECK_IN)
+        if (!timed && endEnabled && endReminder == null) add(WorkPeriodReminderPurpose.END)
+    }
+
     fun validate(clock: Clock): PeriodDraftValidation {
         if (timed && (startBoundary == null || endBoundary == null)) {
             return PeriodDraftValidation.Invalid(R.string.editor_period_times)
@@ -60,7 +66,7 @@ internal data class WorkPeriodDraft(
         val checkIn = if (checkInEnabled) {
             val date = checkInDate
             val time = checkInTime
-            if (date == null || time == null) return PeriodDraftValidation.Invalid(R.string.editor_period_check_in_required, reminder = true)
+            if (date == null || time == null) return PeriodDraftValidation.Invalid(R.string.editor_period_check_in_required, reminder = true, reminderPurpose = WorkPeriodReminderPurpose.CHECK_IN)
             date.atTime(time)
         } else null
         val config = WorkPeriodReminderConfig(
@@ -68,7 +74,7 @@ internal data class WorkPeriodDraft(
             checkIn = checkIn, endEnabled = endEnabled, endTime = endReminder.takeUnless { timed }
         )
         return when (val validation = config.validate(range, clock.zone)) {
-            is WorkPeriodReminderValidation.Invalid -> PeriodDraftValidation.Invalid(validation.messageResource(), reminder = true)
+            is WorkPeriodReminderValidation.Invalid -> PeriodDraftValidation.Invalid(validation.messageResource(), reminder = true, reminderPurpose = validation.purpose)
             is WorkPeriodReminderValidation.Valid -> PeriodDraftValidation.Valid(PeriodSelection(range, config), validation)
         }
     }
@@ -97,6 +103,17 @@ internal data class WorkPeriodDraft(
 }
 
 internal sealed interface PeriodDraftValidation {
-    data class Invalid(@StringRes val message: Int, val reminder: Boolean = false) : PeriodDraftValidation
+    data class Invalid(
+        @StringRes val message: Int,
+        val reminder: Boolean = false,
+        val reminderPurpose: WorkPeriodReminderPurpose? = null
+    ) : PeriodDraftValidation
     data class Valid(val selection: PeriodSelection, val preview: WorkPeriodReminderValidation.Valid) : PeriodDraftValidation
+}
+
+@StringRes
+internal fun WorkPeriodReminderPurpose.missingFieldMessage(): Int = when (this) {
+    WorkPeriodReminderPurpose.START -> R.string.editor_period_start_reminder_time
+    WorkPeriodReminderPurpose.CHECK_IN -> R.string.editor_period_check_in_required
+    WorkPeriodReminderPurpose.END -> R.string.editor_period_end_reminder_time
 }
