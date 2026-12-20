@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import com.brixavier.tskr.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,11 +59,12 @@ import java.util.Locale
 internal fun ScheduleChoice(
     options: List<String>,
     selected: Int,
+    enabled: (Int) -> Boolean = { true },
     onSelected: (Int) -> Unit
 ) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         options.forEachIndexed { index, label ->
-            SegmentedButton(selected = selected == index, onClick = { onSelected(index) },
+            SegmentedButton(selected = selected == index, onClick = { onSelected(index) }, enabled = enabled(index),
                 shape = SegmentedButtonDefaults.itemShape(index, options.size)) {
                 Text(label)
             }
@@ -70,9 +75,15 @@ internal fun ScheduleChoice(
 @Composable
 internal fun WorkPeriodEditor(draft: WorkPeriodDraft, update: (WorkPeriodDraft) -> Unit, clock: Clock) {
     val validation = draft.validate(clock)
+    val issue = validation as? PeriodDraftValidation.Invalid
+    var showReminders by rememberSaveable { mutableStateOf(false) }
+    val enabledReminders = listOf(draft.startEnabled, draft.checkInEnabled, draft.endEnabled).count { it }
+    val reminderSummary = when {
+        enabledReminders == 0 -> stringResource(R.string.editor_none)
+        else -> stringResource(R.string.editor_reminders_enabled, enabledReminders)
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Work Period", style = MaterialTheme.typography.titleMedium)
             ScheduleChoice(listOf("Date only", "Date & time"), if (draft.timed) 1 else 0) {
                 update(draft.switchRangeType(it == 1))
             }
@@ -95,11 +106,14 @@ internal fun WorkPeriodEditor(draft: WorkPeriodDraft, update: (WorkPeriodDraft) 
             } else if (draft.endDate >= draft.startDate) {
                 Text(dayCount(draft.startDate, draft.endDate), style = MaterialTheme.typography.bodyMedium)
             }
+            if (issue != null && !issue.reminder) EditorValidation(stringResource(issue.message))
         }
     }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Reminders", style = MaterialTheme.typography.titleMedium)
+    EditorSection(
+        stringResource(R.string.editor_reminders), reminderSummary, Icons.Default.Notifications,
+        showReminders, { showReminders = !showReminders }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ReminderToggle("Start reminder", draft.startEnabled) { update(draft.copy(startEnabled = it)) }
             if (draft.startEnabled && !draft.timed) {
                 TimeField("Start reminder time", draft.startReminder) { update(draft.copy(startReminder = it)) }
@@ -114,11 +128,11 @@ internal fun WorkPeriodEditor(draft: WorkPeriodDraft, update: (WorkPeriodDraft) 
                 TimeField("End reminder time", draft.endReminder) { update(draft.copy(endReminder = it)) }
                 Text("Your Work Period remains active throughout its final day.", style = MaterialTheme.typography.bodySmall)
             }
-            when (validation) {
-                is PeriodDraftValidation.Invalid -> Text(validation.message, color = MaterialTheme.colorScheme.error)
-                is PeriodDraftValidation.Valid -> PeriodReminderSummary(validation.preview.times, clock.zone)
-            }
         }
+    }
+    if (issue?.reminder == true) EditorValidation(stringResource(issue.message))
+    if (validation is PeriodDraftValidation.Valid && (showReminders || enabledReminders == 0)) {
+        PeriodReminderSummary(validation.preview.times, clock.zone)
     }
 }
 
@@ -259,11 +273,20 @@ private fun WorkPeriodReminderPurpose.label() = when (this) {
     WorkPeriodReminderPurpose.END -> "End reminder"
 }
 
-internal fun WorkPeriodReminderValidation.Invalid.message(): String = when (problem) {
-    WorkPeriodReminderProblem.MISSING_TIME -> "Choose a time for the ${purpose?.label()?.lowercase()}."
-    WorkPeriodReminderProblem.CHECK_IN_OUTSIDE_RANGE -> "Choose a progress check-in within the Work Period."
-    WorkPeriodReminderProblem.WRONG_RANGE_TYPE -> "Review the reminder times for this range type."
-    WorkPeriodReminderProblem.REVERSED_REMINDERS -> "The start reminder must come before the end reminder."
-    WorkPeriodReminderProblem.LOCAL_TIME_GAP -> "${purpose?.label()} time does not exist in this time zone."
-    WorkPeriodReminderProblem.DUPLICATE_TIME -> "Choose different times for each reminder."
+internal fun WorkPeriodReminderValidation.Invalid.messageResource(): Int = when (problem) {
+    WorkPeriodReminderProblem.MISSING_TIME -> when (purpose) {
+        WorkPeriodReminderPurpose.START -> R.string.editor_period_start_reminder_time
+        WorkPeriodReminderPurpose.END -> R.string.editor_period_end_reminder_time
+        else -> R.string.editor_period_reminder_time
+    }
+    WorkPeriodReminderProblem.CHECK_IN_OUTSIDE_RANGE -> R.string.editor_period_check_in_range
+    WorkPeriodReminderProblem.WRONG_RANGE_TYPE -> R.string.editor_period_reminder_range_type
+    WorkPeriodReminderProblem.REVERSED_REMINDERS -> R.string.editor_period_reminder_order
+    WorkPeriodReminderProblem.LOCAL_TIME_GAP -> when (purpose) {
+        WorkPeriodReminderPurpose.START -> R.string.editor_period_start_reminder_gap
+        WorkPeriodReminderPurpose.CHECK_IN -> R.string.editor_period_check_in_gap
+        WorkPeriodReminderPurpose.END -> R.string.editor_period_end_reminder_gap
+        null -> R.string.editor_period_reminder_gap
+    }
+    WorkPeriodReminderProblem.DUPLICATE_TIME -> R.string.editor_period_reminder_duplicate
 }

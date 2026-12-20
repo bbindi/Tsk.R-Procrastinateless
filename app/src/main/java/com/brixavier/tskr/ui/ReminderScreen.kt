@@ -18,6 +18,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -78,10 +81,7 @@ import com.brixavier.tskr.ad.NativeAdEligibility
 import com.brixavier.tskr.ui.TskRPlanIcons
 import com.brixavier.tskr.ui.PlanColorResolver
 import com.brixavier.tskr.ui.theme.TskRMotion
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -93,7 +93,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -1299,7 +1298,7 @@ fun ReminderScreen(
     var editingPlan by remember { mutableStateOf<Plan?>(null) }
     var showCreateMenu by remember { mutableStateOf(false) }
     var isHistoryExpanded by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     val planSheetState = rememberModalBottomSheetState()
 
     var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
@@ -1795,7 +1794,6 @@ fun ReminderScreen(
                     reminderToEdit = editingReminder,
                     plans = state.plans,
                     preselectedPlanId = reminderPlanId,
-                    sheetState = sheetState,
                     onDismiss = { 
                         showBottomSheet = false
                         editingReminderId = null
@@ -2236,7 +2234,6 @@ fun AddReminderBottomSheet(
     reminderToEdit: Reminder? = null,
     plans: List<Plan> = emptyList(),
     preselectedPlanId: String? = null,
-    sheetState: SheetState,
     onDismiss: () -> Unit,
     editorTemplateId: String? = reminderToEdit?.id,
     editorOccurrenceId: String?,
@@ -2319,11 +2316,15 @@ fun AddReminderBottomSheet(
     var newSubTask by rememberSaveable { mutableStateOf("") }
 
     var motivation by rememberSaveable { mutableStateOf(reminderToEdit?.motivation ?: "") }
-    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showAdvanceReminders by rememberSaveable { mutableStateOf(false) }
+    var showPlanSection by rememberSaveable { mutableStateOf(false) }
+    var showNotes by rememberSaveable { mutableStateOf(false) }
+    var repeatDropdownExpanded by remember { mutableStateOf(false) }
+    var showDiscard by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    var showPlanExplanation by remember { mutableStateOf(false) }
-    var showUrgencyExplanation by remember { mutableStateOf(false) }
+
+
     var showRepeatExplanation by remember { mutableStateOf(false) }
     var planDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -2342,6 +2343,19 @@ fun AddReminderBottomSheet(
     var saving by remember { mutableStateOf(false) }
     var saveError by rememberSaveable { mutableStateOf<String?>(null) }
     val newId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+
+    fun editableValues() = arrayListOf<Any?>(
+        taskName, selectedDate, selectedTime, mode,
+        draft.takeIf { mode == com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD },
+        priority, selectedPlanId, notes, motivation, subTasksList.joinToString("|"), newSubTask,
+        notifyDueNow, notify24Hours, notify7Days,
+        recType, recInterval, intervalInput, currentRecurrenceRule.getSerializedDaysOfWeek(),
+        recMonthlyMode, recYearlyMode, recOrdinal, recWeekday, recYearlyMonth
+    )
+
+    var initialValues by rememberSaveable {
+        mutableStateOf(if (editorOccurrenceId == null) editableValues() else null)
+    }
 
     LaunchedEffect(editorOccurrenceId) {
         if (editorOccurrenceId != null) {
@@ -2370,6 +2384,7 @@ fun AddReminderBottomSheet(
                     selectedDate = if (target.schedule.period == null) target.template.date.orEmpty() else ""
                     selectedTime = if (target.schedule.period == null) target.template.time.orEmpty() else ""
                     subTasksList = target.occurrence.subTasksRaw.split("|").filter(String::isNotBlank)
+                    initialValues = editableValues()
                     hydrated = true
                 }
             }
@@ -2392,9 +2407,52 @@ fun AddReminderBottomSheet(
     val sourceStillCurrent = editorOccurrenceId == null || currentRevision != null && currentRevision == originalSnapshot
     val editingCompletedPeriod = original?.schedule?.period != null &&
         original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.COMPLETED
-    val canSave = targetLoaded && sourceStillCurrent && !saving && !editingCompletedPeriod && com.brixavier.tskr.bloc.validTaskTitle(taskName) &&
+    val titleValid = com.brixavier.tskr.bloc.validTaskTitle(taskName)
+    val canSave = targetLoaded && sourceStillCurrent && !saving && !editingCompletedPeriod && titleValid &&
         if (periodMode) periodValidation is PeriodDraftValidation.Valid && recType == RecurrenceType.NONE
         else unscheduledEdit || pointValid && isRecurrenceValid
+    val titleRequired = stringResource(R.string.editor_title_required)
+    val pointRequired = stringResource(if (converting) R.string.editor_future_point_required else R.string.editor_point_required)
+    val recurrenceRequired = stringResource(R.string.editor_repeat_invalid)
+    val repeatPeriodConflict = stringResource(R.string.editor_repeat_period_conflict)
+    val blockingReason = when {
+        !targetLoaded || saving -> null
+        !sourceStillCurrent -> saveError ?: stringResource(R.string.editor_reopen_to_save)
+        editingCompletedPeriod -> stringResource(R.string.editor_completed_period)
+        !titleValid -> titleRequired
+        periodMode && recType != RecurrenceType.NONE -> repeatPeriodConflict
+        periodMode -> (periodValidation as? PeriodDraftValidation.Invalid)?.let { stringResource(it.message) }
+            ?: stringResource(R.string.editor_range_required).takeIf { periodValidation == null }
+        !unscheduledEdit && !pointValid -> pointRequired
+        !unscheduledEdit && !isRecurrenceValid -> recurrenceRequired
+        else -> null
+    }
+
+    fun requiresDiscardConfirmation() = initialValues?.let { it != editableValues() } == true
+
+    fun requestDismiss() {
+        if (saving) return
+        if (requiresDiscardConfirmation()) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            showDiscard = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    val confirmSheetChange by rememberUpdatedState<(SheetValue) -> Boolean> { value ->
+        when {
+            value != SheetValue.Hidden -> true
+            saving -> false
+            requiresDiscardConfirmation() -> {
+                showDiscard = true
+                false
+            }
+            else -> true
+        }
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { confirmSheetChange(it) }
 
     fun submit(confirmed: Boolean) {
         if (!canSave) return
@@ -2438,11 +2496,11 @@ fun AddReminderBottomSheet(
     }
 
     fun onPipeAttempt() {
-        Toast.makeText(context, "Tsk.R doesn't allow | here. I use that little line to keep your checklist organized.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.editor_checklist_separator_error, Toast.LENGTH_SHORT).show()
     }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = ::requestDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -2468,12 +2526,7 @@ fun AddReminderBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Add the details and we'll help you stay on track.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
                 }
 
                 Column(
@@ -2491,9 +2544,9 @@ fun AddReminderBottomSheet(
                         value = taskName,
                         onValueChange = { taskName = it },
                         label = { Text("What needs to be done?") },
-                        placeholder = { Text("Enter a task title...") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        minLines = 2,
+                        maxLines = 5,
                         shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(
                             imeAction = ImeAction.Done
@@ -2512,150 +2565,27 @@ fun AddReminderBottomSheet(
                         )
                     )
 
-                    // 2. Plan (Optional) Section - Dropdown Menu
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Plan (Optional)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        IconButton(
-                            onClick = { showPlanExplanation = true },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = "Plan Info",
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    Text("When", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-                    if (showPlanExplanation) {
-                        AlertDialog(
-                            onDismissRequest = { showPlanExplanation = false },
-                            title = { Text("What is a Plan?", fontWeight = FontWeight.Bold) },
-                            text = {
-                                Text(
-                                    text = "A Plan is a bigger goal or category that groups related tasks together (e.g. Work, Health, Moving).\n\nConnecting a task to a Plan helps you track overall progress towards that goal.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { showPlanExplanation = false }) {
-                                    Text("Got it")
-                                }
-                            }
-                        )
-                    }
-
-                    val selectedPlan = remember(selectedPlanId, plans) { plans.find { it.id == selectedPlanId } }
-                    val selectablePlans = remember(plans, selectedPlanId) {
-                        plans.filter { it.isActive() || it.id == selectedPlanId }
-                    }
-                    ExposedDropdownMenuBox(
-                        expanded = planDropdownExpanded,
-                        onExpandedChange = {
-                            focusManager.clearFocus(force = true)
-                            keyboardController?.hide()
-                            planDropdownExpanded = !planDropdownExpanded
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        TextField(
-                            value = selectedPlan?.let {
-                                if (it.isCompleted()) "${it.name} (Completed)" else it.name
-                            } ?: "No Plan",
-                            onValueChange = {},
-                            readOnly = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Flag,
-                                    contentDescription = null,
-                                    tint = if (selectedPlan != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                )
-                            },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = planDropdownExpanded)
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            )
-                        )
-
-                        ExposedDropdownMenu(
-                            expanded = planDropdownExpanded,
-                            onDismissRequest = { planDropdownExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("No Plan", fontWeight = FontWeight.Medium) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
-                                },
-                                onClick = {
-                                    selectedPlanId = null
-                                    planDropdownExpanded = false
-                                }
-                            )
-                            selectablePlans.forEach { plan ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (plan.isCompleted()) "${plan.name} (Completed)" else plan.name,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (plan.isCompleted()) Icons.Default.CheckCircle else Icons.Default.Flag,
-                                            contentDescription = null,
-                                            tint = if (plan.isCompleted()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    onClick = {
-                                        selectedPlanId = plan.id
-                                        planDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
+                    val canChoosePeriod = recType == RecurrenceType.NONE &&
+                        original?.eligibility != WorkPeriodEligibility.RECURRING
                     if (!unscheduledEdit) {
-                        ScheduleChoice(listOf("Single date", "Work Period"), if (periodMode) 1 else 0) { choice ->
-                            if (choice == 1 && (recType != RecurrenceType.NONE ||
-                                    original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
-                            ) {
-                                saveError = "Work Periods are available for tasks that do not repeat."
-                            } else {
-                                saveError = null
-                                mode = if (choice == 1) com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
-                                    else com.brixavier.tskr.model.SchedulingMode.POINT_IN_TIME
-                                if (choice == 1 && draft == null) {
-                                    val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.parse(defaultDate))
-                                    draft = WorkPeriodDraft(date)
-                                }
+                        ScheduleChoice(
+                            listOf("Single date", "Work Period"),
+                            if (periodMode) 1 else 0,
+                            enabled = { it == 0 || canChoosePeriod }
+                        ) { choice ->
+                            saveError = null
+                            mode = if (choice == 1) com.brixavier.tskr.model.SchedulingMode.WORK_PERIOD
+                                else com.brixavier.tskr.model.SchedulingMode.POINT_IN_TIME
+                            if (choice == 1 && draft == null) {
+                                val date = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(LocalDate.parse(defaultDate))
+                                draft = WorkPeriodDraft(date)
                             }
                         }
-                    }
-                    if (targetLoaded && !periodMode && (recType != RecurrenceType.NONE ||
-                            original?.eligibility == com.brixavier.tskr.model.WorkPeriodEligibility.RECURRING)
-                    ) {
-                        Text("Work Periods are available for tasks that do not repeat.",
-                            style = MaterialTheme.typography.bodySmall)
+                        if (!periodMode && !canChoosePeriod) {
+                            Text(repeatPeriodConflict, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (unscheduledEdit) {
                         Text("Unscheduled", style = MaterialTheme.typography.bodySmall)
@@ -2663,263 +2593,69 @@ fun AddReminderBottomSheet(
                         draft?.let { WorkPeriodEditor(it, { draft = it }, clock) }
                         if (deliveryLimited) Text("Exact alarms are unavailable. Reminder delivery may be delayed.")
                     } else {
-                    // 3. When Section
-                    Text(
-                        text = "When",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
 
-                    val formattedDateDisplay = remember(selectedDate) {
-                        if (selectedDate.isBlank()) "Choose date" else try {
-                            val sdfSource = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                            val date = sdfSource.parse(selectedDate)
-                            if (date != null) {
-                                val sdfDest = SimpleDateFormat("MMM dd, yyyy", Locale.US)
-                                sdfDest.format(date)
-                            } else {
-                                selectedDate
-                            }
-                        } catch (_: Exception) {
-                            selectedDate
-                        }
-                    }
 
-                    val formattedTimeDisplay = remember(selectedTime, context) {
-                        if (selectedTime.isBlank()) "Choose time" else try {
-                            val parts = selectedTime.split(":")
-                            val hour = parts.getOrNull(0)?.toIntOrNull() ?: 12
-                            val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                            val is24Hour = DateFormat.is24HourFormat(context)
-                            if (is24Hour) {
-                                String.format(Locale.US, "%02d:%02d", hour, minute)
-                            } else {
-                                val amPm = if (hour >= 12) "PM" else "AM"
-                                val displayHour = when {
-                                    hour == 0 -> 12
-                                    hour > 12 -> hour - 12
-                                    else -> hour
-                                }
-                                String.format(Locale.US, "%d:%02d %s", displayHour, minute, amPm)
-                            }
-                        } catch (_: Exception) {
-                            selectedTime
-                        }
-                    }
-
-                    val dateInteractionSource = remember { MutableInteractionSource() }
-                    val timeInteractionSource = remember { MutableInteractionSource() }
-
-                    val openDatePicker = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        showDatePicker = true
-                    }
-
-                    val openTimePicker = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        showTimePicker = true
-                    }
+                    val locale = LocalConfiguration.current.locales[0]
+                    val dateFormat = DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale)
+                    val timeFormat = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", locale)
+                    val formattedDateDisplay = runCatching { LocalDate.parse(selectedDate).format(dateFormat) }
+                        .getOrDefault(selectedDate.ifBlank { "Choose date" })
+                    val formattedTimeDisplay = runCatching { java.time.LocalTime.parse(selectedTime).format(timeFormat) }
+                        .getOrDefault(selectedTime.ifBlank { "Choose time" })
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .indication(dateInteractionSource, ripple())
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = { offset ->
-                                            val press = PressInteraction.Press(offset)
-                                            dateInteractionSource.emit(press)
-                                            if (tryAwaitRelease()) {
-                                                dateInteractionSource.emit(PressInteraction.Release(press))
-                                            } else {
-                                                dateInteractionSource.emit(PressInteraction.Cancel(press))
-                                            }
-                                        },
-                                        onTap = {
-                                            openDatePicker()
-                                        }
+                        EditorScheduleField(
+                            "Date", formattedDateDisplay, "Select Date", Icons.Default.CalendarToday,
+                            Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            showDatePicker = true
+                        }
+                        EditorScheduleField(
+                            "Time", formattedTimeDisplay, "Select Time", Icons.Default.Schedule,
+                            Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            showTimePicker = true
+                        }
+                    }
+                    }
+
+                    if (!unscheduledEdit && !periodMode && !pointValid) EditorValidation(pointRequired)
+                    Text(stringResource(R.string.editor_priority), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val colors = MaterialTheme.colorScheme
+                        listOf(Reminder.PRIORITY_NORMAL, Reminder.PRIORITY_IMPORTANT).forEach { option ->
+                            val important = option == Reminder.PRIORITY_IMPORTANT
+                            val selected = priority == option
+                            val selectionColor = if (important) colors.tertiaryContainer else colors.primaryContainer
+                            val selectionInk = if (important) colors.onTertiaryContainer else colors.onPrimaryContainer
+                            Surface(
+                                modifier = Modifier.weight(1f).selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { priority = option }
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) selectionColor else colors.surfaceContainerHigh,
+                                contentColor = if (selected) selectionInk else colors.onSurfaceVariant
+                            ) {
+                                Row(
+                                    Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    if (important) Icon(Icons.Outlined.Flag, null, Modifier.size(16.dp))
+                                    Text(
+                                        stringResource(if (important) R.string.task_important else R.string.task_normal),
+                                        style = MaterialTheme.typography.labelLarge
                                     )
                                 }
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = "Select Date"
-                                    onClick {
-                                        openDatePicker()
-                                        true
-                                    }
-                                },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarToday,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formattedDateDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .indication(timeInteractionSource, ripple())
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = { offset ->
-                                            val press = PressInteraction.Press(offset)
-                                            timeInteractionSource.emit(press)
-                                            if (tryAwaitRelease()) {
-                                                timeInteractionSource.emit(PressInteraction.Release(press))
-                                            } else {
-                                                timeInteractionSource.emit(PressInteraction.Cancel(press))
-                                            }
-                                        },
-                                        onTap = {
-                                            openTimePicker()
-                                        }
-                                    )
-                                }
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = "Select Time"
-                                    onClick {
-                                        openTimePicker()
-                                        true
-                                    }
-                                },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text("Time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formattedTimeDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-                        }
-                    }
-
-                    }
-
-                    // 4. Urgency Section
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Urgency",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        IconButton(
-                            onClick = { showUrgencyExplanation = true },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = "Urgency Info",
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    if (showUrgencyExplanation) {
-                        AlertDialog(
-                            onDismissRequest = { showUrgencyExplanation = false },
-                            title = { Text("Urgency Levels", fontWeight = FontWeight.Bold) },
-                            text = {
-                                Text(
-                                    text = "• Important = Tsk.R gives this task stronger attention and higher visibility on your home screen and widget.\n\n• Normal = Standard reminder behavior.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { showUrgencyExplanation = false }) {
-                                    Text("Got it")
-                                }
-                            }
-                        )
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val isImportantSelected = priority == Reminder.PRIORITY_IMPORTANT
-                        Surface(
-                            onClick = { priority = Reminder.PRIORITY_IMPORTANT },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isImportantSelected) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            contentColor = if (isImportantSelected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            border = if (isImportantSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.error) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.PriorityHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Important", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        val isNormalSelected = priority == Reminder.PRIORITY_NORMAL
-                        Surface(
-                            onClick = { priority = Reminder.PRIORITY_NORMAL },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isNormalSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            contentColor = if (isNormalSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            border = if (isNormalSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Normal", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -2971,38 +2707,53 @@ fun AddReminderBottomSheet(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Top-Level Options: None, Daily, Weekly, Monthly, Yearly
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        val options = listOf(
+                            RecurrenceType.NONE to stringResource(R.string.editor_does_not_repeat),
+                            RecurrenceType.DAILY to "Daily",
+                            RecurrenceType.WEEKLY to "Weekly",
+                            RecurrenceType.MONTHLY to "Monthly",
+                            RecurrenceType.YEARLY to "Yearly"
+                        )
+                        ExposedDropdownMenuBox(
+                            expanded = repeatDropdownExpanded,
+                            onExpandedChange = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                repeatDropdownExpanded = it
+                            }
                         ) {
-                            val options = listOf(
-                                RecurrenceType.NONE to "None",
-                                RecurrenceType.DAILY to "Daily",
-                                RecurrenceType.WEEKLY to "Weekly",
-                                RecurrenceType.MONTHLY to "Monthly",
-                                RecurrenceType.YEARLY to "Yearly"
+                            OutlinedTextField(
+                                value = options.first { it.first == recType }.second,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Repeat frequency") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = repeatDropdownExpanded)
+                                },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                                shape = RoundedCornerShape(12.dp)
                             )
-                            items(options) { (type, label) ->
-                                FilterChip(
-                                    selected = recType == type,
-                                    onClick = {
-                                        recType = type
-                                        if (type == RecurrenceType.WEEKLY && recDaysOfWeek.isEmpty()) {
-                                            val inferredDay = try {
-                                                LocalDate.parse(selectedDate).dayOfWeek
-                                            } catch (_: Exception) { null }
-                                            if (inferredDay != null) {
-                                                recDaysOfWeek = setOf(RecurrenceDayOfWeek.valueOf(inferredDay.name))
-                                            } else {
-                                                recDaysOfWeek = setOf(RecurrenceDayOfWeek.MONDAY)
+                            ExposedDropdownMenu(
+                                expanded = repeatDropdownExpanded,
+                                onDismissRequest = { repeatDropdownExpanded = false }
+                            ) {
+                                options.forEach { (type, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            if (type == RecurrenceType.WEEKLY && recDaysOfWeek.isEmpty()) {
+                                                recDaysOfWeek = setOf(runCatching {
+                                                    RecurrenceDayOfWeek.valueOf(LocalDate.parse(selectedDate).dayOfWeek.name)
+                                                }.getOrDefault(RecurrenceDayOfWeek.MONDAY))
                                             }
+                                            recType = type
+                                            repeatDropdownExpanded = false
                                         }
-                                    },
-                                    label = { Text(label) }
-                                )
+                                    )
+                                }
                             }
                         }
+                        if (!isRecurrenceValid) EditorValidation(recurrenceRequired)
 
                         // Progressive Disclosure Panels
                         if (recType != RecurrenceType.NONE) {
@@ -3288,178 +3039,215 @@ fun AddReminderBottomSheet(
 
                     }
 
-                    // 6. Advanced Settings Collapsible Section
-                    Column {
-                        TextButton(
-                            onClick = { showAdvanced = !showAdvanced },
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text("Advanced Settings (Optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null
-                            )
+                    if (!periodMode && !unscheduledEdit) {
+                        val remindersSummary = when {
+                            notify24Hours && notify7Days -> R.string.editor_advance_both
+                            notify24Hours -> R.string.editor_advance_day
+                            notify7Days -> R.string.editor_advance_week
+                            else -> R.string.editor_none
                         }
-
-                        if (showAdvanced) {
-                            Column(
-                                modifier = Modifier.padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                if (!periodMode) {
-                                // Early Warning Alerts
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "Early Warning Alerts",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Tsk.R will always trigger Mission Mode at the scheduled time.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("24 hours before", style = MaterialTheme.typography.bodyMedium)
-                                        Switch(checked = notify24Hours, onCheckedChange = { notify24Hours = it })
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("7 days before", style = MaterialTheme.typography.bodyMedium)
-                                        Switch(checked = notify7Days, onCheckedChange = { notify7Days = it })
-                                    }
+                        EditorSection(
+                            stringResource(R.string.editor_advance), stringResource(remindersSummary),
+                            Icons.Default.Notifications, showAdvanceReminders, { showAdvanceReminders = !showAdvanceReminders }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (notifyDueNow) {
+                                    Text(stringResource(R.string.editor_due_alert), style = MaterialTheme.typography.bodySmall)
                                 }
-
-                                }
-
-                                // Notes
-                                TextField(
-                                    value = notes,
-                                    onValueChange = { notes = it },
-                                    label = { Text("Notes (Optional)") },
-                                    placeholder = { Text("Add any strategic notes here...") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    maxLines = 4,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent
-                                    )
-                                )
-
-                                // Checklist
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "Steps / Task Breakdown",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-
-                                    subTasksList.forEachIndexed { index, step ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                text = "• $step",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            IconButton(onClick = {
-                                                subTasksList = subTasksList.toMutableList().apply { removeAt(index) }
-                                            }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Remove step", tint = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        TextField(
-                                            value = newSubTask,
-                                            onValueChange = { input ->
-                                                if (input.contains("|")) {
-                                                    onPipeAttempt()
-                                                } else {
-                                                    newSubTask = input
-                                                }
-                                            },
-                                            label = { Text("Add a step") },
-                                            placeholder = { Text("e.g. Buy ingredients") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(16.dp),
-                                            colors = TextFieldDefaults.colors(
-                                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                                focusedIndicatorColor = Color.Transparent,
-                                                unfocusedIndicatorColor = Color.Transparent
-                                            ),
-                                            keyboardActions = KeyboardActions(
-                                                onDone = {
-                                                    if (newSubTask.isNotBlank() && !newSubTask.contains("|")) {
-                                                        subTasksList = subTasksList + newSubTask.trim()
-                                                        newSubTask = ""
-                                                    }
-                                                }
-                                            )
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                if (newSubTask.isNotBlank() && !newSubTask.contains("|")) {
-                                                    subTasksList = subTasksList + newSubTask.trim()
-                                                    newSubTask = ""
-                                                }
-                                            }
-                                        ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Add step", tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
-                                }
-
-                                // Custom Mission Quote
-                                TextField(
-                                    value = motivation,
-                                    onValueChange = { motivation = it },
-                                    label = { Text("Custom Mission Quote (Optional)") },
-                                    placeholder = { Text("e.g. Future-you is watching!") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    maxLines = 2,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent
-                                    )
-                                )
+                                ScheduleReminderOption(R.string.editor_advance_day, notify24Hours, true) { notify24Hours = it }
+                                ScheduleReminderOption(R.string.editor_advance_week, notify7Days, true) { notify7Days = it }
                             }
                         }
                     }
 
-                    if (converting && !periodMode && !pointValid) {
-                        Text("Choose a new future date and time for this task.", color = MaterialTheme.colorScheme.error)
+                    val selectedPlan = plans.find { it.id == selectedPlanId }
+                    val selectedPlanSummary = selectedPlan?.let {
+                        if (it.isCompleted()) "${it.name} (Completed)" else it.name
+                    } ?: "No Plan"
+                    EditorSection(
+                        stringResource(R.string.editor_plan), selectedPlanSummary, Icons.Outlined.Flag,
+                        showPlanSection, { showPlanSection = !showPlanSection }
+                    ) {
+                        ExposedDropdownMenuBox(
+                            expanded = planDropdownExpanded,
+                            onExpandedChange = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                planDropdownExpanded = it
+                            }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedPlanSummary,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.editor_plan)) },
+                                modifier = Modifier.fillMaxWidth()
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = planDropdownExpanded)
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            ExposedDropdownMenu(
+                                expanded = planDropdownExpanded,
+                                onDismissRequest = { planDropdownExpanded = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("No Plan") }, onClick = {
+                                    selectedPlanId = null
+                                    planDropdownExpanded = false
+                                })
+                                plans.filter { it.isActive() || it.id == selectedPlanId }.forEach { plan ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (plan.isCompleted()) "${plan.name} (Completed)" else plan.name) },
+                                        onClick = {
+                                            selectedPlanId = plan.id
+                                            planDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
-                    saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+                    val checklistSummary = stringResource(R.string.task_checklist_progress,
+                        subTasksList.count { it.trim().startsWith("[x] ") }, subTasksList.size)
+                    val notesSummary = when {
+                        notes.isNotBlank() && subTasksList.isNotEmpty() ->
+                            stringResource(R.string.editor_notes_checklist_summary, checklistSummary)
+                        subTasksList.isNotEmpty() -> checklistSummary
+                        notes.isNotBlank() -> stringResource(R.string.editor_notes_added)
+                        motivation.isNotBlank() -> "Custom Mission Quote"
+                        else -> stringResource(R.string.editor_not_added)
+                    }
+                    EditorSection(stringResource(R.string.editor_notes_checklist), notesSummary,
+                        Icons.Default.Checklist, showNotes, { showNotes = !showNotes }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Notes
+                        TextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("Notes (Optional)") },
+                            placeholder = { Text("Add any strategic notes here...") },
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 4,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            )
+                        )
+
+                        // Checklist
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Steps / Task Breakdown",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            subTasksList.forEachIndexed { index, step ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val complete = step.trim().startsWith("[x] ")
+                                    val stepLabel = step.trim().removePrefix("[x] ").removePrefix("[ ] ")
+                                    Icon(
+                                        if (complete) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                        contentDescription = if (complete) "Completed step" else "Incomplete step",
+                                        tint = if (complete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = stepLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = {
+                                        subTasksList = subTasksList.toMutableList().apply { removeAt(index) }
+                                    }) {
+                                        Icon(Icons.Default.Close, stringResource(R.string.editor_remove_step, stepLabel),
+                                            tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TextField(
+                                    value = newSubTask,
+                                    onValueChange = { input ->
+                                        if (input.contains("|")) {
+                                            onPipeAttempt()
+                                        } else {
+                                            newSubTask = input
+                                        }
+                                    },
+                                    label = { Text("Add a step") },
+                                    placeholder = { Text("e.g. Buy ingredients") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            if (newSubTask.isNotBlank() && !newSubTask.contains("|")) {
+                                                subTasksList = subTasksList + newSubTask.trim()
+                                                newSubTask = ""
+                                            }
+                                        }
+                                    )
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (newSubTask.isNotBlank() && !newSubTask.contains("|")) {
+                                            subTasksList = subTasksList + newSubTask.trim()
+                                            newSubTask = ""
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "Add step", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+
+                        // Custom Mission Quote
+                        TextField(
+                            value = motivation,
+                            onValueChange = { motivation = it },
+                            label = { Text("Custom Mission Quote (Optional)") },
+                            placeholder = { Text("e.g. Future-you is watching!") },
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 2,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            )
+                        )
+                        }
+                    }
+
+                    if (periodMode && recType != RecurrenceType.NONE) EditorValidation(repeatPeriodConflict)
                     }
                 } // End of scrollable column
+
+                val footerMessage = saveError ?: blockingReason
+                footerMessage?.let { EditorValidation(it) }
 
                 // Action Buttons Row
                 Row(
@@ -3467,7 +3255,7 @@ fun AddReminderBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     TextButton(
-                        onClick = onDismiss,
+                        onClick = ::requestDismiss,
                         enabled = !saving,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -3478,14 +3266,30 @@ fun AddReminderBottomSheet(
                         onClick = { if (converting) confirmConversion = true else submit(false) },
                         modifier = Modifier.weight(1f),
                         enabled = canSave,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
-                        Text(if (saving) "Saving…" else if (reminderToEdit != null) "Save Changes" else "Schedule", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (saving) "Saving…" else if (editorTemplateId != null) "Save Changes" else "Schedule",
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
         }
 
+        if (showDiscard) {
+            AlertDialog(
+                onDismissRequest = { showDiscard = false },
+                title = { Text(stringResource(R.string.editor_discard_title)) },
+                text = { Text(stringResource(R.string.editor_discard_message)) },
+                confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_discard)) } },
+                dismissButton = {
+                    TextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.editor_keep_editing)) }
+                }
+            )
+        }
         if (confirmConversion) {
             val label = if (periodMode) "Convert to Work Period" else "Convert to Single date"
             AlertDialog(

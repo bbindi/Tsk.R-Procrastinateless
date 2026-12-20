@@ -100,7 +100,7 @@ class QuickScheduleUiTest {
             assertTrue(ordinary.all { pending(before.id, it) == null })
             clickDescription("Back")
             await(hasTestTag("home-dashboard"))
-            compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("Coming Up Next"))
+            compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("At a Glance"))
             compose.onNodeWithText("Loose Ends").assertDoesNotExist()
             clickDescription("Calendar")
             await(hasText("Your Schedule"))

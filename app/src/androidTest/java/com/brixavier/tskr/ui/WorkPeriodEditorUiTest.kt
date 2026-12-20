@@ -1,7 +1,6 @@
 package com.brixavier.tskr.ui
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +9,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.brixavier.tskr.bloc.TaskEditor
 import com.brixavier.tskr.data.ReminderDatabase
@@ -53,7 +53,7 @@ class WorkPeriodEditorUiTest {
         editorContent(restoration = restoration)
         title("C-05 single day")
         choosePeriod()
-        compose.onNodeWithText("Choose a time for the end reminder.").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Choose a time for the end reminder.") and hasAnyAncestor(hasScrollAction())).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Schedule").assertIsNotEnabled()
         toggle("End reminder")
         restoration.emulateSavedInstanceStateRestore()
@@ -96,13 +96,16 @@ class WorkPeriodEditorUiTest {
         title("C-05 timed")
         choosePeriod()
         compose.onNodeWithText("Date & time").performScrollTo().performClick()
-        compose.onNodeWithText("Choose a start and end time.").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Choose a start and end time.") and hasAnyAncestor(hasScrollAction())).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Start time ·", substring = true).performScrollTo().performClick()
-        selectTime("12")
+        selectHour(12)
         compose.onNodeWithText("End time ·", substring = true).performScrollTo().performClick()
-        selectTime("14")
+        selectHour(11)
+        compose.onNodeWithText("Schedule").assertIsNotEnabled()
+        compose.onNodeWithText("End time ·", substring = true).performScrollTo().performClick()
+        selectHour(14)
         toggle("Start reminder")
-        compose.onNodeWithText("Schedule").performClick()
+        compose.onNodeWithText("Schedule").assertIsEnabled().performClick()
         compose.waitUntil(10_000) { !shown }
         runBlocking {
             val saved = db.reminderDao().getUpcomingReminders().single()
@@ -114,17 +117,34 @@ class WorkPeriodEditorUiTest {
         }
     }
 
-    private fun selectTime(hour: String) {
-        val dialogField = hasSetTextAction() and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Use clock")))
-        compose.onAllNodes(dialogField)[0].performTextReplacement(hour)
-        compose.onNode(hasText("OK") and hasAnyAncestor(isDialog())).performClick()
+    private fun selectHour(hour: Int) {
+        val dialog = hasAnyAncestor(isDialog())
+        val useClock = hasText("Use clock") and dialog
+        val uses24Hours = android.text.format.DateFormat.is24HourFormat(ApplicationProvider.getApplicationContext())
+        if (!uses24Hours) {
+            compose.onNode(hasText(if (hour < 12) "AM" else "PM") and dialog, useUnmergedTree = true)
+                .performTouchInput { click() }
+        }
+        if (hour % 12 != 0) {
+            compose.onNode(useClock).performClick()
+            val clockHour = if (uses24Hours) hour else hour % 12
+            compose.onNode(hasContentDescription("$clockHour o'clock") and dialog).performTouchInput { click() }
+        }
+        compose.onNode(hasText("OK") and dialog).performClick()
+    }
+
+    private fun androidBack() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("input keyevent 4"))
+            .use { it.readBytes() }
+        compose.waitForIdle()
     }
 
     private fun editorContent(task: Reminder? = null, id: String? = null, restoration: StateRestorationTester? = null) {
         val content: @androidx.compose.runtime.Composable () -> Unit = {
             ReminderAppTheme {
-                if (shown) AddReminderBottomSheet(reminderToEdit = task, sheetState = rememberModalBottomSheetState(
-                    skipPartiallyExpanded = true), onDismiss = { shown = false }, editorOccurrenceId = id,
+                if (shown) AddReminderBottomSheet(reminderToEdit = task,
+                    onDismiss = { shown = false }, editorOccurrenceId = id,
                     loadEditorTarget = editor::target, onSave = editor::save, deliveryLimited = false)
             }
         }
@@ -142,7 +162,70 @@ class WorkPeriodEditorUiTest {
         compose.onNode(hasText("Work Period") and hasClickAction()).performScrollTo().performClick()
     }
 
+    @Test fun cancelLeavesAnUnchangedDraftImmediately() {
+        editorContent()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntil(8_000) { !shown }
+        compose.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+    }
+
+    @Test fun keepEditingRestoresTheChangedScheduleAndDiscardDoesNotSave() {
+        val restoration = StateRestorationTester(compose)
+        editorContent(restoration = restoration)
+        title("Workshop preparation")
+        choosePeriod()
+        toggle("End reminder")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Discard unsaved changes?").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Workshop preparation").performScrollTo().assertIsDisplayed()
+        openRemindersIfCollapsed("End reminder")
+        compose.onNodeWithContentDescription("End reminder").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitUntil(8_000) { !shown }
+        assertTrue(runBlocking { db.reminderDao().getUpcomingReminders().isEmpty() })
+    }
+
+    @Test fun pickerBackReturnsToDraftBeforeEditorBackAsksToDiscard() {
+        editorContent()
+        title("Review the workshop outline")
+        compose.onNodeWithContentDescription("Select Date").performScrollTo().performClick()
+        val pickerTitle = hasText("Select date") and hasAnyAncestor(isDialog())
+        compose.waitUntilExactlyOneExists(pickerTitle)
+        androidBack()
+        compose.waitUntilDoesNotExist(pickerTitle, timeoutMillis = 5_000)
+        compose.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+        compose.onNodeWithText("New Reminder").assertIsDisplayed()
+        androidBack()
+        compose.waitUntilExactlyOneExists(hasText("Discard unsaved changes?"), timeoutMillis = 5_000)
+        compose.onNodeWithText("Discard unsaved changes?").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Review the workshop outline").assertIsDisplayed()
+    }
+
+    @Test fun repeatDropdownShowsEveryFrequencyAndKeepsItsConfiguration() {
+        editorContent()
+        title("Recurring workshop follow-up")
+        val choices = listOf("Daily", "Weekly", "Monthly", "Yearly", "Does not repeat")
+        var current = choices.last()
+        for (next in choices) {
+            compose.onNode(hasText(current) and hasClickAction()).performScrollTo().performClick()
+            compose.onNode(hasText(next) and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+            compose.onNode(hasText(next) and hasClickAction()).assertExists()
+            current = next
+        }
+    }
+
+    private fun openRemindersIfCollapsed(label: String) {
+        if (compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(hasText("Reminders") and hasClickAction()).performScrollTo().performClick()
+        }
+    }
+
     private fun toggle(label: String) {
+        openRemindersIfCollapsed(label)
         compose.onNodeWithContentDescription(label).performScrollTo().performClick()
     }
 

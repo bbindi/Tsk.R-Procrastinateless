@@ -9,6 +9,8 @@ import com.brixavier.tskr.model.WorkPeriodReminderPurpose
 import com.brixavier.tskr.model.WorkPeriodReminderValidation
 import com.brixavier.tskr.model.WorkPeriodSchedule
 import com.brixavier.tskr.model.workPeriodState
+import androidx.annotation.StringRes
+import com.brixavier.tskr.R
 import java.io.Serializable
 import java.time.Clock
 import java.time.LocalDate
@@ -38,27 +40,27 @@ internal data class WorkPeriodDraft(
 
     fun validate(clock: Clock): PeriodDraftValidation {
         if (timed && (startBoundary == null || endBoundary == null)) {
-            return PeriodDraftValidation.Invalid("Choose a start and end time.")
+            return PeriodDraftValidation.Invalid(R.string.editor_period_times)
         }
         val range = try {
             if (timed) WorkPeriod.Timed(startDate.atTime(startBoundary), endDate.atTime(endBoundary))
             else WorkPeriod.DateOnly(startDate, endDate)
         } catch (_: IllegalArgumentException) {
-            return PeriodDraftValidation.Invalid(if (timed) "End must be after start." else "End date must be on or after the start date.")
+            return PeriodDraftValidation.Invalid(if (timed) R.string.editor_period_end_after_start else R.string.editor_period_end_date)
         }
         val issue = workPeriodState("", WorkPeriodEligibility.ELIGIBLE, range, clock).issue
         if (issue != null) {
             val message = when (issue) {
-                WorkPeriodIssue.START_IN_GAP -> "Start time does not exist in this time zone."
-                WorkPeriodIssue.END_IN_GAP -> "End time does not exist in this time zone."
-                else -> "End must be after start in this time zone."
+                WorkPeriodIssue.START_IN_GAP -> R.string.editor_period_start_gap
+                WorkPeriodIssue.END_IN_GAP -> R.string.editor_period_end_gap
+                else -> R.string.editor_period_zone_end
             }
             return PeriodDraftValidation.Invalid(message)
         }
         val checkIn = if (checkInEnabled) {
             val date = checkInDate
             val time = checkInTime
-            if (date == null || time == null) return PeriodDraftValidation.Invalid("Choose a progress check-in date and time.")
+            if (date == null || time == null) return PeriodDraftValidation.Invalid(R.string.editor_period_check_in_required, reminder = true)
             date.atTime(time)
         } else null
         val config = WorkPeriodReminderConfig(
@@ -66,7 +68,7 @@ internal data class WorkPeriodDraft(
             checkIn = checkIn, endEnabled = endEnabled, endTime = endReminder.takeUnless { timed }
         )
         return when (val validation = config.validate(range, clock.zone)) {
-            is WorkPeriodReminderValidation.Invalid -> PeriodDraftValidation.Invalid(validation.message())
+            is WorkPeriodReminderValidation.Invalid -> PeriodDraftValidation.Invalid(validation.messageResource(), reminder = true)
             is WorkPeriodReminderValidation.Valid -> PeriodDraftValidation.Valid(PeriodSelection(range, config), validation)
         }
     }
@@ -95,6 +97,6 @@ internal data class WorkPeriodDraft(
 }
 
 internal sealed interface PeriodDraftValidation {
-    data class Invalid(val message: String) : PeriodDraftValidation
+    data class Invalid(@StringRes val message: Int, val reminder: Boolean = false) : PeriodDraftValidation
     data class Valid(val selection: PeriodSelection, val preview: WorkPeriodReminderValidation.Valid) : PeriodDraftValidation
 }

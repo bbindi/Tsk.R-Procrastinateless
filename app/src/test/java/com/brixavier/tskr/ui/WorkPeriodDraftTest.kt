@@ -1,5 +1,6 @@
 package com.brixavier.tskr.ui
 
+import com.brixavier.tskr.R
 import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodReminderPurpose
 import com.brixavier.tskr.model.WorkPeriodSchedule
@@ -20,7 +21,7 @@ class WorkPeriodDraftTest {
         val draft = WorkPeriodDraft(spring)
         assertTrue(draft.endEnabled)
         assertNull(draft.endReminder)
-        assertTrue((draft.validate(clock) as PeriodDraftValidation.Invalid).message.contains("end reminder"))
+        assertEquals(R.string.editor_period_end_reminder_time, (draft.validate(clock) as PeriodDraftValidation.Invalid).message)
         val valid = draft.copy(endEnabled = false).validate(clock) as PeriodDraftValidation.Valid
         assertEquals(WorkPeriod.DateOnly(spring, spring), valid.selection.range)
         assertTrue(valid.preview.times.isEmpty())
@@ -46,18 +47,18 @@ class WorkPeriodDraftTest {
         val noTimes = WorkPeriodDraft(spring, spring.plusDays(1), endEnabled = false).switchRangeType(true)
         assertTrue(noTimes.validate(clock) is PeriodDraftValidation.Invalid)
         val reversed = timed.copy(endDate = spring)
-        assertEquals("End must be after start.", (reversed.validate(clock) as PeriodDraftValidation.Invalid).message)
+        assertEquals(R.string.editor_period_end_after_start, (reversed.validate(clock) as PeriodDraftValidation.Invalid).message)
     }
 
     @Test fun validationNamesGapAndDuplicateAndKeepsRepeatedLocalTime() {
         val issue = WorkPeriodDraft(spring, timed = true, startBoundary = LocalTime.of(2, 30),
             endBoundary = LocalTime.of(4, 0)).validate(clock) as PeriodDraftValidation.Invalid
-        assertTrue(issue.message.startsWith("Start time"))
+        assertEquals(R.string.editor_period_start_gap, issue.message)
         val fall = LocalDate.of(2027, 11, 7)
         val repeated = LocalTime.of(1, 30)
         val duplicated = WorkPeriodDraft(fall, startEnabled = true, startReminder = repeated,
             endReminder = repeated).validate(clock) as PeriodDraftValidation.Invalid
-        assertTrue(duplicated.message.contains("different times"))
+        assertEquals(R.string.editor_period_reminder_duplicate, duplicated.message)
         val valid = WorkPeriodDraft(fall, endReminder = repeated).validate(clock) as PeriodDraftValidation.Valid
         assertEquals(fall.atTime(repeated), valid.preview.times[WorkPeriodReminderPurpose.END])
     }

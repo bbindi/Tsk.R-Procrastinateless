@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -121,8 +122,10 @@ internal fun QuickCaptureSheet(
                         if (reviewOnly) keyboard?.hide() else if (!scheduling) onSubmit(null)
                     })
                 )
-                Text(stringResource(R.string.quick_capture_decide_later), style = MaterialTheme.typography.labelLarge)
-                Text(stringResource(R.string.quick_capture_explanation), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.quick_capture_unscheduled_summary),
+                    style = MaterialTheme.typography.bodySmall
+                )
                 if (!reviewOnly) {
                     TextButton(enabled = !draft.saving && !scheduling && validTaskTitle(draft.title), onClick = {
                         keyboard?.hide()
@@ -140,7 +143,7 @@ internal fun QuickCaptureSheet(
             Button(
                 onClick = { onSubmit(null) },
                 enabled = !draft.saving && !scheduling && validTaskTitle(draft.title),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite }
             ) {
                 Text(stringResource(if (draft.saving) R.string.quick_capture_saving else R.string.quick_capture_submit))
             }

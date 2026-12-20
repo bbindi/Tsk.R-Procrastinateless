@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,9 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -126,100 +122,104 @@ internal fun QuickScheduleDialog(
             Text(stringResource(if (newCapture) R.string.quick_schedule_heading else R.string.first_schedule_title))
         },
         text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickScheduleChoice.entries.forEach { option ->
-                        val selected = choice == option
-                        val resolved = resolveQuickDates(option, clockReading, weekend)
-                        val label = when (option) {
-                            QuickScheduleChoice.TODAY -> R.string.quick_schedule_today
-                            QuickScheduleChoice.TOMORROW -> R.string.quick_schedule_tomorrow
-                            QuickScheduleChoice.WEEKEND -> R.string.quick_schedule_weekend
-                            QuickScheduleChoice.CUSTOM -> R.string.quick_schedule_custom
-                            QuickScheduleChoice.LATER -> R.string.quick_capture_decide_later
-                        }
-                        FilterChip(
-                            selected = selected,
-                            enabled = !saving,
-                            onClick = { select(option) },
-                            label = {
-                                Column {
-                                    Text(stringResource(label))
-                                    val shown = if (selected) date ?: resolved.firstOrNull() else resolved.firstOrNull()
-                                    if (shown != null && resolved.isNotEmpty()) {
-                                        Text(shown.format(dateFormat), style = MaterialTheme.typography.labelSmall
-                                            .copy(textDirection = TextDirection.Content))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QuickScheduleChoice.entries.forEach { option ->
+                            val selected = choice == option
+                            val resolved = resolveQuickDates(option, clockReading, weekend)
+                            val label = when (option) {
+                                QuickScheduleChoice.TODAY -> R.string.quick_schedule_today
+                                QuickScheduleChoice.TOMORROW -> R.string.quick_schedule_tomorrow
+                                QuickScheduleChoice.WEEKEND -> R.string.quick_schedule_weekend
+                                QuickScheduleChoice.CUSTOM -> R.string.quick_schedule_custom
+                                QuickScheduleChoice.LATER -> R.string.quick_capture_decide_later
+                            }
+                            FilterChip(
+                                selected = selected,
+                                enabled = !saving,
+                                onClick = { select(option) },
+                                label = {
+                                    Column {
+                                        Text(stringResource(label))
+                                        val shown = if (selected) date ?: resolved.firstOrNull() else resolved.firstOrNull()
+                                        if (shown != null && resolved.isNotEmpty()) {
+                                            Text(shown.format(dateFormat), style = MaterialTheme.typography.labelSmall
+                                                .copy(textDirection = TextDirection.Content))
+                                        }
                                     }
-                                }
-                            },
-                            leadingIcon = if (selected) {{ Icon(Icons.Default.Check, null) }} else null
-                        )
-                    }
-                }
-
-                if (later) {
-                    Text(stringResource(R.string.quick_schedule_keep))
-                } else {
-                    if (choice == QuickScheduleChoice.CUSTOM) {
-                        OutlinedButton(enabled = !saving, onClick = { pickDate = true }) {
-                            Icon(Icons.Default.CalendarToday, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (date == null) stringResource(R.string.first_schedule_choose_date)
-                                else stringResource(R.string.first_schedule_date, date.format(dateFormat)))
+                                },
+                                leadingIcon = if (selected) {{ Icon(Icons.Default.Check, null) }} else null
+                            )
                         }
-                    } else if (choice == QuickScheduleChoice.WEEKEND && !stale && selectedWeekend.size > 1) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            selectedWeekend.forEach { dayOption ->
-                                FilterChip(selected = date == dayOption, enabled = !saving,
-                                    onClick = {
-                                        val now = ZonedDateTime.now()
-                                        if (dayOption in resolveQuickDates(choice, now, weekend)) {
-                                            dateText = dayOption.toString()
-                                            zoneText = now.zone.id
-                                            anchorText = now.toLocalDate().toString()
-                                            clearFeedback()
-                                        } else validationError = R.string.quick_schedule_stale
-                                    },
-                                    label = { Text(dayOption.format(dateFormat)) })
+                    }
+
+                    if (later) {
+                        Text(stringResource(R.string.quick_schedule_keep))
+                    } else {
+                        if (choice == QuickScheduleChoice.CUSTOM) {
+                            OutlinedButton(enabled = !saving, onClick = { pickDate = true }) {
+                                Icon(Icons.Default.CalendarToday, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (date == null) stringResource(R.string.first_schedule_choose_date)
+                                    else stringResource(R.string.first_schedule_date, date.format(dateFormat)))
+                            }
+                        } else if (choice == QuickScheduleChoice.WEEKEND && !stale && selectedWeekend.size > 1) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                selectedWeekend.forEach { dayOption ->
+                                    FilterChip(selected = date == dayOption, enabled = !saving,
+                                        onClick = {
+                                            val now = ZonedDateTime.now()
+                                            if (dayOption in resolveQuickDates(choice, now, weekend)) {
+                                                dateText = dayOption.toString()
+                                                zoneText = now.zone.id
+                                                anchorText = now.toLocalDate().toString()
+                                                clearFeedback()
+                                            } else validationError = R.string.quick_schedule_stale
+                                        },
+                                        label = { Text(dayOption.format(dateFormat)) })
+                                }
                             }
                         }
+
+                        OutlinedButton(enabled = !saving, onClick = { pickTime = true }) {
+                            Icon(Icons.Default.Schedule, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (time == null) stringResource(R.string.first_schedule_choose_time)
+                                else stringResource(R.string.first_schedule_time, time.format(timeFormat)))
+                        }
+                        Text(stringResource(R.string.quick_schedule_alerts), style = MaterialTheme.typography.labelLarge)
+                        ScheduleReminderOption(R.string.first_schedule_due, due, !saving) { due = it; clearFeedback() }
+                        ScheduleReminderOption(R.string.first_schedule_day, day && dayEligible, !saving && dayEligible) {
+                            day = it
+                            clearFeedback()
+                        }
+                        ScheduleReminderOption(R.string.first_schedule_week, week && weekEligible, !saving && weekEligible) {
+                            week = it
+                            clearFeedback()
+                        }
+                        if (point == null || !dayEligible || !weekEligible) {
+                            Text(stringResource(R.string.quick_schedule_advance_hint), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
 
-                    OutlinedButton(enabled = !saving, onClick = { pickTime = true }) {
-                        Icon(Icons.Default.Schedule, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (time == null) stringResource(R.string.first_schedule_choose_time)
-                            else stringResource(R.string.first_schedule_time, time.format(timeFormat)))
-                    }
-                    Text(stringResource(R.string.quick_schedule_alerts), style = MaterialTheme.typography.labelLarge)
-                    ScheduleReminderOption(R.string.first_schedule_due, due, !saving) { due = it; clearFeedback() }
-                    ScheduleReminderOption(R.string.first_schedule_day, day && dayEligible, !saving && dayEligible) {
-                        day = it
-                        clearFeedback()
-                    }
-                    ScheduleReminderOption(R.string.first_schedule_week, week && weekEligible, !saving && weekEligible) {
-                        week = it
-                        clearFeedback()
-                    }
-                    if (point == null || !dayEligible || !weekEligible) {
-                        Text(stringResource(R.string.quick_schedule_advance_hint), style = MaterialTheme.typography.bodySmall)
-                    }
                 }
-
                 val error = when {
                     !later && stale -> R.string.quick_schedule_stale
                     choice == QuickScheduleChoice.TODAY && !hasFutureMinute(clockReading.toLocalDate(), clockReading) ->
                         R.string.quick_schedule_no_today
                     else -> validationError ?: failure.takeIf { showFailure }
                 }
-                if (error != null) Text(
-                    stringResource(error),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error
-                )
+                if (error != null) EditorValidation(stringResource(error))
+                if (!later && error == null && point == null) {
+                    Text(
+                        stringResource(if (date == null) R.string.quick_schedule_date_required else R.string.quick_schedule_time_required),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
