@@ -1,5 +1,6 @@
 package com.brixavier.tskr.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -24,6 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,10 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.ActivityLifecycle
 import com.brixavier.tskr.model.ActivitySession
 import com.brixavier.tskr.model.ActivitySessionState
@@ -74,6 +87,8 @@ fun ActivityModeControls(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val managed = active?.takeIf { it.id == manageId }
+    var startMinutes by rememberSaveable(task?.occurrenceId) { mutableStateOf("") }
+    var extensionMinutes by rememberSaveable(manageId) { mutableStateOf("") }
     val ownsActive = active != null && (task == null || active.occurrenceId == task.occurrenceId)
 
     fun openSession(id: String) {
@@ -129,7 +144,11 @@ fun ActivityModeControls(
     }
 
     if (picker && task?.isPending() == true) {
-        ActivityDurationDialog("Start Task", allowUntimed = true, onDismiss = { picker = false }) { duration ->
+        ActivityDurationDialog(
+            "Start Task", allowUntimed = true, minutes = startMinutes,
+            onMinutesChange = { startMinutes = it }, onDismiss = { picker = false }
+        ) { duration ->
+            if (busy) return@ActivityDurationDialog
             picker = false
             requestedDuration = duration
             busy = true
@@ -172,42 +191,29 @@ fun ActivityModeControls(
 
     if (managed != null && extendRevision == null && error == null) {
         val token = ActivitySessionToken(managed.id, managed.revision)
-        AlertDialog(
-            onDismissRequest = { if (!busy) manageId = null },
-            title = { Text(if (managed.state == ActivitySessionState.CHECK_DUE) "Activity check-in" else "Activity Mode") },
-            text = {
-                Column {
-                    ActivityStatus(managed, activeTitle)
-                    if (managed.state == ActivitySessionState.CHECK_DUE) Text("Have you finished this task?")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = { change { lifecycle.complete(token) } }) { Text("Complete") }
-            },
-            dismissButton = {
-                Column {
-                    Row {
-                        if (managed.checkDeadlineEpochMs != null || managed.state == ActivitySessionState.CHECK_DUE) {
-                            TextButton(enabled = !busy, onClick = { change { lifecycle.continueActivity(token) } }) {
-                                Text("Continue")
-                            }
-                        }
-                        TextButton(enabled = !busy, onClick = { extendRevision = token.revision }) { Text("Extend") }
-                    }
-                    Row {
-                        TextButton(enabled = !busy, onClick = { change { lifecycle.stop(token) } }) { Text("Stop") }
-                        TextButton(enabled = !busy, onClick = { manageId = null }) { Text("Close") }
-                    }
-                }
-            }
+        ActivityManagementDialog(
+            session = managed,
+            title = activeTitle ?: task?.title,
+            busy = busy,
+            onComplete = { change { lifecycle.complete(token) } },
+            onExtend = { if (!busy) extendRevision = token.revision },
+            onContinue = { change { lifecycle.continueActivity(token) } },
+            onStop = { change { lifecycle.stop(token) } },
+            onClose = { if (!busy) manageId = null }
         )
     }
 
     extendRevision?.takeIf { managed != null }?.let { revision ->
-        val id = checkNotNull(managed).id
-        ActivityDurationDialog("Extend activity", allowUntimed = false, onDismiss = { extendRevision = null }) { duration ->
+        val session = checkNotNull(managed)
+        val title = stringResource(if (session.checkDeadlineEpochMs == null && session.state != ActivitySessionState.CHECK_DUE)
+            R.string.activity_set_timer else R.string.activity_extend_title)
+        ActivityDurationDialog(
+            title, allowUntimed = false, minutes = extensionMinutes,
+            onMinutesChange = { extensionMinutes = it }, onDismiss = { extendRevision = null }
+        ) { duration ->
+            if (busy) return@ActivityDurationDialog
             extendRevision = null
-            change { lifecycle.extend(ActivitySessionToken(id, revision), checkNotNull(duration)) }
+            change { lifecycle.extend(ActivitySessionToken(session.id, revision), checkNotNull(duration)) }
         }
     }
 
@@ -222,7 +228,145 @@ fun ActivityModeControls(
 }
 
 @Composable
-private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: Boolean = false) {
+private fun ActivityManagementDialog(
+    session: ActivitySession,
+    title: String?,
+    busy: Boolean,
+    onComplete: () -> Unit,
+    onExtend: () -> Unit,
+    onContinue: () -> Unit,
+    onStop: () -> Unit,
+    onClose: () -> Unit
+) {
+    val remaining = rememberActivityRemaining(session)
+    val status = activityPresentationState(session, remaining)
+    val colors = MaterialTheme.colorScheme
+    val heading = stringResource(R.string.activity_manage_heading)
+    Dialog(onDismissRequest = onClose) {
+        Surface(
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().semantics { paneTitle = heading },
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        heading,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(onClick = onClose, enabled = !busy, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, stringResource(R.string.activity_close_dialog))
+                    }
+                }
+
+                Text(
+                    title ?: stringResource(R.string.activity_active_task),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = if (status == ActivityPresentationState.DUE) colors.tertiaryContainer
+                        else colors.surfaceContainerHighest,
+                    contentColor = if (status == ActivityPresentationState.DUE) colors.onTertiaryContainer
+                        else colors.onSurface
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (status == ActivityPresentationState.TIMED && remaining != null) {
+                            Text(
+                                activityCountdownTime(remaining),
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        // Only the state label is a live region. The countdown remains independently readable.
+                        Text(
+                            stringResource(status.label),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = if (status == ActivityPresentationState.TIMED) MaterialTheme.typography.bodyMedium
+                                else MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (status == ActivityPresentationState.DUE) {
+                            Text(stringResource(R.string.activity_check_prompt), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+
+                Button(onClick = onComplete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    ActivityActionCopy(R.string.activity_complete, R.string.activity_complete_details)
+                }
+                OutlinedButton(onClick = onExtend, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    ActivityActionCopy(
+                        if (status == ActivityPresentationState.UNTIMED) R.string.activity_set_timer else R.string.activity_extend,
+                        R.string.activity_extend_details
+                    )
+                }
+                if (status.canContinue) {
+                    TextButton(onClick = onContinue, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        ActivityActionCopy(R.string.activity_continue, R.string.activity_continue_details)
+                    }
+                }
+                TextButton(
+                    onClick = onStop,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
+                ) {
+                    ActivityActionCopy(R.string.activity_stop, R.string.activity_stop_details)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityActionCopy(@StringRes label: Int, @StringRes details: Int) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text(stringResource(label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(details), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+internal enum class ActivityPresentationState(@StringRes val label: Int) {
+    TIMED(R.string.activity_until_check_in),
+    UNTIMED(R.string.activity_no_timer_status),
+    PENDING(R.string.activity_check_pending),
+    DUE(R.string.activity_check_due);
+
+    val canContinue: Boolean get() = this != UNTIMED
+}
+
+internal fun activityPresentationState(session: ActivitySession, remainingMs: Long?): ActivityPresentationState = when {
+    session.state == ActivitySessionState.CHECK_DUE -> ActivityPresentationState.DUE
+    remainingMs == null -> ActivityPresentationState.UNTIMED
+    remainingMs == 0L -> ActivityPresentationState.PENDING
+    else -> ActivityPresentationState.TIMED
+}
+
+
+@Composable
+private fun rememberActivityRemaining(session: ActivitySession): Long? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var remaining by remember(session) { mutableStateOf(session.remainingMs(ActivitySessionTime.now(context))) }
@@ -237,6 +381,12 @@ private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: 
             }
         }
     }
+    return remaining
+}
+
+@Composable
+private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: Boolean = false) {
+    val remaining = rememberActivityRemaining(session)
     val label = when {
         session.state == ActivitySessionState.CHECK_DUE -> "Check-in due"
         remaining == null -> "Working without a timer"
@@ -288,12 +438,14 @@ private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: 
     }
 }
 
-internal fun activityCountdownLabel(remainingMs: Long): String {
+internal fun activityCountdownLabel(remainingMs: Long): String = "${activityCountdownTime(remainingMs)} remaining"
+
+private fun activityCountdownTime(remainingMs: Long): String {
     val seconds = (remainingMs - 1) / 1_000 + 1
     val hours = seconds / 3_600
     val minutes = (seconds / 60 % 60).toString().padStart(2, '0')
     val rest = (seconds % 60).toString().padStart(2, '0')
-    return if (hours > 0) "$hours:$minutes:$rest remaining" else "$minutes:$rest remaining"
+    return if (hours > 0) "$hours:$minutes:$rest" else "$minutes:$rest"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -301,13 +453,14 @@ internal fun activityCountdownLabel(remainingMs: Long): String {
 internal fun ActivityDurationDialog(
     title: String,
     allowUntimed: Boolean,
+    minutes: String,
+    onMinutesChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSelect: (Long?) -> Unit
 ) {
-    var minutes by rememberSaveable { mutableStateOf("") }
     val presets = remember { listOf(5, 10, 15, 30, 60) }
     val time = ActivitySessionTime.now(LocalContext.current)
-    val custom = minutes.toLongOrNull()?.takeIf(time::acceptsMinutes)
+    val custom = activityCustomDurationMs(minutes, time)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -324,9 +477,14 @@ internal fun ActivityDurationDialog(
                 }
                 OutlinedTextField(
                     value = minutes,
-                    onValueChange = { minutes = it },
+                    onValueChange = onMinutesChange,
                     label = { Text("Custom minutes") },
                     isError = minutes.isNotEmpty() && custom == null,
+                    supportingText = {
+                        if (minutes.isNotEmpty() && custom == null) {
+                            Text(stringResource(R.string.activity_duration_invalid))
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -335,11 +493,14 @@ internal fun ActivityDurationDialog(
             }
         },
         confirmButton = {
-            Button(enabled = custom != null, onClick = { custom?.let { onSelect(it * 60_000L) } }) { Text("Use custom") }
+            Button(enabled = custom != null, onClick = { custom?.let(onSelect) }) { Text("Use custom") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
-private fun ActivitySessionTime.acceptsMinutes(minutes: Long): Boolean =
-    minutes in 1..(Long.MAX_VALUE / 60_000L) && accepts(minutes * 60_000L)
+internal fun activityCustomDurationMs(input: String, time: ActivitySessionTime): Long? =
+    input.toLongOrNull()
+        ?.takeIf { it in 1..(Long.MAX_VALUE / 60_000L) }
+        ?.let { it * 60_000L }
+        ?.takeIf(time::accepts)

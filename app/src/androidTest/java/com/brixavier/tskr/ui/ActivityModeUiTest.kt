@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,10 +52,16 @@ class ActivityModeUiTest {
             }
             tap("Start Task")
             compose.onNodeWithText("No timer").performScrollTo().performClick()
-            waitFor("Close")
+            waitFor("Complete task")
             assertEquals(first.id, runBlocking { dao.getActiveSession()?.occurrenceId })
             assertEquals(null, runBlocking { dao.getActiveSession()?.checkDeadlineEpochMs })
-            tap("Close")
+            val beforeClose = runBlocking { dao.getActiveSession() }
+            compose.onNodeWithText("Set timer").performScrollTo().performClick()
+            waitFor("Use custom")
+            tap("Cancel")
+            assertEquals(beforeClose, runBlocking { dao.getActiveSession() })
+            compose.onNodeWithContentDescription("Close activity dialog").performScrollTo().performClick()
+            assertEquals(beforeClose, runBlocking { dao.getActiveSession() })
             compose.runOnIdle { task = second.asUiItem() }
 
             tap("Start Task")
@@ -68,7 +75,7 @@ class ActivityModeUiTest {
             tap("5 min")
             waitFor("Switch tasks?")
             tap("Switch tasks")
-            waitFor("Close")
+            waitFor("Complete task")
             val timed = checkNotNull(runBlocking { dao.getActiveSession() })
             assertEquals(second.id, timed.occurrenceId)
             assertEquals(300_000L, timed.estimatedDurationMs)
@@ -78,9 +85,9 @@ class ActivityModeUiTest {
             runBlocking { lifecycle.handleCheckDue(ActivitySessionToken(timed.id, timed.revision)).getOrThrow() }
             waitFor("Have you finished this task?")
             assertTrue(runBlocking { dao.getOccurrenceById(second.id)!!.isPending() })
-            tap("Continue")
+            compose.onNodeWithText("Continue").performScrollTo().performClick()
             compose.waitUntil(5_000) { runBlocking { dao.getActiveSession()?.checkDeadlineEpochMs == null } }
-            tap("Stop")
+            compose.onNodeWithText("Stop activity").performScrollTo().performClick()
             compose.waitUntil(5_000) { runBlocking { dao.getActiveSession() == null } }
             assertTrue(runBlocking { dao.getOccurrenceById(second.id)!!.isPending() })
         } finally {

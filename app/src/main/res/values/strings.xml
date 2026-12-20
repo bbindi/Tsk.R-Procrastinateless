@@ -297,4 +297,23 @@
         <item quantity="other">%d tasks</item>
     </plurals>
     <string name="calendar_more_periods">%1$d more Work Periods · %2$s</string>
+    <string name="activity_manage_heading">Activity Mode</string>
+    <string name="activity_active_task">Active task</string>
+    <string name="activity_close_dialog">Close activity dialog</string>
+    <string name="activity_until_check_in">Until check-in</string>
+    <string name="activity_no_timer_status">Working without a timer</string>
+    <string name="activity_check_pending">Check-in pending</string>
+    <string name="activity_check_due">Check-in due</string>
+    <string name="activity_check_prompt">Have you finished this task?</string>
+    <string name="activity_complete">Complete task</string>
+    <string name="activity_complete_details">Finish the activity and mark the task completed.</string>
+    <string name="activity_extend">Extend</string>
+    <string name="activity_extend_title">Extend activity</string>
+    <string name="activity_set_timer">Set timer</string>
+    <string name="activity_extend_details">Set another check-in.</string>
+    <string name="activity_continue">Continue</string>
+    <string name="activity_continue_details">Work without a timer.</string>
+    <string name="activity_stop">Stop activity</string>
+    <string name="activity_stop_details">End the activity and keep the task pending.</string>
+    <string name="activity_duration_invalid">Enter at least 1 whole minute. If the duration is too long, choose a smaller number.</string>
 </resources>
