@@ -761,7 +761,8 @@ Task definition supplies intent and recurrence rules. Occurrence is the instance
 | V3-UX | TSKR-V3-UX-07 · Task Creation and Editing assessment | ACCEPTED | Owner accepted COMPLETE WITH FINDINGS and authorized UX-08. |
 | V3-UX | TSKR-V3-UX-08 · Task Creation and Editing refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and closed the refinement scope. |
 | V3-UX | TSKR-V3-UX-09 · Plans and Goal Management assessment | ACCEPTED | Owner accepted COMPLETE WITH FINDINGS and closed the read-only review. |
-| V3-UX | TSKR-V3-UX-10 · Plans and Goal Management refinement | AUTHORIZED | Plans refinements with the rich-text workspace protected. |
+| V3-UX | TSKR-V3-UX-10 · Plans and Goal Management refinement | ACCEPTED | Owner accepted PASS WITH OBSERVATIONS and closed the refinement scope. |
+| V3-UX | TSKR-V3-UX-11 · Calendar and Schedule Management review | AUTHORIZED | Bounded source review and owner-led visual checks under Workflow 2.2. |
 | 6 | V3 production readiness | PLANNED | Applicable release acceptance checks and owner approval. |
 | V4 | Mascot | DEFERRED | Separate owner authorization. |
 
@@ -2115,6 +2116,20 @@ Quick Capture retains title focus, optional scheduling, and its lightweight exit
 **Focused evidence.** Reused the accepted UX-08 debug APK on Pixel_4 API 35 with isolated synthetic data. Verified create and edit saves, deadline picker cancellation, changed Cancel, empty and populated filters, task navigation and the reset position on return, task completion and restoration (1 of 5 → 2 of 5 → 1 of 5), and unlink/relink (1 of 2 → 1 of 1 → 1 of 2). The recurring row opened its pending occurrence and completed history did not add a second card. Verified that a Plan stayed active with all connected tasks complete, and completing and reopening a synthetic Plan preserved its tasks and counts. Reviewed but canceled the delete confirmation. Captures cover standard light and dark at 360 dp with 1.3× text, including keyboard and navigation clearance. Dedicated recurring-history mutations, live TalkBack and formal contrast measurements were outside this check. No rebuild or regression suite ran. The debug install and synthetic fixtures were removed, emulator settings restored and the emulator stopped. Only the roadmap assessment is left uncommitted.
 
 **Owner acceptance and UX-10 authorization.** The owner approved the Plans refinements and mockup subject to the written requirements. Refine the dashboard, separate progress measures, Plan Details, navigation restoration and metadata form with draft protection. Preserve current Plan and recurrence semantics, global navigation and Create, and personality preferences. The Notes & Document Workspace editor, hosting, scrolling, toolbar, focus, document operations and persistence are protected. Verify behavior before and after with synthetic documents. Obtain separate authorization if protected internals need changes.
+
+### TSKR-V3-UX-10 · Plans and Goal Management refinement
+
+**Verdict · PASS WITH OBSERVATIONS, owner-accepted.** The owner closed the Plans and Goal Management refinement scope. UX-09 was owner-accepted and closed at `d9e6e6afa43024ecba03a694fcda1051692507be`, verified directly on origin/v3-development. UX-10 implements the compact Plans dashboard and toolbar, independent steps and connected-task progress, visible creation and task actions, and contextual Personality Engine messages. Plan Details retains its scroll and section state when returning from tasks. The Plan metadata form has a keyboard-aware action footer and changed-draft protection.
+
+**Focused verification.** The debug app and debug instrumentation APKs built. Thirty-five focused JVM tests passed. Pixel_4 API 35 synthetic verification covered light and compact dark (360 dp at 1.3× text), independent and empty progress, task completion, restoration and ordinary linking and unlinking, return to the visible task with the Plan Steps section collapsed, Plan completion and reopening, and draft protection including Back from the keyboard and deadline picker. The debug packages and synthetic fixtures were removed, and the emulator display and theme settings were restored. Room remains at 22. Plan lifecycle, recurrence and existing navigation contracts were preserved.
+
+**Protected Notes & Document Workspace.** The editor internals, hosting, scroll container and toolbar integration were preserved. The two existing editor tests passed before and after the change. A disposable 100-paragraph document kept its toolbar available while scrolling in both directions. Compact dark editing verified Bold and Italic with the keyboard visible, and the text and both formatting flags survived save and reopen.
+
+**Owner-approved dispositions.** Carry compact dates, connected-task surfaces, minor spacing and density, completed-text contrast, duplicate progress presentation where useful, and destructive-action styling into integrated UX acceptance. Full live TalkBack remains a release-readiness check.
+
+**Permanent protected editor boundary.** Separate owner authorization is required for changes to the Notes & Document Workspace rich-text editor. Preserve its formatting tools including Bold and Italic, persistent toolbar while scrolling, cursor and selection, content persistence, scroll, keyboard and focus, and document navigation and lifecycle.
+
+**Open release-readiness gate.** The same Work Period integration test stopped at a missing end-alarm ledger entry on the prior baseline and UX-10 builds. The later Work Period reassignment assertions remain unverified. Investigate from source and existing evidence first. Isolated runtime verification requires separate owner approval. Closure requires evidence and owner acceptance.
 
 ## Release acceptance
 

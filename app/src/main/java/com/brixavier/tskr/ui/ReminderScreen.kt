@@ -374,6 +374,7 @@ fun PlansPage(
     onCreatePlanClick: () -> Unit,
     onEditPlanClick: (Plan) -> Unit,
     onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
 ) {
     val activePlans = remember(state.plans) {
@@ -389,6 +390,11 @@ fun PlansPage(
     }
     val displayedPlans = if (selectedFilter == PlanFilter.ACTIVE) activePlans else completedPlans
 
+    val connectedProgress = remember(state.reminders, state.uiItems, state.workPeriods) {
+        com.brixavier.tskr.model.connectedTaskProgressByPlan(state.reminders, state.uiItems, state.workPeriods)
+    }
+    val locale = LocalConfiguration.current.locales[0]
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -401,20 +407,11 @@ fun PlansPage(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Your Plans",
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                )
-                Text(
-                    text = "Higher-level goals and intentions.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                )
-            }
+            Text(
+                "Your Plans", Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenSettings) {
@@ -451,7 +448,16 @@ fun PlansPage(
             }
         }
 
+        if (state.plans.isNotEmpty()) {
+            OutlinedButton(onClick = onCreatePlanClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("New Plan")
+            }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -480,6 +486,14 @@ fun PlansPage(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )
+                                if (state.plans.isEmpty()) {
+                                    val message = remember(personalityEngine) {
+                                        personalityEngine.getMessage(PersonalityContext(ActionType.PLAN_START)).text
+                                    }
+                                    if (message.isNotBlank()) {
+                                        Text(message, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Button(onClick = onCreatePlanClick) {
                                     Text("Create Plan")
@@ -516,12 +530,6 @@ fun PlansPage(
                         formatPlanCompletionDate(plan.completedAtMs)
                     }
                     val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
-                    val animatedPlanProgress by animateFloatAsState(
-                        targetValue = progress.progressRatio,
-                        animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard),
-                        label = "PlanCardProgressAnimation"
-                    )
-
                     Card(
                         modifier = Modifier
                             .animateItem()
@@ -532,13 +540,9 @@ fun PlansPage(
                             containerColor = if (isCompletedPlan) {
                                 MaterialTheme.colorScheme.surfaceContainerLow
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             }
                         ),
-                        border = BorderStroke(
-                            width = if (isCompletedPlan) 1.dp else 1.5.dp,
-                            color = if (isCompletedPlan) MaterialTheme.colorScheme.outlineVariant else planAccentColor
-                        )
                     ) {
                         Column(
                             modifier = Modifier
@@ -611,43 +615,18 @@ fun PlansPage(
                                 )
                             }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (progress.totalTasks == 0) "No steps yet" else "${progress.completedTasks} / ${progress.totalTasks} steps completed",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (isCompletedPlan && completionDateLabel != null) {
-                                        Text(
-                                            text = "Completed $completionDateLabel",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    } else if (!plan.deadline.isNullOrBlank()) {
-                                        Text(
-                                            text = "Due: ${plan.deadline}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                        )
-                                    }
-                                }
-
-                                if (progress.totalTasks > 0) {
-                                    LinearProgressIndicator(
-                                        progress = { animatedPlanProgress },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp),
-                                        color = if (isCompletedPlan) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
-                                        trackColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-                                    )
-                                }
+                            PlanProgressMeasure("Plan steps", progress.completedTasks, progress.totalTasks, "No steps yet")
+                            val tasks = connectedProgress[plan.id]
+                            PlanProgressMeasure(
+                                "Connected tasks", tasks?.completedTasks ?: 0, tasks?.totalTasks ?: 0, "No connected tasks yet"
+                            )
+                            val dateLabel = when {
+                                isCompletedPlan && completionDateLabel != null -> "Completed $completionDateLabel"
+                                !plan.deadline.isNullOrBlank() -> "Due ${formatPlanDeadline(plan.deadline, locale)}"
+                                else -> null
+                            }
+                            if (dateLabel != null) {
+                                Text(dateLabel, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -1263,6 +1242,7 @@ fun ReminderScreen(
     onReminderClick: (Reminder) -> Unit = {},
     onPlanClick: (String) -> Unit = {},
     selectedPlanFilter: PlanFilter = PlanFilter.ACTIVE,
+    plansListState: LazyListState = rememberLazyListState(),
     onPlanFilterSelected: (PlanFilter) -> Unit = {},
     onTabSelected: (Screen) -> Unit = {},
     observeCalendarPeriods: ((CalendarDateRange) -> Flow<List<CalendarWorkPeriodRecord>>)? = null,
@@ -1299,7 +1279,6 @@ fun ReminderScreen(
     var showCreateMenu by remember { mutableStateOf(false) }
     var isHistoryExpanded by remember { mutableStateOf(false) }
 
-    val planSheetState = rememberModalBottomSheetState()
 
     var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
     var insightsFromHomeShortcut by rememberSaveable { mutableStateOf(false) }
@@ -1688,6 +1667,7 @@ fun ReminderScreen(
                         state = state,
                         personalityEngine = personalityEngine,
                         selectedFilter = selectedPlanFilter,
+                        listState = plansListState,
                         onFilterSelected = onPlanFilterSelected,
                         onEvent = onEvent,
                         onPlanClick = onPlanClick,
@@ -1811,7 +1791,7 @@ fun ReminderScreen(
             if (showPlanSheet) {
                 AddPlanBottomSheet(
                     planToEdit = editingPlan,
-                    sheetState = planSheetState,
+                    personalityEngine = personalityEngine,
                     onDismiss = {
                         showPlanSheet = false
                         editingPlan = null
@@ -1913,14 +1893,15 @@ fun ReminderCard(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit = {},
     workPeriod: com.brixavier.tskr.model.WorkPeriodState? = null,
-    workPeriodPlanAccent: Color? = null
+    workPeriodPlanAccent: Color? = null,
+    showPlanTaskStatus: Boolean = false
 ) {
     val isCompleted = !reminder.isActive
     val isOverdue = reminder.isActive && (workPeriod?.let { it.status == com.brixavier.tskr.model.WorkPeriodStatus.OVERDUE }
         ?: (reminder.date != null && reminder.time != null && "${reminder.date} ${reminder.time}" < nowStr))
     val isImportant = reminder.isImportant()
 
-    val alpha = if (isCompleted) 0.6f else 1f
+    val alpha = if (isCompleted && !showPlanTaskStatus) 0.6f else 1f
     val strikeThrough = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
 
     val isDark = isSystemInDarkTheme()
@@ -2022,15 +2003,26 @@ fun ReminderCard(
                             text = reminder.title,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
+                                color = if (isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha) else MaterialTheme.colorScheme.onSurface,
                                 textDecoration = strikeThrough
                             ),
-                            maxLines = 1,
+                            maxLines = if (showPlanTaskStatus) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 
+                    if (showPlanTaskStatus) {
+                        if (isCompleted) Text("Completed", style = MaterialTheme.typography.labelSmall)
+                        if (isImportant && !isCompleted) TaskPriorityLabel(true)
+                        if (isOverdue && workPeriod?.period == null) {
+                            Text(
+                                text = stringResource(R.string.task_status_overdue),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     if (workPeriodPlanAccent != null) {
                         workPeriod?.period?.let { range ->
                             val lifecycle = if (workPeriod.issue != null) "Local time needs review"
@@ -2173,11 +2165,13 @@ fun ReminderCard(
                 // Trailing Completion Action Control (Direct Trash Icon Removed for Safety)
                 IconButton(
                     onClick = { onToggle(!reminder.isActive) },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(if (showPlanTaskStatus) 48.dp else 36.dp)
                 ) {
                     Icon(
                         imageVector = if (isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                        contentDescription = if (workPeriodPlanAccent == null) "Toggle completion"
+                        contentDescription = if (showPlanTaskStatus) {
+                            if (isCompleted) "Restore ${reminder.title}" else "Complete ${reminder.title}"
+                        } else if (workPeriodPlanAccent == null) "Toggle completion"
                             else if (isCompleted) "Reopen ${reminder.title}" else "Complete ${reminder.title}",
                         tint = if (isCompleted) statusColor else MaterialTheme.colorScheme.outline,
                         modifier = Modifier
@@ -3326,7 +3320,7 @@ fun AddReminderBottomSheet(
 @Composable
 fun AddPlanBottomSheet(
     planToEdit: Plan? = null,
-    sheetState: SheetState,
+    personalityEngine: PersonalityEngine? = null,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
@@ -3339,26 +3333,26 @@ fun AddPlanBottomSheet(
         colorSource: String
     ) -> Unit
 ) {
-    var name by remember { mutableStateOf(planToEdit?.name ?: "") }
-    var description by remember { mutableStateOf(planToEdit?.description ?: "") }
-    var deadline by remember { mutableStateOf(planToEdit?.deadline ?: "") }
+    var name by rememberSaveable { mutableStateOf(planToEdit?.name ?: "") }
+    var description by rememberSaveable { mutableStateOf(planToEdit?.description ?: "") }
+    var deadline by rememberSaveable { mutableStateOf(planToEdit?.deadline ?: "") }
 
-    var category by remember { mutableStateOf(planToEdit?.getPlanCategory() ?: PlanCategory.PERSONAL) }
-    var categorySource by remember {
+    var category by rememberSaveable { mutableStateOf(planToEdit?.getPlanCategory() ?: PlanCategory.PERSONAL) }
+    var categorySource by rememberSaveable {
         mutableStateOf(
             if (planToEdit != null) planToEdit.getCategorySource() else CategorySource.AUTOMATIC
         )
     }
-    var color by remember { mutableStateOf(planToEdit?.getPlanColor() ?: PlanCategoryColorMapping.getDefaultColor(category)) }
-    var colorSource by remember {
+    var color by rememberSaveable { mutableStateOf(planToEdit?.getPlanColor() ?: PlanCategoryColorMapping.getDefaultColor(category)) }
+    var colorSource by rememberSaveable {
         mutableStateOf(
             if (planToEdit != null) planToEdit.getColorSource() else ColorSource.CATEGORY
         )
     }
 
-    var showCategoryPicker by remember { mutableStateOf(false) }
-    var showColorPicker by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showCategoryPicker by rememberSaveable { mutableStateOf(false) }
+    var showColorPicker by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
     val isDark = isSystemInDarkTheme()
 
@@ -3373,8 +3367,39 @@ fun AddPlanBottomSheet(
         }
     }
 
+    fun wasChanged(): Boolean {
+        val initialCategorySource = planToEdit?.getCategorySource() ?: CategorySource.AUTOMATIC
+        val initialColorSource = planToEdit?.getColorSource() ?: ColorSource.CATEGORY
+        return name != planToEdit?.name.orEmpty() ||
+            description != planToEdit?.description.orEmpty() ||
+            deadline != planToEdit?.deadline.orEmpty() ||
+            categorySource != initialCategorySource ||
+            colorSource != initialColorSource ||
+            (categorySource == CategorySource.MANUAL && category != planToEdit?.getPlanCategory()) ||
+            (colorSource == ColorSource.MANUAL && color != planToEdit?.getPlanColor())
+    }
+
+    var showDiscard by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    fun requestDismiss() {
+        if (!saving) {
+            if (wasChanged()) showDiscard = true else onDismiss()
+        }
+    }
+    val confirmSheetChange by rememberUpdatedState<(SheetValue) -> Boolean> { target ->
+        when {
+            target != SheetValue.Hidden || saving -> true
+            wasChanged() -> {
+                showDiscard = true
+                false
+            }
+            else -> true
+        }
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { confirmSheetChange(it) }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::requestDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
@@ -3382,7 +3407,6 @@ fun AddPlanBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
                 .padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -3395,86 +3419,104 @@ fun AddPlanBottomSheet(
                 )
             )
 
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("What are you trying to accomplish?") },
-                placeholder = { Text("e.g. Launch My App") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                label = { Text("Description (Optional)") },
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = 3
-            )
-
-            // Category & Color Identity Summary Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Category Chip
+                if (planToEdit == null) {
+                    val message = remember(personalityEngine) {
+                        personalityEngine?.getMessage(PersonalityContext(ActionType.PLAN_START))?.text
+                    }
+                    if (!message.isNullOrBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("What are you trying to accomplish?") },
+                    placeholder = { Text("e.g. Launch My App") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    supportingText = if (name.isBlank()) {
+                        { Text(stringResource(R.string.editor_plan_name_required)) }
+                    } else null
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (Optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 5
+                )
+
+                // Category & Color Identity Summary Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Category Chip
+                    OutlinedButton(
+                        onClick = { showCategoryPicker = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        val iconVector = TskRPlanIcons.getIcon(category)
+                        Icon(imageVector = iconVector, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(category.displayName, style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    // Color Chip
+                    val effectiveColor = if (colorSource == ColorSource.CATEGORY) {
+                        PlanCategoryColorMapping.getDefaultColor(category)
+                    } else {
+                        color
+                    }
+                    val resolvedColor = PlanColorResolver.resolve(effectiveColor, isDark)
+
+                    OutlinedButton(
+                        onClick = { showColorPicker = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(resolvedColor)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(effectiveColor.displayName, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
                 OutlinedButton(
-                    onClick = { showCategoryPicker = true },
-                    modifier = Modifier.weight(1f),
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    val iconVector = TskRPlanIcons.getIcon(category)
-                    Icon(imageVector = iconVector, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(category.displayName, style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (deadline.isBlank()) "Set Optional Deadline" else "Deadline: ${formatPlanDeadline(deadline, LocalConfiguration.current.locales[0])}", style = MaterialTheme.typography.labelMedium)
                 }
-
-                // Color Chip
-                val effectiveColor = if (colorSource == ColorSource.CATEGORY) {
-                    PlanCategoryColorMapping.getDefaultColor(category)
-                } else {
-                    color
-                }
-                val resolvedColor = PlanColorResolver.resolve(effectiveColor, isDark)
-
-                OutlinedButton(
-                    onClick = { showColorPicker = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(resolvedColor)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(effectiveColor.displayName, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            OutlinedButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (deadline.isBlank()) "Set Optional Deadline" else "Deadline: $deadline", style = MaterialTheme.typography.labelMedium)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                TextButton(onClick = ::requestDismiss, modifier = Modifier.weight(1f)) {
                     Text("Cancel", color = MaterialTheme.colorScheme.outline)
                 }
 
                 Button(
                     onClick = {
-                        if (name.isNotBlank()) {
+                        if (name.isNotBlank() && !saving) {
+                            saving = true
                             val finalColor = if (colorSource == ColorSource.CATEGORY) {
                                 PlanCategoryColorMapping.getDefaultColor(category)
                             } else {
@@ -3493,12 +3535,25 @@ fun AddPlanBottomSheet(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = name.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp)
+                    enabled = name.isNotBlank() && !saving,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    Text(if (planToEdit != null) "Save Changes" else "Create Plan", fontWeight = FontWeight.SemiBold)
+                    Text(if (planToEdit != null) "Save Changes" else "Create Plan", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+
+        if (showDiscard) {
+            AlertDialog(
+                onDismissRequest = { showDiscard = false },
+                title = { Text(stringResource(R.string.editor_discard_title)) },
+                text = { Text(stringResource(R.string.editor_discard_message)) },
+                confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_discard)) } },
+                dismissButton = {
+                    TextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.editor_keep_editing)) }
+                }
+            )
         }
 
         // Category Picker Dialog

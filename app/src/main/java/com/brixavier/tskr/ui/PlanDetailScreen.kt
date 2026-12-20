@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -80,6 +82,7 @@ fun PlanDetailScreen(
     onCreateTaskForPlan: (String) -> Unit,
     onReminderClick: (Reminder) -> Unit = {},
     onOpenOccurrence: ((String) -> Unit)? = null,
+    personalityEngine: PersonalityEngine? = null,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -103,8 +106,8 @@ fun PlanDetailScreen(
     val completedStepCount = remember(steps) { steps.count { it.isCompleted } }
     var newStepText by remember { mutableStateOf("") }
 
-    var isStepsExpanded by remember { mutableStateOf(steps.isNotEmpty()) }
-    var isTasksExpanded by remember { mutableStateOf(associatedTasks.isNotEmpty()) }
+    var isStepsExpanded by rememberSaveable(planId) { mutableStateOf(steps.isNotEmpty()) }
+    var isTasksExpanded by rememberSaveable(planId) { mutableStateOf(associatedTasks.isNotEmpty()) }
 
     // Bootstrap default "Notes" section for newly created or empty plans
     LaunchedEffect(planId, sections.isEmpty()) {
@@ -172,28 +175,7 @@ fun PlanDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val planIcon = TskRPlanIcons.getIcon(plan.getPlanCategory())
-                        val rawColor = plan.resolveEffectiveColor()
-                        val resolvedColor = PlanColorResolver.resolve(rawColor, isSystemInDarkTheme())
-                        val animatedPlanAccentColor by animateColorAsState(
-                            targetValue = resolvedColor,
-                            animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard),
-                            label = "PlanDetailAccentColorAnimation"
-                        )
-                        Icon(
-                            imageVector = planIcon,
-                            contentDescription = plan.getPlanCategory().displayName,
-                            tint = animatedPlanAccentColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(plan.name, fontWeight = FontWeight.Bold)
-                    }
-                },
+                title = { Text("Plan Details", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -299,6 +281,51 @@ fun PlanDetailScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Text(plan.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            val locale = LocalConfiguration.current.locales[0]
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    TskRPlanIcons.getIcon(plan.getPlanCategory()), null,
+                    tint = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme()),
+                    modifier = Modifier.size(20.dp)
+                )
+                val category = plan.getPlanCategory().displayName
+                val deadline = plan.deadline?.takeIf { it.isNotBlank() }?.let { formatPlanDeadline(it, locale) }
+                Text(if (deadline == null) category else "$category · Due $deadline",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            if (plan.description.isNotBlank()) {
+                Text(
+                    text = plan.description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                )
+            }
+
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlanProgressMeasure("Plan steps", completedStepCount, steps.size, "No steps yet")
+                    PlanProgressMeasure("Connected tasks", completedConnectedTasks, totalConnectedTasks, "No connected tasks yet")
+                }
+            }
+            val personalityAction = when {
+                plan.isCompleted() -> com.brixavier.tskr.personality.ActionType.PLAN_COMPLETED
+                completedConnectedTasks > 0 -> com.brixavier.tskr.personality.ActionType.PLAN_PROGRESS_MILESTONE
+                totalConnectedTasks == 0 -> com.brixavier.tskr.personality.ActionType.PLAN_NO_TASKS
+                else -> null
+            }
+            val message = remember(personalityEngine, planId, personalityAction, completedConnectedTasks, totalConnectedTasks) {
+                personalityAction?.let {
+                    personalityEngine?.getMessage(com.brixavier.tskr.personality.PersonalityContext(
+                        actionType = it,
+                        planProgressRatio = connectedTaskProgressRatio,
+                        planCompletedTasks = completedConnectedTasks,
+                        planTotalTasks = totalConnectedTasks
+                    ))?.text
+                }
+            }
+            if (!message.isNullOrBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+
             // Plan Lifecycle Status & Action Area (always near top, accessible without scrolling notes)
             if (plan.isCompleted()) {
                 val formattedCompletionDate = remember(plan.completedAtMs) {
@@ -393,12 +420,123 @@ fun PlanDetailScreen(
             }
 
             // Plan Goal / Overview Header Snippet
-            if (plan.description.isNotBlank()) {
-                Text(
-                    text = plan.description,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+            // Collapsible Connected Tasks Section
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
                 )
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isTasksExpanded = !isTasksExpanded },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Flag,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Connected Tasks",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = if (totalConnectedTasks == 0) "No tasks yet" else "$completedConnectedTasks of $totalConnectedTasks completed",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = if (isTasksExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "Toggle Tasks",
+                            tint = MaterialTheme.colorScheme.outline
+                        )
+                    }
+
+                        TextButton(
+                            onClick = { onCreateTaskForPlan(plan.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.tertiary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Connected Task", fontWeight = FontWeight.SemiBold)
+                        }
+                    if (isTasksExpanded) {
+                        if (totalConnectedTasks > 0) {
+                            val animatedConnectedTaskProgress by animateFloatAsState(
+                                targetValue = connectedTaskProgressRatio,
+                                animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard),
+                                label = "ConnectedTaskProgressAnimation"
+                            )
+                            LinearProgressIndicator(
+                                progress = { animatedConnectedTaskProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                strokeCap = StrokeCap.Round
+                            )
+                        }
+
+                        if (associatedTasks.isEmpty()) {
+                            Text(
+                                text = "No tasks assigned to this plan yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else {
+                            val accent = PlanColorResolver.resolve(PlanColor.fromString(plan.color),
+                                MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+                            associatedTasks.forEach { task ->
+                                key(task.template.id) {
+                                    val reminder = task.template
+                                    val exactPeriod = task.occurrence?.takeIf { task.workPeriod != null }
+                                    ReminderCard(
+                                        reminder = if (exactPeriod == null) reminder else reminder.copy(
+                                            isActive = !task.completed, subTasksRaw = exactPeriod.subTasksRaw
+                                        ),
+                                        workPeriod = task.workPeriod,
+                                        showPlanTaskStatus = true,
+                                        workPeriodPlanAccent = accent.takeIf { exactPeriod != null },
+                                        onClick = {
+                                            val exact = task.occurrence?.occurrenceId
+                                            if (exact != null && onOpenOccurrence != null) onOpenOccurrence(exact)
+                                            else onReminderClick(reminder)
+                                        },
+                                        onToggle = { isActive ->
+                                            onEvent(ReminderEvent.ToggleReminder(exactPeriod?.occurrenceId ?: reminder.id, isActive))
+                                        },
+                                        onDelete = { onEvent(ReminderEvent.DeleteReminder(reminder.id)) }
+                                    )
+                                }
+                            }
+                        }
+
+                    }
+                }
             }
 
             // Collapsible Plan Steps Checklist Card
@@ -554,124 +692,6 @@ fun PlanDetailScreen(
                                     tint = if (newStepText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                                 )
                             }
-                        }
-                    }
-                }
-            }
-
-            // Collapsible Connected Tasks Section
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isTasksExpanded = !isTasksExpanded },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Flag,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Connected Tasks",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = if (totalConnectedTasks == 0) "No tasks yet" else "$completedConnectedTasks of $totalConnectedTasks completed",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Icon(
-                            imageVector = if (isTasksExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = "Toggle Tasks",
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                    }
-
-                    if (isTasksExpanded) {
-                        if (totalConnectedTasks > 0) {
-                            val animatedConnectedTaskProgress by animateFloatAsState(
-                                targetValue = connectedTaskProgressRatio,
-                                animationSpec = tween(durationMillis = TskRMotion.DURATION_STANDARD, easing = TskRMotion.EasingStandard),
-                                label = "ConnectedTaskProgressAnimation"
-                            )
-                            LinearProgressIndicator(
-                                progress = { animatedConnectedTaskProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                strokeCap = StrokeCap.Round
-                            )
-                        }
-
-                        if (associatedTasks.isEmpty()) {
-                            Text(
-                                text = "No tasks assigned to this plan yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        } else {
-                            val accent = PlanColorResolver.resolve(PlanColor.fromString(plan.color),
-                                MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-                            associatedTasks.forEach { task ->
-                                key(task.template.id) {
-                                    val reminder = task.template
-                                    val exactPeriod = task.occurrence?.takeIf { task.workPeriod != null }
-                                    ReminderCard(
-                                        reminder = if (exactPeriod == null) reminder else reminder.copy(
-                                            isActive = !task.completed, subTasksRaw = exactPeriod.subTasksRaw
-                                        ),
-                                        workPeriod = task.workPeriod,
-                                        workPeriodPlanAccent = accent.takeIf { exactPeriod != null },
-                                        onClick = {
-                                            val exact = task.occurrence?.occurrenceId
-                                            if (exact != null && onOpenOccurrence != null) onOpenOccurrence(exact)
-                                            else onReminderClick(reminder)
-                                        },
-                                        onToggle = { isActive ->
-                                            onEvent(ReminderEvent.ToggleReminder(exactPeriod?.occurrenceId ?: reminder.id, isActive))
-                                        },
-                                        onDelete = { onEvent(ReminderEvent.DeleteReminder(reminder.id)) }
-                                    )
-                                }
-                            }
-                        }
-
-                        TextButton(
-                            onClick = { onCreateTaskForPlan(plan.id) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.tertiary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Connected Task", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

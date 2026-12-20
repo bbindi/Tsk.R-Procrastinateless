@@ -103,6 +103,7 @@
     <string name="task_today">Today</string>
     <string name="task_tomorrow">Tomorrow</string>
     <string name="task_date_time">%1$s, %2$s</string>
+    <string name="task_status_overdue">Overdue</string>
     <string name="task_overdue_date">Overdue · %1$s</string>
     <string name="task_scheduled_date">Scheduled · %1$s</string>
     <string name="task_period_date">Work Period · %1$s</string>
@@ -273,4 +274,5 @@
     <string name="editor_period_check_in_gap">The progress check-in time does not exist in this time zone.</string>
     <string name="editor_period_reminder_gap">The reminder time does not exist in this time zone.</string>
     <string name="editor_period_reminder_duplicate">Choose different times for each reminder.</string>
+    <string name="editor_plan_name_required">Enter a Plan name.</string>
 </resources>

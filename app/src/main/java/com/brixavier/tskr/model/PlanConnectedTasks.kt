@@ -13,9 +13,25 @@ internal fun planConnectedTasks(
     templates: List<Reminder>,
     occurrences: List<ReminderUiItem>,
     periods: Map<String, WorkPeriodState>
+): List<PlanConnectedTask> = connectedTaskProjection(
+    templates.filter { it.planId == planId }, occurrences, periods
+)
+
+internal fun connectedTaskProgressByPlan(
+    templates: List<Reminder>,
+    occurrences: List<ReminderUiItem>,
+    periods: Map<String, WorkPeriodState>
+): Map<String, PlanProgress> = connectedTaskProjection(templates.filter { it.planId != null }, occurrences, periods)
+    .groupBy { checkNotNull(it.template.planId) }
+    .mapValues { (id, tasks) -> PlanProgress(id, completedTasks = tasks.count { it.completed }, totalTasks = tasks.size) }
+
+private fun connectedTaskProjection(
+    templates: List<Reminder>,
+    occurrences: List<ReminderUiItem>,
+    periods: Map<String, WorkPeriodState>
 ): List<PlanConnectedTask> {
     val byTemplate = occurrences.groupBy { it.templateId ?: it.occurrenceId }
-    return templates.filter { it.planId == planId }.map { template ->
+    return templates.map { template ->
         val rows = byTemplate[template.id].orEmpty()
         val current = rows.firstOrNull { it.isPending() } ?: rows.maxWithOrNull(
             compareBy<ReminderUiItem> { it.completedAtMs }.thenBy { it.occurrenceId }

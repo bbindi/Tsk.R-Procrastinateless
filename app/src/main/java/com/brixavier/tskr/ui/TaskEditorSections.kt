@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,6 +105,26 @@ internal fun EditorScheduleField(
                 Text(label, style = MaterialTheme.typography.labelSmall)
                 Text(value, style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+internal fun formatPlanDeadline(raw: String, locale: java.util.Locale): String = runCatching {
+    java.time.LocalDate.parse(raw).format(
+        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale)
+    )
+}.getOrDefault(raw)
+
+@Composable
+internal fun PlanProgressMeasure(title: String, completed: Int, total: Int, empty: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val summary = if (total == 0) empty else "$completed of $total completed"
+        Text("$title · $summary", style = MaterialTheme.typography.labelMedium)
+        if (total > 0) {
+            LinearProgressIndicator(
+                progress = { completed.toFloat() / total },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 4.dp)
+            )
         }
     }
 }

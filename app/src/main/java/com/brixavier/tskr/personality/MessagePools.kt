@@ -46,6 +46,7 @@ object MessagePools {
     const val WIDGET_OVERDUE_LATE = "widget_overdue_late"
 
     const val PLAN_CREATED = "plan_created"
+    const val PLAN_START = "plan_start"
     const val PLAN_NO_TASKS = "plan_no_tasks"
     const val PLAN_PROGRESS_START = "plan_progress_start"
     const val PLAN_PROGRESS_MID = "plan_progress_mid"
@@ -351,6 +352,10 @@ object MessagePools {
             "Way past due. Your home screen is starting to look like a backlog exhibit.",
             "Overdue task still pending. Time is not on our side here. 🤖",
             "That overdue item is becoming part of the home screen furniture."
+        ),
+        PLAN_START to listOf(
+            "Big plans? Start with a name.",
+            "What's the goal? Even a big one can start small."
         ),
         PLAN_CREATED to listOf(
             "Alright. Big ambitions. I respect the optimism. 🎯",

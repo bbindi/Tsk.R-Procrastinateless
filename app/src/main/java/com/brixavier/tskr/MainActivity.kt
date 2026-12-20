@@ -55,9 +55,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.brixavier.tskr.model.CalendarViewMode
 import java.time.LocalDate
 import androidx.compose.ui.Modifier
@@ -447,7 +447,6 @@ class MainActivity : ComponentActivity() {
                         var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
                         var editingPlan by remember { mutableStateOf<Plan?>(null) }
                         var showPlanSheet by remember { mutableStateOf(false) }
-                        val planSheetState = rememberModalBottomSheetState()
                         var taskPreselectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -466,6 +465,9 @@ class MainActivity : ComponentActivity() {
                         val calendarDate = rememberSaveable { mutableStateOf(LocalDate.now()) }
                         val calendarMode = rememberSaveable { mutableStateOf(CalendarViewMode.MONTH) }
                         var selectedPlanFilter by rememberSaveable { mutableStateOf(PlanFilter.ACTIVE) }
+                        val planEntryStates = rememberSaveableStateHolder()
+                        val activePlansState = rememberLazyListState()
+                        val completedPlansState = rememberLazyListState()
 
                         val snackbarHostState = remember { SnackbarHostState() }
 
@@ -774,24 +776,28 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     } else if (targetKey.startsWith("plan_detail_") && selectedPlanId != null) {
-                                        PlanDetailScreen(
-                                            planId = selectedPlanId!!,
-                                            state = state ?: ReminderState(),
-                                            onEvent = { reminderBloc.onEvent(it) },
-                                            onEditPlan = { plan ->
-                                                editingPlan = plan
-                                                showPlanSheet = true
-                                            },
-                                            onCreateTaskForPlan = { planId ->
-                                                returnToPlanIdAfterTaskSheet = planId
-                                                selectedPlanId = null
-                                                taskPreselectedPlanId = planId
-                                                initialSheetShow = true
-                                            },
-                                            onReminderClick = { openTaskDetails(it.id) },
-                                            onOpenOccurrence = { openTaskDetails(it) },
-                                            onBack = { selectedPlanId = null }
-                                        )
+                                        val entryPlanId = targetKey.removePrefix("plan_detail_")
+                                        planEntryStates.SaveableStateProvider(entryPlanId) {
+                                            PlanDetailScreen(
+                                                planId = entryPlanId,
+                                                personalityEngine = personalityEngine,
+                                                state = state ?: ReminderState(),
+                                                onEvent = { reminderBloc.onEvent(it) },
+                                                onEditPlan = { plan ->
+                                                    editingPlan = plan
+                                                    showPlanSheet = true
+                                                },
+                                                onCreateTaskForPlan = { planId ->
+                                                    returnToPlanIdAfterTaskSheet = planId
+                                                    selectedPlanId = null
+                                                    taskPreselectedPlanId = planId
+                                                    initialSheetShow = true
+                                                },
+                                                onReminderClick = { openTaskDetails(it.id) },
+                                                onOpenOccurrence = { openTaskDetails(it) },
+                                                onBack = { selectedPlanId = null }
+                                            )
+                                        }
                                     } else if (targetKey == "backup_recovery") {
                                         BackupRecoveryScreen(
                                             model = backupScreenModel,
@@ -896,6 +902,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onPlanClick = { planId -> selectedPlanId = planId },
                                             selectedPlanFilter = selectedPlanFilter,
+                                            plansListState = if (selectedPlanFilter == PlanFilter.ACTIVE) activePlansState else completedPlansState,
                                             onPlanFilterSelected = { filter -> selectedPlanFilter = filter },
                                             onTabSelected = { screen ->
                                                 if (activeTab == Screen.Tasks && screen != Screen.Tasks) {
@@ -992,7 +999,7 @@ class MainActivity : ComponentActivity() {
                             if (showPlanSheet) {
                                 AddPlanBottomSheet(
                                     planToEdit = editingPlan,
-                                    sheetState = planSheetState,
+                                    personalityEngine = personalityEngine,
                                     onDismiss = {
                                         showPlanSheet = false
                                         editingPlan = null

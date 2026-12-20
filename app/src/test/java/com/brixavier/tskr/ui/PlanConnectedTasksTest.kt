@@ -46,6 +46,11 @@ class PlanConnectedTasksTest {
         val tasks = planConnectedTasks("plan", templates, rows, states)
         assertEquals(5, tasks.size)
         assertEquals(2, tasks.count { it.completed })
+        assertEquals(
+            mapOf("plan" to PlanProgress("plan", completedTasks = 2, totalTasks = 5)),
+            connectedTaskProgressByPlan(templates, rows, states)
+        )
+        assertTrue(connectedTaskProgressByPlan(listOf(standalone), rows, states).isEmpty())
         assertEquals(0.4f, PlanProgress("plan", tasks.count { it.completed }, tasks.size).progressRatio)
         assertEquals(WorkPeriodStatus.OVERDUE, tasks.single { it.template.id == expired.id }.workPeriod?.status)
         assertEquals(futureRange, tasks.single { it.template.id == complete.id }.workPeriod?.period)

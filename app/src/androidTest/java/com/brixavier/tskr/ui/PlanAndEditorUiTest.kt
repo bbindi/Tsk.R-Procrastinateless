@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -109,6 +111,43 @@ class PlanAndEditorUiTest {
         composeRule.waitForIdle()
         assertTrue(dispatchedEvents.any { it is ReminderEvent.CompletePlan && it.planId == plan.id })
         assertTrue(navigatedBack)
+    }
+
+    @Test
+    fun planMetadataDraftProtectsChangesAndLetsAnUnchangedDraftClose() {
+        var shown by mutableStateOf(true)
+        var saves = 0
+        composeRule.setContent {
+            ReminderAppTheme {
+                if (shown) {
+                    AddPlanBottomSheet(
+                        onDismiss = { shown = false },
+                        onSave = { _, _, _, _, _, _, _, _ -> saves++; shown = false }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+        composeRule.runOnIdle { shown = true }
+        val field = hasSetTextAction() and hasText("What are you trying to accomplish?")
+        composeRule.onNode(field).performTextReplacement("Workshop preparation")
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Discard unsaved changes?").assertIsDisplayed()
+        composeRule.onNodeWithText("Keep editing").performClick()
+        composeRule.onNodeWithText("Workshop preparation").assertExists()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Discard").performClick()
+        composeRule.runOnIdle {
+            assertEquals(0, saves)
+            shown = true
+        }
+
+        composeRule.onNode(field).performTextReplacement("Workshop schedule")
+        composeRule.onNodeWithText("Create Plan").performClick()
+        composeRule.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, saves) }
     }
 
     @Test
