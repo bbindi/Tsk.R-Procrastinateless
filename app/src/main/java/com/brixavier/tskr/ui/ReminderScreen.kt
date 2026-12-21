@@ -1181,14 +1181,6 @@ fun ReminderScreen(
                             }
                         }
 
-                        item("home-attention") {
-                            HomeAttention(attention, homeClock, onViewAll = { openTasks(TaskFilter.ACTIVE) }) { task ->
-                                if (onOpenOccurrence != null) onOpenOccurrence(task.occurrenceId)
-                                else state.reminders.firstOrNull { it.id == (task.templateId ?: task.occurrenceId) }
-                                    ?.let(onReminderClick)
-                            }
-                        }
-
                         item("home-weekly-progress") {
                             HomeWeeklyProgress(state.weeklyProgress, insightsContent?.let {
                                 { openScreen(Screen.Insights, fromInsightsShortcut = true) }
@@ -1204,6 +1196,14 @@ fun ReminderScreen(
                                 onRecurring = { openTasks(TaskFilter.RECURRING) },
                                 onPlans = { openScreen(Screen.Plans) }
                             )
+                        }
+
+                        item("home-attention") {
+                            HomeAttention(attention, homeClock, onViewAll = { openTasks(TaskFilter.ACTIVE) }) { task ->
+                                if (onOpenOccurrence != null) onOpenOccurrence(task.occurrenceId)
+                                else state.reminders.firstOrNull { it.id == (task.templateId ?: task.occurrenceId) }
+                                    ?.let(onReminderClick)
+                            }
                         }
 
                         if (unscheduledCount > 0 && onOpenOccurrence != null) {
