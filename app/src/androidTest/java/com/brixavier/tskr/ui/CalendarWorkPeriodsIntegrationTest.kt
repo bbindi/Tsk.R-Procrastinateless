@@ -263,7 +263,7 @@ class CalendarWorkPeriodsIntegrationTest {
 
     private fun openCalendar(): ActivityScenario<MainActivity> {
         context.getSharedPreferences("tsk_r_prefs", 0).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).apply()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").apply()
         return ActivityScenario.launch(MainActivity::class.java).also {
             await(hasContentDescription("Calendar"))
             compose.onNodeWithContentDescription("Calendar").performClick()

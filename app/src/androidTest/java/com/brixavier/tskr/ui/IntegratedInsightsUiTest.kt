@@ -234,7 +234,7 @@ class IntegratedInsightsUiTest {
         val time = Instant.now()
         val elapsed = SystemClock.elapsedRealtime()
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
         try {
             shell("settings put global auto_time 0")
             shell("settings put global auto_time_zone 0")

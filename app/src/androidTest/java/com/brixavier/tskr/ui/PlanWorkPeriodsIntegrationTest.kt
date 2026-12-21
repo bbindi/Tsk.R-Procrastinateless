@@ -107,7 +107,7 @@ class PlanWorkPeriodsIntegrationTest {
             Triple(id, started.session, unrelated)
         }
         context.getSharedPreferences("tsk_r_prefs", 0).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).apply()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").apply()
         runBlocking { replaySnapshot("D_BEFORE_FOREGROUND", occurrence, overdueOccurrence) }
         ActivityScenario.launch(MainActivity::class.java).use {
             openPlan()
@@ -204,7 +204,7 @@ class PlanWorkPeriodsIntegrationTest {
             add("D-01 Edit range", oldRange)
         }
         context.getSharedPreferences("tsk_r_prefs", 0).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).apply()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").apply()
         ActivityScenario.launch(MainActivity::class.java).use {
             openPlan()
             openTask("D-01 Edit range")

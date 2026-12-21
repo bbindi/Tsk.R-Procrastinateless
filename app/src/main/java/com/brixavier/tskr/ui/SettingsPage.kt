@@ -1,5 +1,8 @@
 package com.brixavier.tskr.ui
 
+import androidx.compose.ui.res.stringResource
+import com.brixavier.tskr.R
+
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Build
@@ -416,7 +419,7 @@ fun SettingsPage(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "What's New in Tsk.R V2",
+                            text = stringResource(R.string.v3_intro_settings),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer

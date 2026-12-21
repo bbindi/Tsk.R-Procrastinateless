@@ -168,7 +168,7 @@ class Phase2PlatformFixture {
 
     private fun preparePrefs() {
         context.getSharedPreferences("tsk_r_prefs", 0).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
     }
 
     private suspend fun add(

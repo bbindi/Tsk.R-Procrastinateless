@@ -78,7 +78,7 @@ class PersonalInsightsUiTest {
         }
 
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             lateinit var number: NumberFormat
             lateinit var dialogOk: String
@@ -133,7 +133,7 @@ class PersonalInsightsUiTest {
 
     @Test fun visibleReportUpdatesAcrossCanonicalMutationsAndAWorkPeriodBoundary() {
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
         ActivityScenario.launch(MainActivity::class.java).use {
             await("Weekly Progress")
             compose.onNodeWithTag("home-dashboard").performScrollToNode(hasText("Personal Insights"))
@@ -205,7 +205,7 @@ class PersonalInsightsUiTest {
 
     @Test fun advancedSharesTheReportAndTracksCanonicalUpdates() {
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
         val advanced = compose.onNodeWithTag("advanced-insights")
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             lateinit var digits: NumberFormat

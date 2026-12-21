@@ -55,7 +55,7 @@ class LooseEndsPlatformFixture {
         when (phase) {
             "seed" -> {
                 context.getSharedPreferences("tsk_r_prefs", 0).edit()
-                    .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+                    .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
                 val control = Reminder(id = scheduled, title = "F-05 Scheduled control",
                     date = LocalDate.now().plusDays(1).toString(), time = "12:00", notifyDueNow = false)
                 assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(control, null, false, null)))

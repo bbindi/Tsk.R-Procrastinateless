@@ -23,7 +23,7 @@ class PrimaryNavigationUiTest {
     @Test fun destinationsShareOneSelectedTabAndInsightsSurvivesRecreation() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("tsk_r_prefs", Context.MODE_PRIVATE).edit()
-            .putBoolean("isFirstRun", false).putBoolean("v2_whats_new_seen", true).commit()
+            .putBoolean("isFirstRun", false).putString("whats_new_v3_outcome", "COMPLETED").commit()
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             assertDestination("Home", "Needs your attention")
             for ((tab, title) in listOf("Tasks" to "Task Library", "Plans" to "Your Plans",

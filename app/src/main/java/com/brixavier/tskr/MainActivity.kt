@@ -71,6 +71,8 @@ import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.ui.AddPlanBottomSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.core.content.edit
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -125,6 +127,10 @@ import com.brixavier.tskr.ui.Screen
 import com.brixavier.tskr.ui.TaskFilter
 import com.brixavier.tskr.ui.WelcomeScreen
 import com.brixavier.tskr.ui.WhatsNewWalkthrough
+import com.brixavier.tskr.ui.OnboardingDestination
+import com.brixavier.tskr.ui.hasSeenV3Introduction
+import com.brixavier.tskr.ui.onboardingDestination
+import com.brixavier.tskr.ui.saveV3Introduction
 import com.brixavier.tskr.ui.theme.AppThemeMode
 import com.brixavier.tskr.ui.theme.ReminderAppTheme
 import com.brixavier.tskr.widget.WidgetUpdateWorker
@@ -382,10 +388,10 @@ class MainActivity : ComponentActivity() {
                 var isFirstRun by remember { 
                     mutableStateOf(sharedPref.getBoolean("isFirstRun", true)) 
                 }
-                var v2WhatsNewSeen by remember {
-                    mutableStateOf(sharedPref.getBoolean("v2_whats_new_seen", false))
-                }
-                var showWhatsNewReplay by remember { mutableStateOf(false) }
+                var v3Seen by remember { mutableStateOf(hasSeenV3Introduction(sharedPref)) }
+                var showWhatsNewReplay by rememberSaveable { mutableStateOf(false) }
+                var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
+                val onboarding = onboardingDestination(isFirstRun, v3Seen, showWhatsNewReplay)
 
                 val personalityEngine = remember { PersonalityEngine() }
 
@@ -393,7 +399,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (isFirstRun) {
+                    if (onboarding == OnboardingDestination.WELCOME) {
                         WelcomeScreen(
                             personalityEngine = personalityEngine,
                             onAlarmPermissionRequest = { checkAndRequestExactAlarmPermission() },
@@ -406,21 +412,19 @@ class MainActivity : ComponentActivity() {
                                 isFirstRun = false
                             }
                         )
-                    } else if (!v2WhatsNewSeen || showWhatsNewReplay) {
+                    } else if (onboarding == OnboardingDestination.INTRODUCTION) {
                         WhatsNewWalkthrough(
                             isSettingsReplay = showWhatsNewReplay,
-                            onComplete = {
-                                sharedPref.edit { putBoolean("v2_whats_new_seen", true) }
-                                v2WhatsNewSeen = true
-                                showWhatsNewReplay = false
-                            },
-                            onDismiss = {
-                                showWhatsNewReplay = false
-                            },
-                            onSkip = {
-                                sharedPref.edit { putBoolean("v2_whats_new_seen", true) }
-                                v2WhatsNewSeen = true
-                                showWhatsNewReplay = false
+                            onDismiss = { showWhatsNewReplay = false },
+                            onFinish = { outcome ->
+                                if (showWhatsNewReplay) {
+                                    showWhatsNewReplay = false
+                                    true
+                                } else {
+                                    val saved = withContext(Dispatchers.IO) { saveV3Introduction(sharedPref, outcome) }
+                                    if (saved) v3Seen = true
+                                    saved
+                                }
                             }
                         )
                     } else {
@@ -453,7 +457,6 @@ class MainActivity : ComponentActivity() {
                         var taskPreselectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
-                        var activeTab by rememberSaveable { mutableStateOf(Screen.Home) }
                         var strictWidgetOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
                         var taskSearch by rememberSaveable { mutableStateOf("") }
