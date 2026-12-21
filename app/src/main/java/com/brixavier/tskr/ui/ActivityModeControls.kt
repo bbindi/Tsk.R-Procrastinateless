@@ -76,7 +76,11 @@ fun ActivityModeControls(
     task: ReminderUiItem? = null,
     autoStart: Boolean = false,
     onStartPromptShown: () -> Unit = {},
-    dashboard: Boolean = false
+    dashboard: Boolean = false,
+    onManageSession: ((String) -> Unit)? = null,
+    showEntryControls: Boolean = true,
+    requestedManagementId: String? = null,
+    onManagementRequestShown: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var picker by rememberSaveable(task?.occurrenceId) { mutableStateOf(false) }
@@ -92,8 +96,19 @@ fun ActivityModeControls(
     val ownsActive = active != null && (task == null || active.occurrenceId == task.occurrenceId)
 
     fun openSession(id: String) {
-        extendRevision = null
-        manageId = id
+        if (onManageSession != null) {
+            onManageSession(id)
+        } else if (manageId != id) {
+            extendRevision = null
+            manageId = id
+        }
+    }
+
+    LaunchedEffect(requestedManagementId, active?.id) {
+        if (requestedManagementId != null && requestedManagementId == active?.id && ownsActive) {
+            openSession(requestedManagementId)
+            onManagementRequestShown()
+        }
     }
 
     LaunchedEffect(autoStart) {
@@ -129,17 +144,19 @@ fun ActivityModeControls(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (ownsActive) {
-            ActivityStatus(active, if (task == null) activeTitle else null, dashboard)
-            if (dashboard) {
-                TextButton(onClick = { openSession(active.id) }, modifier = Modifier.align(Alignment.End),
-                    enabled = !busy) { Text("Manage activity") }
-            } else {
-                OutlinedButton(onClick = { openSession(active.id) }, enabled = !busy) { Text("Manage activity") }
+    if (showEntryControls) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (ownsActive) {
+                ActivityStatus(active, if (task == null) activeTitle else null, dashboard)
+                if (dashboard) {
+                    TextButton(onClick = { openSession(active.id) }, modifier = Modifier.align(Alignment.End),
+                        enabled = !busy) { Text("Manage activity") }
+                } else {
+                    OutlinedButton(onClick = { openSession(active.id) }, enabled = !busy) { Text("Manage activity") }
+                }
+            } else if (task?.isPending() == true) {
+                OutlinedButton(onClick = { picker = true }, enabled = !busy) { Text("Start Task") }
             }
-        } else if (task?.isPending() == true) {
-            OutlinedButton(onClick = { picker = true }, enabled = !busy) { Text("Start Task") }
         }
     }
 

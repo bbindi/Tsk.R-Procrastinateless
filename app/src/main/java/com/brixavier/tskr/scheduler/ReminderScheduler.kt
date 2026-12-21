@@ -180,7 +180,7 @@ class ReminderScheduler(
             }
         }
         alarmDao.dirty(1).isEmpty()
-    }
+    }.also { ActivityStatusNotification.requestRefresh(context) }
 
     private suspend fun applyState(state: AlarmState) {
         val purpose = AlarmPurpose.entries.find { it.period != null && it.name == state.kind }

@@ -316,4 +316,7 @@
     <string name="activity_stop">Stop activity</string>
     <string name="activity_stop_details">End the activity and keep the task pending.</string>
     <string name="activity_duration_invalid">Enter at least 1 whole minute. If the duration is too long, choose a smaller number.</string>
+    <string name="activity_status_channel">Activity Mode status</string>
+    <string name="activity_status_manage">Manage activity</string>
+    <string name="activity_status_generic">Activity in progress</string>
 </resources>

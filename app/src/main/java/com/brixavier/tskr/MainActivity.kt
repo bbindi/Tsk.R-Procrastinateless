@@ -109,6 +109,7 @@ import com.brixavier.tskr.ui.BackupScreenModel
 import com.brixavier.tskr.ui.PersonalInsightsScreen
 import com.brixavier.tskr.ui.PlanDetailScreen
 import com.brixavier.tskr.ui.PlanFilter
+import com.brixavier.tskr.scheduler.ActivityStatusNotification
 import com.brixavier.tskr.ui.ActivityModeControls
 import com.brixavier.tskr.ui.OccurrenceScheduleControls
 import com.brixavier.tskr.ui.ReminderDetailScreen
@@ -443,6 +444,7 @@ class MainActivity : ComponentActivity() {
 
                         var scheduleAlert by remember { mutableStateOf<AlarmDelivery?>(null) }
                         var startPromptId by remember { mutableStateOf<String?>(null) }
+                        var activityManagementId by rememberSaveable { mutableStateOf<String?>(null) }
                         var showBackup by rememberSaveable { mutableStateOf(false) }
                         var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var returnToPlanIdAfterTaskSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -556,7 +558,20 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(navigationIntent) {
                             val request = navigationIntent ?: return@LaunchedEffect
                             val route = request.data?.getQueryParameter("route")
-                            if (route == "open-period" || route == "snooze-period") {
+                            if (request.action == ActivityStatusNotification.MANAGE_ACTION) {
+                                val identity = ActivityStatusNotification.manageIdentity(request)
+                                val current = identity != null && try {
+                                    ActivityStatusNotification.isCurrent(this@MainActivity, identity)
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                if (current) activityManagementId = identity.sessionId
+                                request.data = null
+                                request.action = null
+                                navigationIntent = null
+                            } else if (route == "open-period" || route == "snooze-period") {
                                 val delivery = AlarmDelivery.read(request)
                                 if (delivery?.identity?.purpose?.period != null &&
                                     ReminderScheduler(this@MainActivity).isCurrent(delivery)
@@ -609,6 +624,15 @@ class MainActivity : ComponentActivity() {
                         }
                         val activeSession = state?.activeSession
                         val activityTitle = state?.uiItems?.firstOrNull { it.occurrenceId == activeSession?.occurrenceId }?.title
+
+                        ActivityModeControls(
+                            lifecycle = reminderBloc.activityLifecycle,
+                            active = activeSession,
+                            activeTitle = activityTitle,
+                            showEntryControls = false,
+                            requestedManagementId = activityManagementId,
+                            onManagementRequestShown = { activityManagementId = null }
+                        )
 
                         // Preferred exact occurrence match -> fallback to template match for legacy intents
                         val selectedUiItem = remember(selectedReminderId, strictWidgetOccurrence, state?.uiItems) {
@@ -770,7 +794,8 @@ class MainActivity : ComponentActivity() {
                                                     activeTitle = activityTitle,
                                                     task = selectedUiItem,
                                                     autoStart = startPromptId == selectedUiItem.occurrenceId,
-                                                    onStartPromptShown = { startPromptId = null }
+                                                    onStartPromptShown = { startPromptId = null },
+                                                    onManageSession = { activityManagementId = it }
                                                 )
                                             },
                                             onBack = {
@@ -903,7 +928,10 @@ class MainActivity : ComponentActivity() {
                                             calendarMode = calendarMode,
                                             calendarScroll = calendarScroll,
                                             activeActivity = {
-                                                ActivityModeControls(reminderBloc.activityLifecycle, activeSession, activityTitle, dashboard = true)
+                                                ActivityModeControls(
+                                                    reminderBloc.activityLifecycle, activeSession, activityTitle,
+                                                    dashboard = true, onManageSession = { activityManagementId = it }
+                                                )
                                             },
                                             onPlanClick = { planId -> selectedPlanId = planId },
                                             selectedPlanFilter = selectedPlanFilter,
