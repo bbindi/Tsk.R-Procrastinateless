@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Retain the legacy description name for Play metadata validation. -->
 <AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
-    appfn:instructions="Prepares an unscheduled task for review in Tsk.R. The person must unlock Tsk.R and choose Capture it to save." />
+    appfn:instructions="Prepares an unscheduled task for review in Tsk.R. The person must unlock Tsk.R and choose Capture it to save."
+    appfn:description="Prepares an unscheduled task for review in Tsk.R. The person must unlock Tsk.R and choose Capture it to save."
+    appfn:displayDescription="@string/quick_capture_app_function_display_description" />

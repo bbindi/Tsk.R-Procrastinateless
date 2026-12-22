@@ -3,6 +3,7 @@
     <string name="app_full_name">Tsk.R: Procrastinateless</string>
     <string name="app_meaning">Task Reminder</string>
     <string name="quick_capture">Quick Capture</string>
+    <string name="quick_capture_app_function_display_description">Prepare an unscheduled task for you to review and save in Tsk.R.</string>
     <string name="quick_capture_invalid_share">Share some plain text to open Quick Capture.</string>
     <string name="quick_capture_restore_large">Share the long text again to restore it.</string>
     <string name="quick_capture_share_conflict">Keep your current draft?</string>
