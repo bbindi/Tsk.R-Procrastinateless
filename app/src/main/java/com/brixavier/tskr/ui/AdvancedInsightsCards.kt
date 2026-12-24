@@ -92,20 +92,23 @@ internal fun RecordedActivityChart(report: PersonalInsights, @StringRes reflecti
                         val description = stringResource(R.string.review_bucket, range, counts[index])
                         val semantics = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }
                         val fraction = bucket.count.toFloat() / maximum
+                        val isZero = bucket.count == 0
+                        val rowTextColor = if (isZero) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.onSurface
                         if (singleLine) {
                             Row(semantics, verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                InsightsText(labels[index], Modifier.width(labelWidth), style = style)
+                                InsightsText(labels[index], Modifier.width(labelWidth), style = style, color = rowTextColor)
                                 ActivityBar(fraction, Modifier.weight(1f))
                                 Box(Modifier.width(countWidth), contentAlignment = Alignment.CenterEnd) {
-                                    InsightsText(counts[index], style = countStyle)
+                                    InsightsText(counts[index], style = countStyle, color = rowTextColor)
                                 }
                             }
                         } else {
                             Column(semantics, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    InsightsText(labels[index], Modifier.weight(1f), style = style)
-                                    InsightsText(counts[index], style = countStyle)
+                                    InsightsText(labels[index], Modifier.weight(1f), style = style, color = rowTextColor)
+                                    InsightsText(counts[index], style = countStyle, color = rowTextColor)
                                 }
                                 ActivityBar(fraction, Modifier.fillMaxWidth())
                             }
@@ -134,7 +137,8 @@ internal fun RecordedActivityChart(report: PersonalInsights, @StringRes reflecti
 internal fun ActivityBar(fraction: Float, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val width by animateFloatAsState(fraction, label = "Recorded completion bar")
-    Box(modifier.height(7.dp).clip(RoundedCornerShape(4.dp)).background(colors.surfaceVariant)) {
+    val trackColor = if (fraction <= 0f) colors.surfaceVariant.copy(alpha = 0.42f) else colors.surfaceVariant
+    Box(modifier.height(7.dp).clip(RoundedCornerShape(4.dp)).background(trackColor)) {
         Box(Modifier.fillMaxWidth(width).fillMaxHeight().background(colors.primary))
     }
 }

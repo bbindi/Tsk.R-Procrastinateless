@@ -2,6 +2,7 @@ package com.brixavier.tskr.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -10,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -61,6 +63,32 @@ private val LightColorScheme = lightColorScheme(
 )
 
 /**
+ * Subtly moderates dark-mode surface, background, and outline saturation from dynamic
+ * Material You schemes so colors stay cohesive on both standard devices and high-saturation
+ * custom ROMs without stripping out dynamic color personality.
+ */
+private fun ColorScheme.softenDarkSurfaces(): ColorScheme {
+    val neutralSlate = Color(0xFF121316)
+    val neutralElevated = Color(0xFF1E2025)
+    val neutralOutline = Color(0xFF474A52)
+    val neutralOutlineVariant = Color(0xFF2E3138)
+    return copy(
+        background = lerp(background, neutralSlate, 0.28f),
+        surface = lerp(surface, neutralSlate, 0.28f),
+        surfaceDim = lerp(surfaceDim, neutralSlate, 0.28f),
+        surfaceBright = lerp(surfaceBright, neutralElevated, 0.25f),
+        surfaceContainerLowest = lerp(surfaceContainerLowest, neutralSlate, 0.30f),
+        surfaceContainerLow = lerp(surfaceContainerLow, neutralSlate, 0.26f),
+        surfaceContainer = lerp(surfaceContainer, neutralElevated, 0.26f),
+        surfaceContainerHigh = lerp(surfaceContainerHigh, neutralElevated, 0.28f),
+        surfaceContainerHighest = lerp(surfaceContainerHighest, neutralElevated, 0.28f),
+        surfaceVariant = lerp(surfaceVariant, neutralElevated, 0.28f),
+        outline = lerp(outline, neutralOutline, 0.25f),
+        outlineVariant = lerp(outlineVariant, neutralOutlineVariant, 0.30f)
+    )
+}
+
+/**
  * Custom Material 3 Theme for the Reminder App.
  * Supports Light, Dark, and System Theme modes with Material You dynamic colors on Android 12+.
  */
@@ -73,7 +101,8 @@ fun ReminderAppTheme(
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (darkTheme) dynamicDarkColorScheme(context).softenDarkSurfaces()
+            else dynamicLightColorScheme(context)
         }
         darkTheme -> DarkColorScheme
         else -> LightColorScheme

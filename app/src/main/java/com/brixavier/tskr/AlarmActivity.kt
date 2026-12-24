@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.CornerRounding
@@ -105,11 +106,11 @@ data class MissionModePalette(
 )
 
 @Composable
-fun rememberMissionModePalette(alarmStage: String, isCompleted: Boolean): MissionModePalette {
+fun rememberMissionModePalette(alarmStage: String, isCompleted: Boolean, isOverdue: Boolean = false): MissionModePalette {
     val isDark = isSystemInDarkTheme()
     val colorScheme = MaterialTheme.colorScheme
 
-    return remember(alarmStage, isCompleted, isDark, colorScheme) {
+    return remember(alarmStage, isCompleted, isOverdue, isDark, colorScheme) {
         if (isCompleted) {
             MissionModePalette(
                 background = if (isDark) Color(0xFF0D1F12) else Color(0xFFE8F5E9),
@@ -161,22 +162,47 @@ fun rememberMissionModePalette(alarmStage: String, isCompleted: Boolean): Missio
                     primaryButtonContainer = colorScheme.primary,
                     primaryButtonContent = colorScheme.onPrimary
                 )
-                else -> MissionModePalette( // DUE NOW
-                    background = if (isDark) Color(0xFF1A0A0A) else Color(0xFFFFF0F0),
-                    stageBadgeContainer = colorScheme.errorContainer,
-                    stageBadgeContent = colorScheme.onErrorContainer,
-                    layer1Color = colorScheme.error.copy(alpha = if (isDark) 0.18f else 0.15f),
-                    layer2Color = colorScheme.error.copy(alpha = if (isDark) 0.40f else 0.30f),
-                    layer3Color = if (isDark) StatusOverdueDark else colorScheme.errorContainer,
-                    heroText = if (isDark) Color.White else colorScheme.onErrorContainer,
-                    timePillContainer = Color.Black.copy(alpha = if (isDark) 0.25f else 0.12f),
-                    timePillText = if (isDark) Color.White else colorScheme.onErrorContainer,
-                    ambientOutline = colorScheme.error.copy(alpha = if (isDark) 0.15f else 0.25f),
-                    quoteCardContainer = colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.8f else 0.85f),
-                    quoteCardText = colorScheme.onSurfaceVariant,
-                    primaryButtonContainer = colorScheme.primary,
-                    primaryButtonContent = colorScheme.onPrimary
-                )
+                else -> if (isOverdue) {
+                    // Overdue / Snoozed & Overdue: softened crisp crimson
+                    val crimsonCore = if (isDark) Color(0xFFC43D47) else Color(0xFFFADBD8)
+                    val crimsonInk = if (isDark) Color.White else Color(0xFF7B1A22)
+                    MissionModePalette(
+                        background = if (isDark) Color(0xFF1A0C0E) else Color(0xFFFFF1F2),
+                        stageBadgeContainer = if (isDark) Color(0xFF4A1D22) else Color(0xFFFFDADE),
+                        stageBadgeContent = if (isDark) Color(0xFFFFCDD2) else Color(0xFF8C1D28),
+                        layer1Color = crimsonCore.copy(alpha = if (isDark) 0.18f else 0.22f),
+                        layer2Color = crimsonCore.copy(alpha = if (isDark) 0.36f else 0.42f),
+                        layer3Color = crimsonCore,
+                        heroText = crimsonInk,
+                        timePillContainer = Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
+                        timePillText = crimsonInk,
+                        ambientOutline = crimsonCore.copy(alpha = if (isDark) 0.18f else 0.28f),
+                        quoteCardContainer = colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.9f),
+                        quoteCardText = colorScheme.onSurfaceVariant,
+                        primaryButtonContainer = colorScheme.primary,
+                        primaryButtonContent = colorScheme.onPrimary
+                    )
+                } else {
+                    // Due Now (active, not overdue): calm, vibrant Amber/Orange urgency tone
+                    val amberCore = if (isDark) Color(0xFFD47A14) else Color(0xFFFFE0B2)
+                    val amberInk = if (isDark) Color.White else Color(0xFF4E2A00)
+                    MissionModePalette(
+                        background = if (isDark) Color(0xFF17120A) else Color(0xFFFFF7EB),
+                        stageBadgeContainer = if (isDark) Color(0xFF3E290A) else Color(0xFFFFE8C2),
+                        stageBadgeContent = if (isDark) Color(0xFFFFD699) else Color(0xFF6B3A00),
+                        layer1Color = amberCore.copy(alpha = if (isDark) 0.16f else 0.22f),
+                        layer2Color = amberCore.copy(alpha = if (isDark) 0.34f else 0.40f),
+                        layer3Color = amberCore,
+                        heroText = amberInk,
+                        timePillContainer = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+                        timePillText = amberInk,
+                        ambientOutline = amberCore.copy(alpha = if (isDark) 0.16f else 0.28f),
+                        quoteCardContainer = colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.9f),
+                        quoteCardText = colorScheme.onSurfaceVariant,
+                        primaryButtonContainer = colorScheme.primary,
+                        primaryButtonContent = colorScheme.onPrimary
+                    )
+                }
             }
         }
     }
@@ -559,10 +585,10 @@ fun OrganicTaskHeroContainer(
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Layer 1: Full-Bleed Outer Ambient Wave Cookie (520.dp, Clockwise 36s)
+        // Layer 1: Full-Bleed Outer Ambient Wave Cookie (530.dp, Clockwise 36s)
         Box(
             modifier = Modifier
-                .size(520.dp)
+                .size(530.dp)
                 .rotate(layer1Angle)
                 .drawBehind {
                     val path = Cookie9Polygon.toPath().asComposePath()
@@ -578,10 +604,10 @@ fun OrganicTaskHeroContainer(
                 }
         )
 
-        // Layer 2: Middle Swirling Cookie (440.dp, Counter-clockwise 22s)
+        // Layer 2: Middle Swirling Cookie (450.dp, Counter-clockwise 22s)
         Box(
             modifier = Modifier
-                .size(440.dp)
+                .size(450.dp)
                 .rotate(layer2Angle)
                 .drawBehind {
                     val path = Cookie7Polygon.toPath().asComposePath()
@@ -597,10 +623,10 @@ fun OrganicTaskHeroContainer(
                 }
         )
 
-        // Layer 3: Hero Core Cookie (360.dp, Slow Clockwise 55s)
+        // Layer 3: Hero Core Cookie (380.dp, Slow Clockwise 55s)
         Box(
             modifier = Modifier
-                .size(360.dp)
+                .size(380.dp)
                 .rotate(layer3Angle)
                 .drawBehind {
                     val path = Cookie9Polygon.toPath().asComposePath()
@@ -616,11 +642,11 @@ fun OrganicTaskHeroContainer(
                 }
         )
 
-        // Foreground Content Box (Transparent, high-contrast text anchor)
+        // Foreground Content Box (strictly inside the scalloped valleys for overflow safety)
         Box(
             modifier = Modifier
-                .size(340.dp)
-                .padding(horizontal = 32.dp, vertical = 20.dp),
+                .size(258.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             contentAlignment = Alignment.Center
         ) {
             content()
@@ -644,7 +670,24 @@ fun AlarmScreen(
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = rememberMissionModePalette(alarmStage = alarmStage, isCompleted = isCompleted)
+    val displayDate = occurrence?.date ?: reminder?.date ?: ""
+    val displayTime = occurrence?.time ?: reminder?.time ?: ""
+    val isOverdue = remember(displayDate, displayTime, occurrence?.snoozeCount, isCompleted) {
+        if (isCompleted || displayDate.isBlank() || displayTime.isBlank()) {
+            false
+        } else {
+            runCatching {
+                val scheduledDt = LocalDateTime.parse(
+                    "$displayDate $displayTime",
+                    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                )
+                val nowLocal = LocalDateTime.now()
+                nowLocal.isAfter(scheduledDt.plusMinutes(1)) ||
+                    ((occurrence?.snoozeCount ?: 0) > 0 && nowLocal.isAfter(scheduledDt))
+            }.getOrDefault(false)
+        }
+    }
+    val palette = rememberMissionModePalette(alarmStage = alarmStage, isCompleted = isCompleted, isOverdue = isOverdue)
     val context = LocalContext.current
     val isReducedMotion = remember(context) {
         try {
@@ -832,18 +875,25 @@ fun AlarmScreen(
                             )
                         }
 
+                        val (titleStyle, titleLineHeight) = when {
+                            title.length <= 14 -> MaterialTheme.typography.headlineLarge to 38.sp
+                            title.length <= 28 -> MaterialTheme.typography.headlineSmall to 30.sp
+                            title.length <= 48 -> MaterialTheme.typography.titleLarge to 26.sp
+                            else -> MaterialTheme.typography.titleMedium to 22.sp
+                        }
+
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.displayMedium,
+                            style = titleStyle,
                             fontWeight = FontWeight.Black,
                             color = palette.heroText,
                             textAlign = TextAlign.Center,
-                            lineHeight = 48.sp
+                            lineHeight = titleLineHeight,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         // Scheduled Time / Relative Span
-                        val displayDate = occurrence?.date ?: reminder?.date ?: ""
-                        val displayTime = occurrence?.time ?: reminder?.time ?: ""
                         if (displayDate.isNotBlank() && displayTime.isNotBlank() && !isCompleted) {
                             Surface(
                                 color = palette.timePillContainer,
@@ -851,10 +901,12 @@ fun AlarmScreen(
                             ) {
                                 Text(
                                     text = "⏰ ${getRelativeTimeSpan(displayDate, displayTime)}",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = palette.timePillText,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                                    fontWeight = FontWeight.Bold
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -932,12 +984,22 @@ fun AlarmScreen(
                 }
 
                 if (alarmStage == ReminderScheduler.STAGE_DUE_NOW && !isCompleted) {
+                    val secondaryContainer = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                    val secondaryBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     if (onStartActivity != null) {
                         OutlinedButton(
                             onClick = onStartActivity,
                             enabled = !isCompleting,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        ) { Text("Start Task") }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = secondaryBorder
+                        ) {
+                            Text("Start Task", fontWeight = FontWeight.Bold)
+                        }
                     }
                     OutlinedButton(
                         onClick = onSnooze,
@@ -946,11 +1008,14 @@ fun AlarmScreen(
                             .fillMaxWidth()
                             .height(56.dp),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = secondaryBorder
                     ) {
                         Text(
                             text = snoozeLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -844,7 +844,7 @@ class MainActivity : ComponentActivity() {
                                             state = state,
                                             personalityEngine = personalityEngine,
                                             unscheduledTasks = unscheduled,
-                                            insightsContent = { showBack, onBack ->
+                                            insightsContent = { showBack, onBack, onSubDestinationChanged ->
                                                 val database = remember { ReminderDatabase.getDatabase(applicationContext) }
                                                 val insightsChanges = remember(database) {
                                                     merge(
@@ -860,6 +860,7 @@ class MainActivity : ComponentActivity() {
                                                     changes = insightsChanges,
                                                     loadReport = { period -> database.readPersonalInsights(period) },
                                                     showBack = showBack,
+                                                    onSubDestinationChanged = onSubDestinationChanged,
                                                     onBack = onBack
                                                 )
                                             },

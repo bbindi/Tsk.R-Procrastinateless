@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,10 +115,30 @@ internal fun WorkPeriodEditor(
     val reminderSummary = if (remindersNeedAttention) "$count · ${stringResource(R.string.editor_reminders_attention)}"
         else count
 
-    Card(Modifier.fillMaxWidth().bringIntoViewRequester(rangeTarget)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScheduleChoice(listOf("Date only", "Date & time"), if (draft.timed) 1 else 0) {
-                update(draft.switchRangeType(it == 1))
+    Card(
+        Modifier.fillMaxWidth().bringIntoViewRequester(rangeTarget),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Include specific times", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (draft.timed) "Date & time range" else "Date only (all day)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = draft.timed,
+                    onCheckedChange = { update(draft.switchRangeType(it)) },
+                    modifier = Modifier.semantics { contentDescription = "Include specific times" }
+                )
             }
             val startDate: @Composable (Modifier) -> Unit = {
                 DateField("Start date", draft.startDate, modifier = it) { date -> update(draft.copy(startDate = date)) }
@@ -159,38 +182,51 @@ internal fun WorkPeriodEditor(
             val start = WorkPeriodReminderPurpose.START
             val checkIn = WorkPeriodReminderPurpose.CHECK_IN
             val end = WorkPeriodReminderPurpose.END
-            Text(stringResource(R.string.editor_period_notification_context), style = MaterialTheme.typography.bodySmall)
 
-            ReminderToggle("Start reminder", draft.startEnabled) { update(draft.copy(startEnabled = it)) }
-            if (draft.startEnabled) {
-                Text(localDateLabel(draft.startDate), if (draft.timed) reviewTarget(start) else Modifier, style = MaterialTheme.typography.bodySmall)
-                if (!draft.timed) {
-                    TimeField("Start notification time", draft.startReminder, reviewTarget(start).fillMaxWidth()) { update(draft.copy(startReminder = it)) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReminderToggle("Start reminder", draft.startEnabled) { update(draft.copy(startEnabled = it)) }
+                    if (draft.startEnabled) {
+                        Text(localDateLabel(draft.startDate), if (draft.timed) reviewTarget(start) else Modifier, style = MaterialTheme.typography.bodySmall)
+                        if (!draft.timed) {
+                            TimeField("Start notification time", draft.startReminder, reviewTarget(start).fillMaxWidth()) { update(draft.copy(startReminder = it)) }
+                        }
+                        ReminderFieldValidation(start, missing, issue)
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    ReminderToggle("Progress check-in", draft.checkInEnabled) { update(draft.copy(checkInEnabled = it)) }
+                    if (draft.checkInEnabled) {
+                        PeriodFieldRow(
+                            { DateField("Check-in date", draft.checkInDate, draft.startDate, if (draft.checkInDate == null) it.then(reviewTarget(checkIn)) else it) { date ->
+                                update(draft.copy(checkInDate = date))
+                            } },
+                            { TimeField("Check-in notification time", draft.checkInTime, if (draft.checkInDate == null) it else it.then(reviewTarget(checkIn))) { time ->
+                                update(draft.copy(checkInTime = time))
+                            } }
+                        )
+                        ReminderFieldValidation(checkIn, missing, issue)
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    ReminderToggle("End reminder", draft.endEnabled) { update(draft.copy(endEnabled = it)) }
+                    if (draft.endEnabled) {
+                        Text(localDateLabel(draft.endDate), if (draft.timed) reviewTarget(end) else Modifier, style = MaterialTheme.typography.bodySmall)
+                        if (!draft.timed) {
+                            TimeField("End notification time", draft.endReminder, reviewTarget(end).fillMaxWidth()) { update(draft.copy(endReminder = it)) }
+                        }
+                        ReminderFieldValidation(end, missing, issue)
+                    }
                 }
-                ReminderFieldValidation(start, missing, issue)
-            }
-
-            ReminderToggle("Progress check-in", draft.checkInEnabled) { update(draft.copy(checkInEnabled = it)) }
-            if (draft.checkInEnabled) {
-                PeriodFieldRow(
-                    { DateField("Check-in date", draft.checkInDate, draft.startDate, if (draft.checkInDate == null) it.then(reviewTarget(checkIn)) else it) { date ->
-                        update(draft.copy(checkInDate = date))
-                    } },
-                    { TimeField("Check-in notification time", draft.checkInTime, if (draft.checkInDate == null) it else it.then(reviewTarget(checkIn))) { time ->
-                        update(draft.copy(checkInTime = time))
-                    } }
-                )
-                ReminderFieldValidation(checkIn, missing, issue)
-            }
-
-            ReminderToggle("End reminder", draft.endEnabled) { update(draft.copy(endEnabled = it)) }
-            if (draft.endEnabled) {
-                Text(localDateLabel(draft.endDate), if (draft.timed) reviewTarget(end) else Modifier, style = MaterialTheme.typography.bodySmall)
-                if (!draft.timed) {
-                    TimeField("End notification time", draft.endReminder, reviewTarget(end).fillMaxWidth()) { update(draft.copy(endReminder = it)) }
-                    Text("Your Work Period remains active throughout its final day.", style = MaterialTheme.typography.bodySmall)
-                }
-                ReminderFieldValidation(end, missing, issue)
             }
             if (issue?.reminder == true && issue.reminderPurpose == null) {
                 EditorValidation(stringResource(issue.message))

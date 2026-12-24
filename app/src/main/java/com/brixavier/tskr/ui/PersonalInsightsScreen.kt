@@ -96,11 +96,15 @@ internal fun PersonalInsightsScreen(
     changes: Flow<Unit>,
     loadReport: suspend (InsightsPeriod) -> PersonalInsights,
     showBack: Boolean = true,
+    onSubDestinationChanged: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     var period by rememberSaveable { mutableStateOf(InsightsPeriod.THIS_WEEK) }
     var retry by remember { mutableIntStateOf(0) }
     var destination by rememberSaveable { mutableStateOf(InsightsDestination.BASIC) }
+    LaunchedEffect(destination) {
+        onSubDestinationChanged(destination != InsightsDestination.BASIC)
+    }
     val basicScroll = rememberLazyListState()
     val hasBack = showBack || destination != InsightsDestination.BASIC
     val goBack = {

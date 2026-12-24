@@ -7,14 +7,14 @@ import org.junit.Test
 class VersionAndReleaseConfigTest {
 
     @Test
-    fun testVersionName_isTwoTwoZero() {
-        assertEquals("2.2.0", BuildConfig.VERSION_NAME)
+    fun testVersionName_isThreeZeroZero() {
+        assertEquals("3.0.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
-    fun testVersionCode_isThirteenForRelease() {
-        assertTrue(BuildConfig.VERSION_CODE >= 13)
-        assertEquals(13, BuildConfig.VERSION_CODE)
+    fun testVersionCode_isFourteenForRelease() {
+        assertTrue(BuildConfig.VERSION_CODE >= 14)
+        assertEquals(14, BuildConfig.VERSION_CODE)
     }
 
     @Test

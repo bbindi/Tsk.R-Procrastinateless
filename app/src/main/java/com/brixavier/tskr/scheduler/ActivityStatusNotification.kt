@@ -244,10 +244,17 @@ internal object ActivityStatusNotification {
             hasPermission = {
                 context.checkSelfPermission(Manifest.permission.POST_PROMOTED_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             },
-            canPostPromoted = { runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false) }
+            canPostPromoted = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+                } else {
+                    false
+                }
+            }
         )
         val candidate = builder.setRequestPromotedOngoing(eligibleToRequest).build()
         val requestPromotion = eligibleToRequest &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
             runCatching { candidate.hasPromotableCharacteristics() }.getOrDefault(false)
         if (previous?.matches(presentation, requestPromotion) == true) return
 

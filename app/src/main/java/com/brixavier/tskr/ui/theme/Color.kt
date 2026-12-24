@@ -19,9 +19,17 @@ val StatusUpcomingDark = Color(0xFFFFB74D)
 val StatusCompletedLight = Color(0xFF2E7D32)
 val StatusCompletedDark = Color(0xFF69F0AE)
 
+// Semantic Important Priority Badge Colors (crimson/coral tonal urgency, harmonized for dark & light)
+val ImportantBadgeContentLight = Color(0xFFB71C1C)
+val ImportantBadgeContentDark = Color(0xFFFF8A80)
+
 fun getStatusOverdueColor(isDark: Boolean): Color = if (isDark) StatusOverdueDark else StatusOverdueLight
 fun getStatusUpcomingColor(isDark: Boolean): Color = if (isDark) StatusUpcomingDark else StatusUpcomingLight
 fun getStatusCompletedColor(isDark: Boolean): Color = if (isDark) StatusCompletedDark else StatusCompletedLight
+fun getImportantBadgeContainerColor(isDark: Boolean): Color =
+    getStatusOverdueColor(isDark).copy(alpha = if (isDark) 0.18f else 0.12f)
+fun getImportantBadgeContentColor(isDark: Boolean): Color =
+    if (isDark) ImportantBadgeContentDark else ImportantBadgeContentLight
 
 // Theme Colors - Dark
 val DarkPrimary = PrimaryBlue

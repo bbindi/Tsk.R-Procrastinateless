@@ -12,6 +12,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
@@ -123,12 +138,31 @@ internal fun OccurrenceScheduleControls(
 
     if (!task.isPending() || (workPeriod && !openFromAlert)) return
 
-    if (!workPeriod) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { open(ScheduleDialog.SNOOZE) }) { Text("Snooze") }
-        OutlinedButton(onClick = {
-            val scheduled = runCatching { LocalDateTime.parse("${task.date}T${task.time}") }.getOrNull()
-            open(ScheduleDialog.MOVE, scheduled?.takeIf { it.isAfter(LocalDateTime.now()) } ?: LocalDateTime.now().plusHours(1))
-        }) { Text("Reschedule") }
+    if (!workPeriod) Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(
+            onClick = { open(ScheduleDialog.SNOOZE) },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.Snooze, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Snooze", maxLines = 1)
+        }
+        OutlinedButton(
+            onClick = {
+                val scheduled = runCatching { LocalDateTime.parse("${task.date}T${task.time}") }.getOrNull()
+                open(ScheduleDialog.MOVE, scheduled?.takeIf { it.isAfter(LocalDateTime.now()) } ?: LocalDateTime.now().plusHours(1))
+            },
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.EventRepeat, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Reschedule", maxLines = 1)
+        }
     }
 
     val current = dialog ?: return
@@ -152,8 +186,36 @@ internal fun OccurrenceScheduleControls(
             ) {
                 when (current) {
                     ScheduleDialog.OPTIONS -> {
-                        OutlinedButton(onClick = { open(ScheduleDialog.SNOOZE) }) { Text("Snooze reminder") }
-                        OutlinedButton(onClick = { open(ScheduleDialog.MOVE) }) { Text("Reschedule this occurrence") }
+                        Surface(
+                            onClick = { open(ScheduleDialog.SNOOZE) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Default.Snooze, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text("Snooze reminder", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        Surface(
+                            onClick = { open(ScheduleDialog.MOVE) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Default.EventRepeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text("Reschedule this occurrence", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            }
+                        }
                     }
                     ScheduleDialog.SNOOZE -> {
                         Text(if (workPeriod) "Snoozing delays this reminder without changing your Work Period."
@@ -190,8 +252,44 @@ internal fun OccurrenceScheduleControls(
                         Text(if (move && task.isRecurring()) "Only this occurrence moves. The series keeps its schedule."
                             else if (move) "The scheduled date and time will change."
                             else "Only the reminder will move.")
-                        OutlinedButton(enabled = !busy, onClick = { pickDate = true }) { Text("Date: $formattedDate") }
-                        OutlinedButton(enabled = !busy, onClick = { pickTime = true }) { Text("Time: $formattedTime") }
+                        Surface(
+                            onClick = { if (!busy) pickDate = true },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Date", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formattedDate, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                        Surface(
+                            onClick = { if (!busy) pickTime = true },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formattedTime, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
                     }
                 }
                 error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.theme.AppThemeMode
 import com.brixavier.tskr.widget.TskRWidgetReceiver
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsPage(
     isExactAlarmAllowed: Boolean,
@@ -60,7 +63,8 @@ fun SettingsPage(
     onRateApp: () -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onOpenBackup: (() -> Unit)? = null,
-    bottomClearance: androidx.compose.ui.unit.Dp = 100.dp
+    onBack: (() -> Unit)? = null,
+    bottomClearance: androidx.compose.ui.unit.Dp = 24.dp
 ) {
     val context = LocalContext.current
 
@@ -68,17 +72,36 @@ fun SettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance)
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = bottomClearance)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp).offset(x = (-12).dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                ),
+                modifier = if (onBack != null) Modifier.offset(x = (-12).dp) else Modifier
             )
-        )
+        }
 
         if (onOpenBackup != null) {
             Card(
@@ -211,13 +234,13 @@ fun SettingsPage(
 
                         IconButton(
                             onClick = { isWidgetInfoExpanded = !isWidgetInfoExpanded },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                imageVector = if (isWidgetInfoExpanded) Icons.Default.ExpandLess else Icons.Default.Info,
+                                imageVector = if (isWidgetInfoExpanded) Icons.Default.ExpandLess else Icons.Outlined.Info,
                                 contentDescription = "Details",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -400,8 +423,12 @@ fun SettingsPage(
                     .fillMaxWidth()
                     .clickable { onOpenWhatsNew() },
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                 ),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -635,13 +662,13 @@ fun SettingRow(
 
             IconButton(
                 onClick = { isExpanded = !isExpanded },
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.Info,
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Outlined.Info,
                     contentDescription = "Details",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

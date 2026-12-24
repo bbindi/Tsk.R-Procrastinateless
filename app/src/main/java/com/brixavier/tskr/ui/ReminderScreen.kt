@@ -79,6 +79,7 @@ import com.brixavier.tskr.ad.NativeAdCard
 import com.brixavier.tskr.ad.NativeAdEligibility
 import com.brixavier.tskr.ui.TskRPlanIcons
 import com.brixavier.tskr.ui.PlanColorResolver
+import androidx.compose.ui.graphics.luminance
 import com.brixavier.tskr.ui.theme.TskRMotion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.KeyboardOptions
@@ -667,29 +668,35 @@ internal fun MonthViewGrid(
     val capacity = calendarLaneCapacity(rows.size)
     val layout = remember(weeks, periods, capacity) { layoutCalendarPeriods(weeks, periods, capacity) }
 
-    Column(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        // Weekday Headers Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            weekdays.forEach { dayName ->
-                Text(
-                    text = dayName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
+            // Weekday Headers Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceAround
+            ) {
+                weekdays.forEach { dayName ->
+                    Text(
+                        text = dayName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-        }
 
-        rows.forEachIndexed { index, week ->
-            HybridCalendarWeek(week, selectedDate, ordinaryTasks, layout[index],
-                onDateSelected, onOverflowSelected, onOpenOccurrence, weekMode)
+            rows.forEachIndexed { index, week ->
+                HybridCalendarWeek(week, selectedDate, ordinaryTasks, layout[index],
+                    onDateSelected, onOverflowSelected, onOpenOccurrence, weekMode)
+            }
         }
     }
 }
@@ -919,7 +926,11 @@ fun CalendarPage(
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             val previous = when (viewMode) {
                 CalendarViewMode.MONTH -> R.string.calendar_previous_month
                 CalendarViewMode.WEEK -> R.string.calendar_previous_week
@@ -930,20 +941,32 @@ fun CalendarPage(
                 CalendarViewMode.WEEK -> R.string.calendar_next_week
                 CalendarViewMode.DAY -> R.string.calendar_next_day
             }
-            IconButton(onClick = { moveDate(-1) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(previous))
-            }
-            if (rangeTitle != null) {
+            val navTitle = rangeTitle ?: selectedDate.format(agendaDateFormat)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { moveDate(-1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(previous))
+                }
                 Text(
-                    rangeTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    navTitle,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            } else {
-                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { moveDate(1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(next))
+                }
             }
-            FilledTonalButton(onClick = { selectedDate = today }) { Text(stringResource(R.string.task_today)) }
-            IconButton(onClick = { moveDate(1) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(next))
+            FilledTonalButton(
+                onClick = { selectedDate = today },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+            ) {
+                Text(stringResource(R.string.task_today))
             }
         }
 
@@ -1006,7 +1029,7 @@ fun ReminderScreen(
     onOpenLibraryTask: (String) -> Unit,
     onTaskFilterSelected: (TaskFilter) -> Unit = {},
     onQuickCapture: (() -> Unit)? = null,
-    insightsContent: (@Composable (showBack: Boolean, onBack: () -> Unit) -> Unit)? = null,
+    insightsContent: (@Composable (showBack: Boolean, onBack: () -> Unit, onSubDestinationChanged: (Boolean) -> Unit) -> Unit)? = null,
     onOpenBackup: (() -> Unit)? = null,
     initialShowBottomSheet: Boolean = false,
     preselectedPlanId: String? = null,
@@ -1071,6 +1094,9 @@ fun ReminderScreen(
 
     var currentScreen by rememberSaveable(initialScreen) { mutableStateOf(initialScreen) }
     var insightsFromHomeShortcut by rememberSaveable { mutableStateOf(false) }
+    var isInsightsSubScreen by rememberSaveable { mutableStateOf(false) }
+    val showFloatingNav = currentScreen != Screen.Settings &&
+        !(currentScreen == Screen.Insights && isInsightsSubScreen)
     val unscheduledCount = unscheduledTasks.size
     val unscheduledOccurrences = remember(unscheduledTasks) {
         unscheduledTasks.associate { it.taskId to it.occurrenceId }
@@ -1239,7 +1265,7 @@ fun ReminderScreen(
                                         },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text("See All")
+                                        Text("View all")
                                     }
                                 }
 
@@ -1328,7 +1354,7 @@ fun ReminderScreen(
                                         onClick = { openScreen(Screen.Plans) },
                                         contentPadding = PaddingValues(0.dp)
                                     ) {
-                                        Text("See All")
+                                        Text("View all")
                                     }
                                 }
 
@@ -1480,8 +1506,13 @@ fun ReminderScreen(
                         calendarDate = calendarDate, calendarMode = calendarMode, calendarScroll = calendarScroll)
                 }
                 Screen.Insights -> {
-                    Box(Modifier.fillMaxSize().padding(bottom = floatingControlsHeight)) {
-                        insightsContent?.invoke(insightsFromHomeShortcut) { openScreen(Screen.Home) }
+                    val insightsBottomPadding = if (showFloatingNav) floatingControlsHeight else 0.dp
+                    Box(Modifier.fillMaxSize().padding(bottom = insightsBottomPadding)) {
+                        insightsContent?.invoke(
+                            insightsFromHomeShortcut,
+                            { openScreen(Screen.Home) },
+                            { isSub -> isInsightsSubScreen = isSub }
+                        )
                     }
                 }
                 Screen.Settings -> {
@@ -1501,26 +1532,29 @@ fun ReminderScreen(
                         onRateApp = onRateApp,
                         onThemeModeChange = onThemeModeChange,
                         onOpenBackup = onOpenBackup,
-                        bottomClearance = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                        onBack = { openScreen(Screen.Home) },
+                        bottomClearance = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
                     )
                 }
             }
             }
 
-            PrimaryNavigation(
-                selected = currentScreen,
-                showInsights = insightsContent != null,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = floatingControlsBottomMargin, start = 10.dp, end = 10.dp),
-                onMeasured = { floatingControlsHeightPx = it },
-                onSelect = { screen ->
-                    if (screen != currentScreen) {
-                        if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
-                    }
-                    openScreen(screen)
-                },
-                onCreate = { showCreateMenu = true }
-            )
+            if (showFloatingNav) {
+                PrimaryNavigation(
+                    selected = currentScreen,
+                    showInsights = insightsContent != null,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        .padding(bottom = floatingControlsBottomMargin, start = 10.dp, end = 10.dp),
+                    onMeasured = { floatingControlsHeightPx = it },
+                    onSelect = { screen ->
+                        if (screen != currentScreen) {
+                            if (screen == Screen.Tasks) onTaskFilterSelected(TaskFilter.ALL)
+                        }
+                        openScreen(screen)
+                    },
+                    onCreate = { showCreateMenu = true }
+                )
+            }
 
             if (showCreateMenu) {
                 ModalBottomSheet(
@@ -1717,9 +1751,9 @@ fun ReminderCard(
     }
 
     val targetContainerColor = if (isCompleted) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        MaterialTheme.colorScheme.surfaceContainerLowest
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val animatedContainerColor by animateColorAsState(
         targetValue = targetContainerColor,
@@ -1742,7 +1776,7 @@ fun ReminderCard(
             containerColor = animatedContainerColor
         ),
         border = if (reminder.isActive) {
-            BorderStroke(1.dp, statusColor.copy(alpha = 0.25f))
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         } else {
             null
         }
@@ -2417,11 +2451,12 @@ fun AddReminderBottomSheet(
                     Text(stringResource(R.string.editor_priority), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val colors = MaterialTheme.colorScheme
+                        val isDarkPriority = colors.surface.luminance() < 0.5f
                         listOf(Reminder.PRIORITY_NORMAL, Reminder.PRIORITY_IMPORTANT).forEach { option ->
                             val important = option == Reminder.PRIORITY_IMPORTANT
                             val selected = priority == option
-                            val selectionColor = if (important) colors.tertiaryContainer else colors.primaryContainer
-                            val selectionInk = if (important) colors.onTertiaryContainer else colors.onPrimaryContainer
+                            val selectionColor = if (important) getImportantBadgeContainerColor(isDarkPriority) else colors.primaryContainer
+                            val selectionInk = if (important) getImportantBadgeContentColor(isDarkPriority) else colors.onPrimaryContainer
                             Surface(
                                 modifier = Modifier.weight(1f).selectable(
                                     selected = selected,
@@ -3233,26 +3268,40 @@ fun AddPlanBottomSheet(
                     if (!message.isNullOrBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("What are you trying to accomplish?") },
                     placeholder = { Text("e.g. Launch My App") },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
                     minLines = 2,
                     maxLines = 4,
                     supportingText = if (name.isBlank()) {
                         { Text(stringResource(R.string.editor_plan_name_required)) }
-                    } else null
+                    } else null,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    )
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Description (Optional)") },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
                     minLines = 2,
-                    maxLines = 5
+                    maxLines = 5,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    )
                 )
 
                 // Category & Color Identity Summary Row
@@ -3262,15 +3311,22 @@ fun AddPlanBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Category Chip
-                    OutlinedButton(
+                    Surface(
                         onClick = { showCategoryPicker = true },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        val iconVector = TskRPlanIcons.getIcon(category)
-                        Icon(imageVector = iconVector, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(category.displayName, style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            val iconVector = TskRPlanIcons.getIcon(category)
+                            Icon(imageVector = iconVector, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(category.displayName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
 
                     // Color Chip
@@ -3281,30 +3337,50 @@ fun AddPlanBottomSheet(
                     }
                     val resolvedColor = PlanColorResolver.resolve(effectiveColor, isDark)
 
-                    OutlinedButton(
+                    Surface(
                         onClick = { showColorPicker = true },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(resolvedColor)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(effectiveColor.displayName, style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(resolvedColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(effectiveColor.displayName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
 
-                OutlinedButton(
+                Surface(
                     onClick = { showDatePicker = true },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (deadline.isBlank()) "Set Optional Deadline" else "Deadline: ${formatPlanDeadline(deadline, LocalConfiguration.current.locales[0])}", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (deadline.isBlank()) "Set Optional Deadline" else "Deadline: ${formatPlanDeadline(deadline, LocalConfiguration.current.locales[0])}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

@@ -12,6 +12,8 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.luminance
+import com.brixavier.tskr.ui.theme.getStatusOverdueColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,13 +66,14 @@ internal fun HybridCalendarWeek(
     val hidden = dates.map(week::hiddenCount)
     val lanes = (week.visible.maxOfOrNull { it.lane } ?: -1) + 1
     val laneHeight = if (weekMode) 48.dp else 7.dp
+    val barTopGap = if (weekMode || lanes == 0) 0.dp else 3.dp
     val overflowAction = stringResource(R.string.calendar_show_more)
     val overflowDateFormat = insightsDateFormatter("MMMEd")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cellWidth = maxWidth / days.size
         val separateOverflow = weekMode && cellWidth < 48.dp
         val overflowHeight = if (weekMode && !separateOverflow) 48.dp else compactOverflow
-        val rowHeight = dateHeight + laneHeight * lanes + (if (hidden.any { it > 0 }) overflowHeight else 0.dp)
+        val rowHeight = dateHeight + barTopGap + laneHeight * lanes + (if (hidden.any { it > 0 }) overflowHeight else 0.dp)
         Column {
             Box(Modifier.fillMaxWidth().height(rowHeight)) {
                 runs.forEach { range ->
@@ -78,7 +81,7 @@ internal fun HybridCalendarWeek(
                         Modifier.offset(x = cellWidth * range.first + 2.dp)
                             .width(cellWidth * (range.last - range.first + 1) - 4.dp)
                             .fillMaxHeight().testTag("calendar-range-background")
-                            .background(colors.primary.copy(alpha = 0.14f), RoundedCornerShape(11.dp))
+                            .background(colors.primary.copy(alpha = 0.07f), RoundedCornerShape(11.dp))
                     )
                 }
                 Row(Modifier.fillMaxWidth()) {
@@ -122,10 +125,11 @@ internal fun HybridCalendarWeek(
                                     maxLines = 1
                                 )
                                 if (tasks.isNotEmpty()) {
+                                    val isDark = colors.surface.luminance() < 0.5f
                                     val dotColor = when {
                                         selectedDateCell -> colors.onPrimary
                                         tasks.any { it.isOverdue } -> colors.error
-                                        tasks.any { it.isImportant() } -> colors.tertiary
+                                        tasks.any { it.isImportant() } -> getStatusOverdueColor(isDark)
                                         else -> colors.primary
                                     }
                                     Row(Modifier.testTag("calendar-ordinary-dots"), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -156,7 +160,7 @@ internal fun HybridCalendarWeek(
                         val shape = RoundedCornerShape(leading, trailing, trailing, leading)
                         val accent = periodAccent(segment.period)
                         Box(
-                            Modifier.offset(x = cellWidth * start + 3.dp, y = dateHeight + laneHeight * segment.lane)
+                            Modifier.offset(x = cellWidth * start + 3.dp, y = dateHeight + barTopGap + laneHeight * segment.lane)
                                 .width(width).height(laneHeight)
                                 .testTag("calendar-period-indicator")
                                 .clearAndSetSemantics {
@@ -196,7 +200,7 @@ internal fun HybridCalendarWeek(
                 }
 
                 if (hidden.any { it > 0 }) {
-                    Row(Modifier.offset(y = dateHeight + laneHeight * lanes).fillMaxWidth().height(overflowHeight)) {
+                    Row(Modifier.offset(y = dateHeight + barTopGap + laneHeight * lanes).fillMaxWidth().height(overflowHeight)) {
                         dates.forEachIndexed { index, date ->
                             val count = hidden[index]
                             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -304,9 +308,10 @@ internal fun CalendarPointAgendaItem(
     toggle: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
     val accent = when {
         item.isOverdue -> colors.error
-        item.isImportant() -> colors.tertiary
+        item.isImportant() -> getStatusOverdueColor(isDark)
         else -> colors.secondary
     }
     val context = LocalContext.current

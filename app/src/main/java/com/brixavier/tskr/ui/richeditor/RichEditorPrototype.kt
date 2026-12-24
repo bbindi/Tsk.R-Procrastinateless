@@ -372,8 +372,8 @@ fun RichEditorToolbar(
                 onClick = { state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold)) },
                 modifier = Modifier.semantics { selected = isBoldActive },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isBoldActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    contentColor = if (isBoldActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isBoldActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (isBoldActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Icon(Icons.Default.FormatBold, contentDescription = "Bold")
@@ -384,8 +384,8 @@ fun RichEditorToolbar(
                 onClick = { state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic)) },
                 modifier = Modifier.semantics { selected = isItalicActive },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isItalicActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    contentColor = if (isItalicActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isItalicActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (isItalicActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Icon(Icons.Default.FormatItalic, contentDescription = "Italic")
@@ -403,8 +403,8 @@ fun RichEditorToolbar(
                 onClick = { state.toggleUnorderedList() },
                 modifier = Modifier.semantics { selected = isBulletActive },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isBulletActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    contentColor = if (isBulletActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isBulletActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (isBulletActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Icon(Icons.Default.FormatListBulleted, contentDescription = "Bullet List")
@@ -415,8 +415,8 @@ fun RichEditorToolbar(
                 onClick = { state.toggleOrderedList() },
                 modifier = Modifier.semantics { selected = isNumberedActive },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isNumberedActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    contentColor = if (isNumberedActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isNumberedActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (isNumberedActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Icon(Icons.Default.FormatListNumbered, contentDescription = "Numbered List")
@@ -443,8 +443,8 @@ fun RichEditorToolbar(
                 },
                 modifier = Modifier.semantics { selected = isLinkActive },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (isLinkActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    contentColor = if (isLinkActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = if (isLinkActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    contentColor = if (isLinkActive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             ) {
                 Icon(Icons.Default.Link, contentDescription = "Insert Link")

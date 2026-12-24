@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.luminance
+import com.brixavier.tskr.ui.theme.getImportantBadgeContainerColor
+import com.brixavier.tskr.ui.theme.getImportantBadgeContentColor
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -349,14 +352,22 @@ private fun TaskLibraryCard(
 @Composable
 internal fun TaskPriorityLabel(important: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = if (important) colors.tertiaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (important) colors.onTertiaryContainer else colors.onSurfaceVariant,
-        shape = RoundedCornerShape(8.dp)) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (important) Icon(Icons.Outlined.Flag, null, Modifier.size(14.dp))
-            Text(stringResource(if (important) R.string.task_important else R.string.task_normal),
-                style = MaterialTheme.typography.labelMedium)
+    val isDark = colors.surface.luminance() < 0.5f
+    Surface(
+        color = if (important) getImportantBadgeContainerColor(isDark) else colors.surfaceContainerHigh,
+        contentColor = if (important) getImportantBadgeContentColor(isDark) else colors.onSurfaceVariant,
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (important) Icon(Icons.Outlined.Flag, null, Modifier.size(12.dp))
+            Text(
+                stringResource(if (important) R.string.task_important else R.string.task_normal),
+                style = MaterialTheme.typography.labelSmall
+            )
         }
     }
 }

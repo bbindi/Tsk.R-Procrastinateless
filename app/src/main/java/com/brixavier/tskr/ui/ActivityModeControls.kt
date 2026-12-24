@@ -57,6 +57,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.ActivityLifecycle
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.FilledTonalButton
 import com.brixavier.tskr.model.ActivitySession
 import com.brixavier.tskr.model.ActivitySessionState
 import com.brixavier.tskr.model.ActivitySessionTime
@@ -151,10 +158,28 @@ fun ActivityModeControls(
                     TextButton(onClick = { openSession(active.id) }, modifier = Modifier.align(Alignment.End),
                         enabled = !busy) { Text("Manage activity") }
                 } else {
-                    OutlinedButton(onClick = { openSession(active.id) }, enabled = !busy) { Text("Manage activity") }
+                    FilledTonalButton(
+                        onClick = { openSession(active.id) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) {
+                        Text("Manage activity", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             } else if (task?.isPending() == true) {
-                OutlinedButton(onClick = { picker = true }, enabled = !busy) { Text("Start Task") }
+                FilledTonalButton(
+                    onClick = { picker = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Start Task", maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

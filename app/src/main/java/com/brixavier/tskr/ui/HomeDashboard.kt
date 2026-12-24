@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -276,12 +277,12 @@ internal fun PrimaryNavigation(selected: Screen, showInsights: Boolean, modifier
     ).filter { showInsights || it.first != Screen.Insights }
     BoxWithConstraints(modifier.fillMaxWidth().testTag("floating-navigation").onSizeChanged { onMeasured(it.height) },
         contentAlignment = Alignment.Center) {
-        val minimumPill = (items.size * 48 + 8).dp
+        val minimumPill = (items.size * 48 + 16).dp
         val adjacent = maxWidth >= minimumPill + 56.dp
         val fabSize = if (maxWidth >= minimumPill + 64.dp || !adjacent) 56.dp else 48.dp
         val gap = if (adjacent && maxWidth >= minimumPill + fabSize + 8.dp) 8.dp else 0.dp
-        val pillWidth = minOf(if (adjacent) maxWidth - fabSize - gap else maxWidth, (items.size * 56 + 18).dp)
-        val height = maxOf(62.dp, (42 + 16 * LocalDensity.current.fontScale).dp)
+        val pillWidth = minOf(if (adjacent) maxWidth - fabSize - gap else maxWidth, (items.size * 56 + 24).dp)
+        val height = maxOf(64.dp, (44 + 16 * LocalDensity.current.fontScale).dp)
         val pill: @Composable () -> Unit = {
             Surface(modifier = Modifier.width(pillWidth), shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 3.dp) {
@@ -290,31 +291,36 @@ internal fun PrimaryNavigation(selected: Screen, showInsights: Boolean, modifier
                 val desiredExtraWidth = (64f * fontScale - 48f).coerceAtLeast(16f)
                 val extraWidth = (pillWidth.value - minimumPill.value).coerceIn(0f, desiredExtraWidth)
                 val expansion = extraWidth / 48f
+                val activeIndicatorColor = lerp(
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    0.75f
+                )
                 Row(Modifier.then(if (scrolling) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
-                    .padding(horizontal = 4.dp).height(height).selectableGroup(),
+                    .padding(horizontal = 8.dp, vertical = 6.dp).height(height - 12.dp).selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically) {
                     items.forEach { (screen, icon, label) ->
                         val active = selected == screen
                         val weight by animateFloatAsState(if (active) 1f + expansion else 1f, label = "tab width")
                         val fade by animateFloatAsState(if (active) 1f else 0f, label = "tab label")
-                        val corner by animateFloatAsState(if (active) 20f else 28f, label = "tab corner")
+                        val corner by animateFloatAsState(if (active) 24f else 26f, label = "tab corner")
                         val surface by animateColorAsState(
-                            if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            if (active) activeIndicatorColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                             label = "tab surface")
                         val tint by animateColorAsState(
                             if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             label = "tab icon")
                         Box((if (scrolling) Modifier.width(56.dp) else Modifier.weight(weight))
-                            .heightIn(min = 48.dp).clip(RoundedCornerShape(corner.dp)).background(surface)
+                            .height(50.dp).clip(RoundedCornerShape(corner.dp)).background(surface)
                             .selectable(active, role = Role.Tab, onClick = { onSelect(screen) })
                             .semantics {
                                 contentDescription = label
                                 if (active) stateDescription = "Selected"
                             },
                             contentAlignment = Alignment.Center) {
-                            val iconLift by animateFloatAsState(if (active) -8f else 0f, label = "tab icon offset")
+                            val iconLift by animateFloatAsState(if (active) -9f else 0f, label = "tab icon offset")
                             Icon(icon, null, Modifier.offset(y = iconLift.dp).size(22.dp), tint = tint)
-                            if (fade > 0f) Text(label, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+                            if (fade > 0f) Text(label, Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
                                 .alpha(fade).clearAndSetSemantics { }, color = tint,
                                 style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

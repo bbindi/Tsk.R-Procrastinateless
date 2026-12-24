@@ -137,8 +137,8 @@ internal fun InsightsCount(
     color: Color = MaterialTheme.colorScheme.primary
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        InsightsText(count, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        InsightsText(count, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = color)
         InsightsText(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
     }
 }
