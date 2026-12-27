@@ -2,6 +2,7 @@ package com.brixavier.tskr
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,14 +18,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Snackbar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.StrokeCap
+import com.brixavier.tskr.ui.TskRSpacing
+import com.brixavier.tskr.ui.TskRTextButton
 import com.brixavier.tskr.update.InAppUpdateManager
 import com.brixavier.tskr.update.InAppUpdateStatus
 import com.brixavier.tskr.update.PlayInAppUpdateManager
@@ -103,8 +111,10 @@ import com.brixavier.tskr.personality.PersonalityIntensity
 import androidx.lifecycle.lifecycleScope
 import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
+import com.brixavier.tskr.sound.NotificationChannelManager
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
 import com.brixavier.tskr.sound.SoundResolver
+import com.brixavier.tskr.sound.SoundSourceCategory
 import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.BackupRecoveryScreen
 import com.brixavier.tskr.ui.BackupScreenModel
@@ -199,11 +209,13 @@ class MainActivity : ComponentActivity() {
             is WidgetCommitmentRoute.Occurrence -> outState.putString("capture.saved.occurrence", route.id)
             null -> Unit
         }
+        pendingSoundPickerType?.let { outState.putString("sound.pending.picker.type", it.name) }
         super.onSaveInstanceState(outState)
     }
 
     private val isExactAlarmAllowed = mutableStateOf(true)
     private val isBatteryOptimizationIgnored = mutableStateOf(true)
+    private val isFullScreenIntentAllowed = mutableStateOf(true)
 
     private var pendingSoundPickerType: SoundType? = null
 
@@ -221,45 +233,52 @@ class MainActivity : ComponentActivity() {
             }
             val type = pendingSoundPickerType ?: return@registerForActivityResult
             val store = SharedPreferencesSoundStore(this)
-            if (uri != null) {
+            if (uri != null && !RingtoneManager.isDefault(uri)) {
                 store.setSoundUri(type, uri.toString())
             } else {
                 store.resetSoundUri(type)
             }
+            NotificationChannelManager.getOrCreateNotificationChannel(this, type, store)
             soundStateVersion++
         }
     }
 
-    private fun launchSoundPicker(type: SoundType) {
+    private fun launchSoundPicker(type: SoundType, category: SoundSourceCategory) {
         val store = SharedPreferencesSoundStore(this)
         val currentUri = SoundResolver.resolveSoundUri(this, store, type)
-        val pickerType = when (type) {
-            SoundType.IMPORTANT, SoundType.MISSION_MODE -> RingtoneManager.TYPE_ALARM
-            else -> RingtoneManager.TYPE_NOTIFICATION
+        val pickerType = SoundResolver.ringtoneManagerType(category)
+        val categoryLabel = when (category) {
+            SoundSourceCategory.ALARM -> "Alarms"
+            SoundSourceCategory.RINGTONE -> "Ringtones"
+            SoundSourceCategory.NOTIFICATION -> "Notifications"
         }
 
         val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
             putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, pickerType)
             putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, when (type) {
-                SoundType.NORMAL -> "Choose Default Reminder Sound"
-                SoundType.IMPORTANT -> "Choose Important Reminder Sound"
-                SoundType.MISSION_MODE -> "Choose Mission Mode Alarm Sound"
+                SoundType.NORMAL -> "Default Reminders · $categoryLabel"
+                SoundType.TIMER_END -> "Focus & Work Period End · $categoryLabel"
+                SoundType.IMPORTANT, SoundType.MISSION_MODE -> "Mission Mode & Important · $categoryLabel"
             })
             putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, currentUri)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, SoundResolver.getDefaultSystemUri(type))
         }
 
         pendingSoundPickerType = type
-        soundPickerLauncher.launch(intent)
+        try {
+            soundPickerLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            pendingSoundPickerType = null
+            Toast.makeText(this, "No sound picker available on this device.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private val updateLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode != RESULT_OK) {
-            Log.d("MainActivity", "In-app update flow canceled or failed (resultCode: ${result.resultCode}).")
-        }
+        inAppUpdateManager.onUpdateFlowResult(result.resultCode)
     }
 
     private val inAppUpdateManager: InAppUpdateManager by lazy {
@@ -283,7 +302,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ReminderScheduler(this@MainActivity).recoverOnForeground() }
         updatePermissionStates()
         inAppUpdateManager.checkForUpdate()
-        inAppReviewManager.requestReviewIfEligible(this)
+        val prefs = getSharedPreferences("tsk_r_prefs", MODE_PRIVATE)
+        val onboardingComplete = !prefs.getBoolean("isFirstRun", true) && hasSeenV3Introduction(prefs)
+        if (onboardingComplete) {
+            inAppReviewManager.requestReviewIfEligible(this)
+        }
         if (adManager.canRequestAds.value) {
             adManager.initializeSdk(this)
         }
@@ -301,6 +324,11 @@ class MainActivity : ComponentActivity() {
             true
         }
         isBatteryOptimizationIgnored.value = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+        isFullScreenIntentAllowed.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+        } else {
+            true
+        }
     }
 
     private fun getAppVersion(): String {
@@ -317,12 +345,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openBatterySettings() {
+        // Jump straight to Tsk.R's own App Info screen (Play-policy compliant; avoids scrolling
+        // through the full installed-apps list to locate Tsk.R).
+        val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
         try {
-            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            startActivity(intent)
+            startActivity(appDetailsIntent)
         } catch (_: Exception) {
-            val intent = Intent(Settings.ACTION_SETTINGS)
-            startActivity(intent)
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+        }
+    }
+
+    private fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                runCatching { startActivity(fallback) }
+            }
         }
     }
 
@@ -331,6 +382,9 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
+            pendingSoundPickerType = savedInstanceState.getString("sound.pending.picker.type")?.let { name ->
+                runCatching { SoundType.valueOf(name) }.getOrNull()
+            }
             widgetCommitmentRoute = when {
                 savedInstanceState.getBoolean("capture.saved.review") -> WidgetCommitmentRoute.Review
                 else -> commitmentOccurrenceId(savedInstanceState.getString("capture.saved.occurrence"))
@@ -355,7 +409,9 @@ class MainActivity : ComponentActivity() {
         
         val sharedPref = getSharedPreferences("tsk_r_prefs", MODE_PRIVATE)
         enqueueWidgetUpdate()
-        inAppReviewManager.eligibilityEngine.recordSessionLaunch()
+        if (savedInstanceState == null) {
+            inAppReviewManager.eligibilityEngine.recordSessionLaunch()
+        }
         adManager.gatherConsentAndInitialize(this)
         
         setContent {
@@ -524,6 +580,7 @@ class MainActivity : ComponentActivity() {
                                     intensity = intensity,
                                     isRecurring = isRecurring,
                                     streak = streak,
+                                    snoozeCount = notification.snoozeCount,
                                     timeOfDayHour = LocalTime.now().hour,
                                     isEarlyCompletion = isEarly
                                 )
@@ -555,6 +612,9 @@ class MainActivity : ComponentActivity() {
                                         action = notification.action
                                     )
                                 )
+                            } else if (!notification.isError && notification.personalityAction == ActionType.COMPLETION) {
+                                // Positive completion moment: evaluate Play In-App Review if now eligible.
+                                inAppReviewManager.requestReviewIfEligible(this@MainActivity)
                             }
                         }
 
@@ -849,7 +909,8 @@ class MainActivity : ComponentActivity() {
                                                 val insightsChanges = remember(database) {
                                                     merge(
                                                         database.invalidationTracker.createFlow(
-                                                            "reminders", "reminder_occurrences", "work_periods"
+                                                            "reminders", "reminder_occurrences", "work_periods",
+                                                            "plans", "plan_steps", "activity_sessions"
                                                         ).map { Unit },
                                                         reminderBloc.workPeriods.observe(
                                                             workPeriodClockChanges(this@MainActivity, includeMinuteTicks = true)
@@ -896,13 +957,20 @@ class MainActivity : ComponentActivity() {
                                             saveEditorTask = reminderBloc::saveTaskEditor,
                                             isExactAlarmAllowed = isExactAlarmAllowed.value,
                                             isBatteryOptimizationIgnored = isBatteryOptimizationIgnored.value,
+                                            isFullScreenIntentAllowed = isFullScreenIntentAllowed.value,
                                             appVersion = getAppVersion(),
                                             onOpenAlarmSettings = { checkAndRequestExactAlarmPermission() },
                                             onOpenBatterySettings = { openBatterySettings() },
-                                            onPickSound = { soundType -> launchSoundPicker(soundType) },
+                                            onOpenFullScreenIntentSettings = { openFullScreenIntentSettings() },
+                                            onPickSound = { soundType, category -> launchSoundPicker(soundType, category) },
                                             onResetSound = { soundType ->
                                                 val store = SharedPreferencesSoundStore(this@MainActivity)
                                                 store.resetSoundUri(soundType)
+                                                NotificationChannelManager.getOrCreateNotificationChannel(
+                                                    this@MainActivity,
+                                                    soundType,
+                                                    store
+                                                )
                                                 soundStateVersion++
                                             },
                                             getSoundTitle = { soundType ->
@@ -972,40 +1040,169 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                if (updateStatus is InAppUpdateStatus.UpdateAvailable) {
-                                    Snackbar(
-                                        action = {
-                                            TextButton(onClick = {
-                                                inAppUpdateManager.startFlexibleUpdate(this@MainActivity, updateLauncher)
-                                            }) {
-                                                Text("UPDATE", fontWeight = FontWeight.Bold)
-                                            }
-                                        },
-                                        dismissAction = {
-                                            IconButton(onClick = { inAppUpdateManager.dismissUpdatePrompt() }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Dismiss")
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                                            .align(Alignment.TopCenter)
+                                val isOnSubScreen = selectedUiItem != null || selectedPlanId != null ||
+                                    showBackup || activeTab == Screen.Settings
+                                val showUpdateBanner = !isOnSubScreen && (
+                                    updateStatus is InAppUpdateStatus.UpdateAvailable ||
+                                        updateStatus is InAppUpdateStatus.Downloading ||
+                                        updateStatus is InAppUpdateStatus.Downloaded
+                                    )
+                                val bannerBottomPadding = 88.dp
+
+                                AnimatedVisibility(
+                                    visible = showUpdateBanner,
+                                    enter = fadeIn(tween(TskRMotion.DURATION_STANDARD)) +
+                                        slideInVertically(tween(TskRMotion.DURATION_STANDARD)) { it / 2 },
+                                    exit = fadeOut(tween(TskRMotion.DURATION_MICRO)),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(
+                                            start = TskRSpacing.ScreenMargin,
+                                            end = TskRSpacing.ScreenMargin,
+                                            bottom = bannerBottomPadding
+                                        )
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        tonalElevation = 4.dp,
+                                        shadowElevation = 6.dp,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        )
                                     ) {
-                                        Text("A new version of Tsk.R is available.")
-                                    }
-                                } else if (updateStatus is InAppUpdateStatus.Downloaded) {
-                                    Snackbar(
-                                        action = {
-                                            TextButton(onClick = { inAppUpdateManager.completeUpdate() }) {
-                                                Text("RESTART", fontWeight = FontWeight.Bold)
+                                        when (val status = updateStatus) {
+                                            is InAppUpdateStatus.UpdateAvailable -> {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.SystemUpdate,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Update available",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = "A newer version of Tsk.R is ready.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    TskRTextButton(
+                                                        text = "Update",
+                                                        onClick = {
+                                                            inAppUpdateManager.startFlexibleUpdate(
+                                                                this@MainActivity,
+                                                                updateLauncher
+                                                            )
+                                                        }
+                                                    )
+                                                    IconButton(
+                                                        onClick = { inAppUpdateManager.dismissUpdatePrompt() },
+                                                        modifier = Modifier.size(48.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Close,
+                                                            contentDescription = "Dismiss",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                                            .align(Alignment.TopCenter)
-                                    ) {
-                                        Text("Tsk.R has been updated and is ready to restart.")
+                                            is InAppUpdateStatus.Downloading -> {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.SystemUpdate,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                        Text(
+                                                            text = "Downloading Tsk.R update…",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    }
+                                                    if (status.totalBytesToDownload > 0L) {
+                                                        val progress = (status.bytesDownloaded.toFloat() /
+                                                            status.totalBytesToDownload.toFloat()).coerceIn(0f, 1f)
+                                                        LinearProgressIndicator(
+                                                            progress = { progress },
+                                                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                                                            strokeCap = StrokeCap.Round
+                                                        )
+                                                    } else {
+                                                        LinearProgressIndicator(
+                                                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                                                            strokeCap = StrokeCap.Round
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            is InAppUpdateStatus.Downloaded -> {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.SystemUpdate,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Update ready",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = "Restart Tsk.R to finish installing.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    TskRTextButton(
+                                                        text = "Restart",
+                                                        onClick = { inAppUpdateManager.completeUpdate() }
+                                                    )
+                                                }
+                                            }
+                                            else -> Unit
+                                        }
                                     }
                                 }
                             }
@@ -1092,6 +1289,7 @@ class MainActivity : ComponentActivity() {
             ExistingPeriodicWorkPolicy.KEEP,
             workRequest
         )
+        WidgetUpdateWorker.enqueueMidnightRefresh(this)
     }
 
     private fun checkAndRequestNotificationsPermission() {

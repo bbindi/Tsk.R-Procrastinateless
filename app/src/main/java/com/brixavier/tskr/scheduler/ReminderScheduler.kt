@@ -15,6 +15,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.brixavier.tskr.MainActivity
 import com.brixavier.tskr.data.AlarmState
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.model.ActivitySession
@@ -128,7 +129,8 @@ class ReminderScheduler(
     suspend fun recoverOnForeground() {
         val exact = canScheduleExact()
         val configuration = "${zone().id}:$exact:${ActivityCheckNotification.canPost(context)}:" +
-            canPostWorkPeriodReminder(context)
+            "${canPostWorkPeriodReminder(context)}:" +
+            canPostWorkPeriodReminder(context, WorkPeriodReminderPurpose.END)
         reconcile(recover = foregroundConfiguration.getAndSet(configuration) != configuration)
     }
 
@@ -312,7 +314,7 @@ class ReminderScheduler(
             }
         } else if (current.claimed and purpose.bit != 0) {
             cancel(id)
-            if (!canPostWorkPeriodReminder(context)) {
+            if (!canPostWorkPeriodReminder(context, configured, plan.status)) {
                 // Permission recovery marks this row dirty again without losing its claim.
                 alarmDao.applied(id.kind, id.ownerId, current.generation, current.claimed)
                 return
@@ -590,7 +592,21 @@ class ReminderScheduler(
         val exact = canScheduleExact()
         if (exact) {
             try {
-                alarms.setExactAndAllowWhileIdle(type, at, delivery)
+                if (shouldUseAlarmClock(id.purpose, elapsed)) {
+                    val showIntent = PendingIntent.getActivity(
+                        context,
+                        0,
+                        Intent(context, MainActivity::class.java).apply {
+                            data = id.uri().buildUpon().appendQueryParameter("route", "alarm-clock").build()
+                            putExtra(MainActivity.EXTRA_OPEN_REMINDER_ID, id.ownerId)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, showIntent), delivery)
+                } else {
+                    alarms.setExactAndAllowWhileIdle(type, at, delivery)
+                }
                 return
             } catch (failure: SecurityException) {
                 if (canScheduleExact()) throw failure
@@ -620,6 +636,13 @@ class ReminderScheduler(
         }
     }
 }
+internal fun shouldUseAlarmClock(purpose: AlarmPurpose, elapsed: Boolean): Boolean =
+    !elapsed && (
+        purpose == AlarmPurpose.DUE ||
+            purpose == AlarmPurpose.SNOOZE ||
+            purpose == AlarmPurpose.WORK_PERIOD_END
+        )
+
 class AlarmReconciliationWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         return try {

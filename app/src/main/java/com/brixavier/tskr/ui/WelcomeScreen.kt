@@ -16,9 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -113,7 +114,7 @@ fun WelcomeScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(24.dp)
+            .padding(horizontal = TskRSpacing.ScreenMargin, vertical = 16.dp)
     ) {
         AnimatedContent(
             targetState = showDemands,
@@ -175,39 +176,31 @@ fun WelcomeView(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(
-                topStart = 32.dp,
-                topEnd = 8.dp,
-                bottomStart = 8.dp,
-                bottomEnd = 32.dp
+                topStart = 28.dp,
+                topEnd = 12.dp,
+                bottomStart = 12.dp,
+                bottomEnd = 28.dp
             ),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             )
         ) {
             Text(
                 text = funnyLine,
                 style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(24.dp),
                 textAlign = TextAlign.Center
             )
         }
 
-        Spacer(modifier = Modifier.height(48.dp))
+        Spacer(modifier = Modifier.height(40.dp))
 
-        Button(
+        TskRPrimaryButton(
+            text = "Enter the Chasm",
             onClick = onEnter,
-            modifier = Modifier
-                .fillMaxWidth(0.8f)
-                .height(56.dp),
-            shape = RoundedCornerShape(16.dp),
-            elevation = ButtonDefaults.elevatedButtonElevation(defaultElevation = 4.dp)
-        ) {
-            Text(
-                text = "ENTER THE CHASM",
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
+            modifier = Modifier.fillMaxWidth(0.85f)
+        )
     }
 }
 
@@ -241,54 +234,44 @@ fun DemandsView(
         Spacer(modifier = Modifier.height(8.dp))
 
         PermissionCard(
-            icon = Icons.Default.Alarm,
+            icon = Icons.Outlined.Alarm,
             title = "Alarms & Exact Scheduling",
             description = "Required to trigger our Mission Mode alarm loop.",
             buttonText = "Grant Alarm Access",
-            grantedStatusText = "✓ Alarm access enabled",
+            grantedStatusText = "Alarm access enabled",
             isGranted = isAlarmGranted,
             onGrant = onAlarmRequest
         )
 
         PermissionCard(
-            icon = Icons.Default.Notifications,
+            icon = Icons.Outlined.Notifications,
             title = "Notifications",
             description = "Required for daily encouragement and sarcastic alerts.",
             buttonText = "Grant Notifications",
-            grantedStatusText = "✓ Notifications enabled",
+            grantedStatusText = "Notifications enabled",
             isGranted = isNotificationGranted,
             onGrant = onNotificationRequest
         )
 
         PermissionCard(
-            icon = Icons.Default.BatteryChargingFull,
+            icon = Icons.Outlined.BatteryChargingFull,
             title = "Background Activity (Recommended)",
             description = "Android may put Tsk.R to sleep to save battery, which can delay your alarms and reminders.",
             buttonText = "Allow Background Activity",
-            grantedStatusText = "✓ Background activity allowed",
+            grantedStatusText = "Background activity allowed",
             isGranted = isBatteryGranted,
             onGrant = onBatteryRequest
         )
 
         Spacer(modifier = Modifier.weight(1f, fill = false))
 
-        Button(
+        TskRPrimaryButton(
+            text = "Proceed to Dashboard",
             onClick = onProceed,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.secondary
-            )
-        ) {
-            Text(
-                text = "PROCEED TO DASHBOARD",
-                fontWeight = FontWeight.Bold
-            )
-        }
+            modifier = Modifier.fillMaxWidth()
+        )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -304,13 +287,13 @@ fun PermissionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -325,7 +308,7 @@ fun PermissionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -336,29 +319,17 @@ fun PermissionCard(
             )
 
             if (isGranted) {
-                Text(
-                    text = grantedStatusText,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+                TskRStatusIndicator(
+                    icon = Icons.Outlined.Check,
+                    label = grantedStatusText,
+                    tint = MaterialTheme.colorScheme.primary
                 )
-
-                FilledTonalButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Configured")
-                }
             } else {
-                FilledTonalButton(
+                TskRSecondaryButton(
+                    text = buttonText,
                     onClick = onGrant,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(buttonText)
-                }
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

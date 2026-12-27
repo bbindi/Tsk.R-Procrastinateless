@@ -5,8 +5,15 @@ import android.content.SharedPreferences
 
 enum class SoundType {
     NORMAL,
+    TIMER_END,
     IMPORTANT,
     MISSION_MODE
+}
+
+enum class SoundSourceCategory {
+    ALARM,
+    RINGTONE,
+    NOTIFICATION
 }
 
 interface SoundPreferenceStore {
@@ -21,6 +28,7 @@ class SharedPreferencesSoundStore(context: Context) : SoundPreferenceStore {
 
     companion object {
         const val KEY_SOUND_NORMAL_URI = "key_sound_normal_uri"
+        const val KEY_SOUND_TIMER_END_URI = "key_sound_timer_end_uri"
         const val KEY_SOUND_IMPORTANT_URI = "key_sound_important_uri"
         const val KEY_SOUND_MISSION_URI = "key_sound_mission_uri"
     }
@@ -56,6 +64,7 @@ class SharedPreferencesSoundStore(context: Context) : SoundPreferenceStore {
     override fun resetAllSounds() {
         prefs.edit()
             .remove(KEY_SOUND_NORMAL_URI)
+            .remove(KEY_SOUND_TIMER_END_URI)
             .remove(KEY_SOUND_IMPORTANT_URI)
             .remove(KEY_SOUND_MISSION_URI)
             .apply()
@@ -63,6 +72,7 @@ class SharedPreferencesSoundStore(context: Context) : SoundPreferenceStore {
 
     private fun getKey(type: SoundType): String = when (type) {
         SoundType.NORMAL -> KEY_SOUND_NORMAL_URI
+        SoundType.TIMER_END -> KEY_SOUND_TIMER_END_URI
         SoundType.IMPORTANT -> KEY_SOUND_IMPORTANT_URI
         SoundType.MISSION_MODE -> KEY_SOUND_MISSION_URI
     }

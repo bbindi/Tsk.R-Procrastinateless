@@ -32,8 +32,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.brixavier.tskr.R
 import com.brixavier.tskr.model.PersonalInsights
-import com.brixavier.tskr.personality.InsightsPersonalitySurface
-import com.brixavier.tskr.personality.PersonalityEngine
+import com.brixavier.tskr.model.habitSnapshotQuip
+import com.brixavier.tskr.model.pickInsightQuip
+import com.brixavier.tskr.model.weeklyBestDayShoutout
+import com.brixavier.tskr.personality.MessagePools
 
 internal fun LazyListScope.weeklyReviewSections(report: PersonalInsights) {
     item { ReviewWeekHeader(report) }
@@ -149,12 +151,32 @@ private fun ReviewActivity(report: PersonalInsights, modifier: Modifier) {
 
 @Composable
 private fun ReviewReflection(report: PersonalInsights) {
-    val messages = checkNotNull(
-        PersonalityEngine.getInsightsMessages(report, InsightsPersonalitySurface.WEEKLY_REVIEW)
-    )
+    val seedKey = "${report.window.period}|${report.window.startInclusive ?: "all"}"
+    val weekdayFormat = insightsDateFormatter("EEEE")
+    val bestDay = report.advanced.activity.maxByOrNull { it.count }?.takeIf { it.count > 0 }
+    val headlineQuip = if (report.recordedCompletions.count == 0) {
+        pickInsightQuip(MessagePools.INSIGHT_WEEKLY_EMPTY, seedKey)
+    } else {
+        habitSnapshotQuip(report.habits, seedKey)
+    }
     InsightsCard(R.string.review_reflection_title, Icons.Outlined.AutoAwesome) {
-        InsightsText(stringResource(messages.reflection), style = MaterialTheme.typography.bodyMedium)
-        InsightsText(stringResource(messages.guidance), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        InsightsText(headlineQuip, style = MaterialTheme.typography.bodyMedium)
+        if (bestDay != null) {
+            val dayName = weekdayFormat.format(bestDay.firstDate)
+            InsightsText(
+                weeklyBestDayShoutout(dayName, bestDay.count, seedKey),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val secondTip = report.habits.coachingTips.firstOrNull()
+            if (!secondTip.isNullOrBlank()) {
+                InsightsText(
+                    secondTip,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }

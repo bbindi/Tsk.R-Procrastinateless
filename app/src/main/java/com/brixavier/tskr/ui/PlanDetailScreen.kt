@@ -482,8 +482,7 @@ fun PlanDetailScreen(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         } else {
-                            val accent = PlanColorResolver.resolve(PlanColor.fromString(plan.color),
-                                MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+                            val accent = PlanColorResolver.resolveHarmonized(PlanColor.fromString(plan.color))
                             associatedTasks.forEach { task ->
                                 key(task.template.id) {
                                     val reminder = task.template
@@ -787,25 +786,14 @@ fun PlanDetailScreen(
             
             if (!plan.isCompleted()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
+                TskRSecondaryButton(
+                    text = "Complete Plan",
+                    leadingIcon = Icons.Default.CheckCircleOutline,
                     onClick = { showCompletePlanDialog = true },
                     enabled = !isProcessingPlanLifecycle,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircleOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Complete Plan",
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                    height = TskRSpacing.PrimaryButtonHeight,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

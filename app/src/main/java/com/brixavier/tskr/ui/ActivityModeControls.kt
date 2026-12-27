@@ -2,6 +2,7 @@ package com.brixavier.tskr.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,6 +12,10 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +35,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +81,20 @@ import com.brixavier.tskr.model.ReminderUiItem
 import com.brixavier.tskr.model.StartActivitySessionResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalTextApi::class)
+private val ActivityClockFontFamily = FontFamily(
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.outfit_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
 
 @Composable
 fun ActivityModeControls(
@@ -158,28 +180,23 @@ fun ActivityModeControls(
                     TextButton(onClick = { openSession(active.id) }, modifier = Modifier.align(Alignment.End),
                         enabled = !busy) { Text("Manage activity") }
                 } else {
-                    FilledTonalButton(
+                    TskRSecondaryButton(
+                        text = "Manage activity",
                         onClick = { openSession(active.id) },
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                    ) {
-                        Text("Manage activity", maxLines = 1, fontWeight = FontWeight.SemiBold)
-                    }
+                        height = TskRSpacing.PrimaryButtonHeight,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             } else if (task?.isPending() == true) {
-                FilledTonalButton(
+                TskRSecondaryButton(
+                    text = "Start Task",
+                    leadingIcon = Icons.Default.PlayArrow,
                     onClick = { picker = true },
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Start Task", maxLines = 1, fontWeight = FontWeight.SemiBold)
-                }
+                    height = TskRSpacing.PrimaryButtonHeight,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -332,8 +349,16 @@ private fun ActivityManagementDialog(
                         if (status == ActivityPresentationState.TIMED && remaining != null) {
                             Text(
                                 activityCountdownTime(remaining),
-                                style = MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontFamily = ActivityClockFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                    letterSpacing = (-1.0).sp
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 36.sp, maxFontSize = 56.sp)
                             )
                         }
                         // Only the state label is a live region. The countdown remains independently readable.
@@ -462,19 +487,37 @@ private fun ActivityStatus(session: ActivitySession, title: String?, dashboard: 
                 if (title != null) Text(title, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             if (label.endsWith(" remaining")) {
                 Text(
                     label.removeSuffix(" remaining"),
                     modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = ActivityClockFontFamily,
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = (-1.5).sp
+                    ),
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 36.sp)
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 40.sp, maxFontSize = 72.sp)
                 )
-                Text("remaining", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "REMAINING",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else {
                 Text(
                     label,
@@ -507,44 +550,98 @@ internal fun ActivityDurationDialog(
     onDismiss: () -> Unit,
     onSelect: (Long?) -> Unit
 ) {
-    val presets = remember { listOf(5, 10, 15, 30, 60) }
+    val rows = remember { listOf(listOf(5, 10, 15), listOf(30, 45, 60)) }
     val time = ActivitySessionTime.now(LocalContext.current)
+    var selectedPreset by remember { mutableStateOf<Int?>(null) }
     val custom = activityCustomDurationMs(minutes, time)
+    val effectiveDurationMs = custom ?: selectedPreset?.let { it * 60_000L }
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("When should Tsk.R check in?")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (preset in presets) {
-                        OutlinedButton(onClick = { onSelect(preset * 60_000L) }) { Text("$preset min") }
+                Text("When should Tsk.R check in?", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { preset ->
+                                val isSelected = selectedPreset == preset && minutes.isEmpty()
+                                Surface(
+                                    onClick = {
+                                        selectedPreset = preset
+                                        onMinutesChange("")
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                    contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface
+                                ) {
+                                    Box(
+                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("$preset min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                OutlinedTextField(
+                TextField(
                     value = minutes,
-                    onValueChange = onMinutesChange,
-                    label = { Text("Custom minutes") },
-                    isError = minutes.isNotEmpty() && custom == null,
-                    supportingText = {
-                        if (minutes.isNotEmpty() && custom == null) {
-                            Text(stringResource(R.string.activity_duration_invalid))
-                        }
+                    onValueChange = {
+                        onMinutesChange(it)
+                        if (it.isNotEmpty()) selectedPreset = null
                     },
+                    label = { Text("Custom minutes") },
+                    leadingIcon = { Icon(Icons.Default.Timer, contentDescription = null, tint = colors.onSurfaceVariant) },
+                    isError = minutes.isNotEmpty() && custom == null,
+                    supportingText = if (minutes.isNotEmpty() && custom == null) {
+                        { Text(stringResource(R.string.activity_duration_invalid)) }
+                    } else null,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainerHigh,
+                        unfocusedContainerColor = colors.surfaceContainerHigh,
+                        errorContainerColor = colors.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        errorIndicatorColor = Color.Transparent
+                    )
                 )
-                if (allowUntimed) TextButton(onClick = { onSelect(null) }) { Text("No timer") }
             }
         },
         confirmButton = {
-            Button(enabled = custom != null, onClick = { custom?.let(onSelect) }) { Text("Use custom") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (allowUntimed) {
+                    TextButton(onClick = { onSelect(null) }) { Text("No timer") }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        enabled = effectiveDurationMs != null,
+                        onClick = { effectiveDurationMs?.let(onSelect) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Start") }
+                }
+            }
+        }
     )
 }
 

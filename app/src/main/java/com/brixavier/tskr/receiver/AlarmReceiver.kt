@@ -32,6 +32,15 @@ import kotlinx.coroutines.launch
  */
 class AlarmReceiver : BroadcastReceiver() {
 
+    companion object {
+        /**
+         * Restrict full-screen Mission Mode delivery strictly to user-configured Important DUE_NOW alarms.
+         * Advance 7-day / 24-hour warnings post as standard notifications to comply with Play FSI policy.
+         */
+        internal fun shouldUseFullScreenMission(priority: String?, stage: String): Boolean =
+            Reminder.isImportant(priority) && stage == ReminderScheduler.STAGE_DUE_NOW
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -73,21 +82,25 @@ class AlarmReceiver : BroadcastReceiver() {
     ) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val isImportant = Reminder.isImportant(priority)
+        val useFullScreenMission = shouldUseFullScreenMission(priority, stage)
+        // Single authoritative audio owner per delivery: the notification channel always plays the
+        // configured alert sound, preventing silent races and double-audio overlap with AlarmActivity.
         val soundType = if (isImportant) SoundType.IMPORTANT else SoundType.NORMAL
         val channelId = NotificationChannelManager.getOrCreateNotificationChannel(context, soundType)
 
-        val openAppIntent = if (isImportant) {
-            // IMPORTANT: Open full Mission Mode
+        val openAppIntent = if (useFullScreenMission) {
+            // IMPORTANT + DUE_NOW: Open full Mission Mode
             Intent(context, AlarmActivity::class.java).apply {
                 putExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_TITLE, title)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY, priority)
                 putExtra(ReminderScheduler.EXTRA_ALARM_STAGE, stage)
+                putExtra(AlarmActivity.EXTRA_AUDIO_OWNED_BY_NOTIFICATION, true)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
         } else {
-            // NORMAL: Open app flow (Reminder Detail)
+            // NORMAL or advance warning: Open app flow (Reminder Detail)
             Intent(context, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_OPEN_REMINDER_ID, reminderId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -101,14 +114,15 @@ class AlarmReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Create Full-Screen Intent to trigger AlarmActivity immediately for IMPORTANT tasks
-        val fullScreenPendingIntent = if (isImportant) {
+        // Attach Full-Screen Intent strictly for Important DUE_NOW alarms
+        val fullScreenPendingIntent = if (useFullScreenMission) {
             val fullScreenIntent = Intent(context, AlarmActivity::class.java).apply {
                 putExtra(ReminderScheduler.EXTRA_OCCURRENCE_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderId)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_TITLE, title)
                 putExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY, priority)
                 putExtra(ReminderScheduler.EXTRA_ALARM_STAGE, stage)
+                putExtra(AlarmActivity.EXTRA_AUDIO_OWNED_BY_NOTIFICATION, true)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION
             }
             PendingIntent.getActivity(
@@ -157,9 +171,10 @@ class AlarmReceiver : BroadcastReceiver() {
                         context, 0, delivery.bind(options, MainActivity.SCHEDULE_OPTIONS_ROUTE), PendingIntent.FLAG_IMMUTABLE
                     ))
                 }
-                if (Reminder.isImportant(priority)) {
+                if (useFullScreenMission && fullScreenPendingIntent != null) {
                     setFullScreenIntent(fullScreenPendingIntent, true)
-
+                }
+                if (isImportant) {
                     // Add direct "✓ Complete" Notification Action for Important Reminders (V2-N.2-B)
                     val completeIntent = Intent(context, NotificationActionReceiver::class.java).apply {
                         action = NotificationActionReceiver.ACTION_COMPLETE

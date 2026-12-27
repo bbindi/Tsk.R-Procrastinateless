@@ -19,11 +19,60 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
+ * Pure, testable state transition resolver for Google Play In-App Update checks.
+ * Prioritizes [InstallStatus.DOWNLOADED] first so a completed background download
+ * always surfaces the restart prompt even if an earlier availability banner was dismissed.
+ */
+internal fun resolveInAppUpdateStatus(
+    currentStatus: InAppUpdateStatus,
+    updateAvailability: Int,
+    installStatus: Int,
+    isFlexibleAllowed: Boolean,
+    bytesDownloaded: Long = 0L,
+    totalBytesToDownload: Long = 0L
+): InAppUpdateStatus {
+    if (installStatus == InstallStatus.DOWNLOADED) {
+        return InAppUpdateStatus.Downloaded
+    }
+    if (installStatus == InstallStatus.DOWNLOADING) {
+        return InAppUpdateStatus.Downloading(bytesDownloaded, totalBytesToDownload)
+    }
+    if (currentStatus is InAppUpdateStatus.Dismissed) {
+        return currentStatus
+    }
+    return when (updateAvailability) {
+        UpdateAvailability.UPDATE_AVAILABLE -> {
+            if (isFlexibleAllowed) InAppUpdateStatus.UpdateAvailable else currentStatus
+        }
+        UpdateAvailability.UPDATE_NOT_AVAILABLE -> {
+            if (currentStatus is InAppUpdateStatus.UpdateAvailable) InAppUpdateStatus.Idle else currentStatus
+        }
+        else -> currentStatus
+    }
+}
+
+/**
+ * Pure, testable handler for the [ActivityResultLauncher] result returned by Play's update dialog.
+ */
+internal fun resolveUpdateFlowResult(
+    currentStatus: InAppUpdateStatus,
+    resultCode: Int
+): InAppUpdateStatus = when (resultCode) {
+    Activity.RESULT_OK -> if (currentStatus is InAppUpdateStatus.UpdateAvailable) {
+        InAppUpdateStatus.Idle
+    } else {
+        currentStatus
+    }
+    Activity.RESULT_CANCELED -> InAppUpdateStatus.Dismissed
+    else -> InAppUpdateStatus.Failed(resultCode)
+}
+
+/**
  * Production implementation of [InAppUpdateManager] interacting with Google Play AppUpdateManager.
  */
 class PlayInAppUpdateManager(
     context: Context,
-    private val appUpdateManager: AppUpdateManager = AppUpdateManagerFactory.create(context)
+    private val appUpdateManager: AppUpdateManager = AppUpdateManagerFactory.create(context.applicationContext)
 ) : InAppUpdateManager {
 
     companion object {
@@ -75,42 +124,20 @@ class PlayInAppUpdateManager(
     }
 
     override fun checkForUpdate() {
-        if (_updateStatus.value is InAppUpdateStatus.Dismissed) {
-            Log.d(TAG, "Update prompt previously dismissed in session. Skipping check.")
-            return
-        }
-
         try {
             appUpdateManager.appUpdateInfo.addOnSuccessListener { appUpdateInfo ->
                 cachedAppUpdateInfo = appUpdateInfo
-
-                when (appUpdateInfo.updateAvailability()) {
-                    UpdateAvailability.UPDATE_AVAILABLE -> {
-                        if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
-                            Log.d(TAG, "Update is already DOWNLOADED.")
-                            _updateStatus.value = InAppUpdateStatus.Downloaded
-                        } else if (appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)) {
-                            Log.d(TAG, "Flexible update available.")
-                            _updateStatus.value = InAppUpdateStatus.UpdateAvailable
-                        } else {
-                            Log.d(TAG, "Update available, but flexible update type is not allowed.")
-                        }
-                    }
-                    UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS -> {
-                        if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
-                            Log.d(TAG, "In-progress update is already DOWNLOADED.")
-                            _updateStatus.value = InAppUpdateStatus.Downloaded
-                        } else if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADING) {
-                            Log.d(TAG, "In-progress update is currently DOWNLOADING.")
-                            _updateStatus.value = InAppUpdateStatus.Downloading(
-                                appUpdateInfo.bytesDownloaded(),
-                                appUpdateInfo.totalBytesToDownload()
-                            )
-                        }
-                    }
-                    else -> {
-                        Log.d(TAG, "Update availability status: ${appUpdateInfo.updateAvailability()}")
-                    }
+                val nextStatus = resolveInAppUpdateStatus(
+                    currentStatus = _updateStatus.value,
+                    updateAvailability = appUpdateInfo.updateAvailability(),
+                    installStatus = appUpdateInfo.installStatus(),
+                    isFlexibleAllowed = appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE),
+                    bytesDownloaded = appUpdateInfo.bytesDownloaded(),
+                    totalBytesToDownload = appUpdateInfo.totalBytesToDownload()
+                )
+                if (nextStatus != _updateStatus.value) {
+                    Log.d(TAG, "Update status updated: ${_updateStatus.value} -> $nextStatus")
+                    _updateStatus.value = nextStatus
                 }
             }.addOnFailureListener { e ->
                 Log.d(TAG, "Failed to check for app update (Play Store likely unavailable on device): ${e.message}")
@@ -126,26 +153,47 @@ class PlayInAppUpdateManager(
     ) {
         val info = cachedAppUpdateInfo
         if (info == null) {
-            Log.e(TAG, "Cannot start flexible update: cachedAppUpdateInfo is null.")
+            Log.w(TAG, "Cannot start flexible update: cachedAppUpdateInfo is null; refreshing.")
+            _updateStatus.value = InAppUpdateStatus.Idle
+            checkForUpdate()
             return
         }
 
+        // Play Core AppUpdateInfo objects are single-use once startUpdateFlowForResult is called.
+        cachedAppUpdateInfo = null
         try {
-            appUpdateManager.startUpdateFlowForResult(
+            val started = appUpdateManager.startUpdateFlowForResult(
                 info,
                 launcher,
                 AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build()
             )
+            if (!started) {
+                Log.w(TAG, "Play refused to start flexible update flow; refreshing update info.")
+                _updateStatus.value = InAppUpdateStatus.Idle
+                checkForUpdate()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error starting flexible update flow", e)
+            _updateStatus.value = InAppUpdateStatus.Idle
+            checkForUpdate()
         }
+    }
+
+    override fun onUpdateFlowResult(resultCode: Int) {
+        val next = resolveUpdateFlowResult(_updateStatus.value, resultCode)
+        Log.d(TAG, "In-app update flow result ($resultCode): ${_updateStatus.value} -> $next")
+        _updateStatus.value = next
     }
 
     override fun completeUpdate() {
         try {
-            appUpdateManager.completeUpdate()
+            appUpdateManager.completeUpdate().addOnFailureListener { e ->
+                Log.e(TAG, "Play failed to complete update install", e)
+                _updateStatus.value = InAppUpdateStatus.Failed(-1)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error completing update", e)
+            _updateStatus.value = InAppUpdateStatus.Failed(-1)
         }
     }
 

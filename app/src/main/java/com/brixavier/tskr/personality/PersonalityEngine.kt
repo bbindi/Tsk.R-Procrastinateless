@@ -118,7 +118,7 @@ class PersonalityEngine(
             store.setIndex(poolId, index + 1)
 
             if (messageIndex in messages.indices) {
-                PersonalityContent(messages[messageIndex])
+                PersonalityContent(formatMessage(messages[messageIndex], context))
             } else {
                 PersonalityContent(MessagePools.FALLBACK_MESSAGE)
             }
@@ -127,24 +127,50 @@ class PersonalityEngine(
         }
     }
 
+    private fun formatMessage(template: String, context: PersonalityContext): String {
+        if (!template.contains("{days}")) return template
+        val days = (context.oldestCommitmentAgeDays ?: 0).coerceAtLeast(1)
+        return template.replace("{days}", days.toString())
+    }
+
     private fun selectPool(context: PersonalityContext): String {
         return when (context.actionType) {
             ActionType.ONBOARDING -> MessagePools.ONBOARDING
-            ActionType.HOME_GREETING -> MessagePools.HOME_GREETING
+            ActionType.HOME_GREETING -> {
+                val hour = context.timeOfDayHour
+                when {
+                    hour != null && (hour >= 22 || hour < 5) -> MessagePools.HOME_GREETING_LATE_NIGHT
+                    hour != null && context.streak == 0 -> MessagePools.HOME_GREETING_FRESH_START
+                    hour != null && hour in 5..11 -> MessagePools.HOME_GREETING_MORNING
+                    else -> MessagePools.HOME_GREETING
+                }
+            }
             ActionType.TASK_CREATED -> {
                 val hour = context.timeOfDayHour
                 if (hour != null && (hour >= 22 || hour < 5)) MessagePools.TASK_CREATED_LATE_NIGHT
                 else MessagePools.TASK_CREATED
             }
             ActionType.TASK_CAPTURED -> MessagePools.TASK_CAPTURED
-            ActionType.UNSCHEDULED_COMMITMENTS -> if (context.outstandingCommitments == 1)
-                MessagePools.ONE_UNSCHEDULED_COMMITMENT else MessagePools.MULTIPLE_UNSCHEDULED_COMMITMENTS
+            ActionType.UNSCHEDULED_COMMITMENTS -> {
+                val isAging = (context.oldestCommitmentAgeDays ?: 0) >= 2
+                when {
+                    context.outstandingCommitments == 1 && isAging -> MessagePools.ONE_UNSCHEDULED_COMMITMENT_AGING
+                    context.outstandingCommitments == 1 -> MessagePools.ONE_UNSCHEDULED_COMMITMENT
+                    isAging -> MessagePools.MULTIPLE_UNSCHEDULED_COMMITMENTS_AGING
+                    else -> MessagePools.MULTIPLE_UNSCHEDULED_COMMITMENTS
+                }
+            }
             ActionType.TASK_FIRST_SCHEDULED -> MessagePools.TASK_FIRST_SCHEDULED
             ActionType.TASK_UPDATED -> MessagePools.TASK_UPDATED
             ActionType.TASK_DELETED -> MessagePools.TASK_DELETED
             ActionType.TASK_RESTORED -> MessagePools.TASK_RESTORED
             ActionType.TASK_APPROACHING -> MessagePools.TASK_APPROACHING
-            ActionType.TASK_PERIOD_IN_PROGRESS -> MessagePools.TASK_PERIOD_IN_PROGRESS
+            ActionType.TASK_PERIOD_IN_PROGRESS -> when (context.workPeriodStage) {
+                WorkPeriodStage.START -> MessagePools.TASK_PERIOD_START
+                WorkPeriodStage.MID -> MessagePools.TASK_PERIOD_MID
+                WorkPeriodStage.FINAL_DAY -> MessagePools.TASK_PERIOD_FINAL_DAY
+                null -> MessagePools.TASK_PERIOD_IN_PROGRESS
+            }
             ActionType.TASK_DUE -> if (context.urgency == UrgencyLevel.IMPORTANT) MessagePools.TASK_DUE_IMPORTANT else MessagePools.TASK_DUE_NORMAL
             ActionType.TASK_OVERDUE -> if (context.overdueMinutes > 60) MessagePools.TASK_OVERDUE_LATE else MessagePools.TASK_OVERDUE_EARLY
             ActionType.TASK_SNOOZED -> {
@@ -155,10 +181,13 @@ class PersonalityEngine(
                 }
             }
             ActionType.COMPLETION -> {
+                val hour = context.timeOfDayHour
                 when {
                     context.isEarlyCompletion -> MessagePools.COMPLETION_EARLY
                     context.streak >= 3 -> MessagePools.COMPLETION_STREAK
                     context.isRecurring -> MessagePools.COMPLETION_RECURRING
+                    hour != null && (hour >= 22 || hour < 5) -> MessagePools.COMPLETION_LATE_NIGHT
+                    hour != null && hour in 5..8 -> MessagePools.COMPLETION_EARLY_MORNING
                     else -> MessagePools.COMPLETION_NORMAL
                 }
             }

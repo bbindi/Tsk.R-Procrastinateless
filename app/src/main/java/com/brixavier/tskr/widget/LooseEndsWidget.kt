@@ -72,12 +72,13 @@ internal fun looseEndsPreviewLimit(width: Float, height: Float, scale: Float, sh
         else -> 0
     }
 
-internal fun looseEndsMessage(count: Int): String = PersonalityEngine(randomizer = object : PersonalityRandomizer {
+internal fun looseEndsMessage(count: Int, oldestAgeDays: Int? = null): String = PersonalityEngine(randomizer = object : PersonalityRandomizer {
     override fun <T> shuffle(list: List<T>): List<T> = list
 }).getMessage(
     PersonalityContext(
         actionType = ActionType.UNSCHEDULED_COMMITMENTS,
-        outstandingCommitments = count
+        outstandingCommitments = count,
+        oldestCommitmentAgeDays = oldestAgeDays
     )
 ).text
 
@@ -90,9 +91,9 @@ class LooseEndsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val tasksFlow = ReminderDatabase.getDatabase(context).reminderDao().observePendingUnscheduledTasks()
         val initial = tasksFlow.first()
-        val now = ZonedDateTime.now()
         provideContent {
             val tasks by tasksFlow.collectAsState(initial)
+            val now = ZonedDateTime.now()
             val showTitles = currentState<Preferences>()[showTitlesKey] == true
             GlanceTheme { LooseEndsContent(tasks, now, showTitles) }
         }
@@ -120,52 +121,97 @@ private fun LooseEndsContent(tasks: List<PendingUnscheduledTask>, now: ZonedDate
     val expanded = size.height >= 224.dp && !compact
     val limit = looseEndsPreviewLimit(size.width.value, size.height.value, context.resources.configuration.fontScale, showTitles)
     val preview = homeCommitmentPreview(tasks, now, limit)
+    val oldestAgeDays = tasks.mapNotNull { commitmentAgeDays(it, now) }.maxOrNull()
     val capture = actionStartActivity(captureIntent(context))
     val review = actionStartActivity(widgetReviewIntent(context))
     val captureLabel = context.getString(R.string.quick_capture)
     val reviewLabel = context.getString(R.string.home_review_commitments)
     val colors = GlanceTheme.colors
 
-    Column(GlanceModifier.fillMaxSize().background(colors.surface).cornerRadius(22.dp)
-        .padding(if (compact) 8.dp else 10.dp)) {
+    Column(
+        GlanceModifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .cornerRadius(22.dp)
+            .padding(if (compact) 10.dp else 14.dp)
+    ) {
         if (compact) {
-            LooseEndsTitle()
-            LooseEndsCount(tasks.size, compact = true)
+            Column(GlanceModifier.fillMaxWidth().clickable(review)) {
+                LooseEndsTitle()
+                LooseEndsCount(tasks.size, compact = true)
+            }
             Spacer(GlanceModifier.defaultWeight())
             if (size.height >= 176.dp) {
-                LooseEndsMessage(tasks.size)
+                LooseEndsMessage(tasks.size, oldestAgeDays)
                 Spacer(GlanceModifier.defaultWeight())
             }
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LooseEndsIconAction(captureLabel, R.drawable.ic_quick_capture, capture, true, GlanceModifier.defaultWeight())
+                Spacer(GlanceModifier.width(6.dp))
                 LooseEndsIconAction(reviewLabel, R.drawable.ic_loose_ends_review, review, false, GlanceModifier.defaultWeight())
             }
         } else if (!expanded) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight()) {
-                    LooseEndsHeading(showTitles, tasks.isNotEmpty())
+                    LooseEndsHeading(showTitles, tasks.isNotEmpty(), review)
                     LooseEndsCount(tasks.size, compact = true)
-                    LooseEndsMessage(tasks.size)
-                    preview.forEach { LooseEndsPreview(it, null, expanded = false) }
-                    if (preview.isNotEmpty()) LooseEndsRemainder(tasks.size - preview.size)
+                    LooseEndsMessage(tasks.size, oldestAgeDays)
+                    if (preview.isNotEmpty()) {
+                        Spacer(GlanceModifier.height(4.dp))
+                        Column(GlanceModifier.fillMaxWidth()) {
+                            preview.forEach { LooseEndsPreview(it, null, expanded = false) }
+                            LooseEndsRemainder(tasks.size - preview.size)
+                        }
+                    }
                 }
-                Spacer(GlanceModifier.width(4.dp))
+                Spacer(GlanceModifier.width(8.dp))
                 Column(GlanceModifier.width(48.dp)) {
                     LooseEndsIconAction(captureLabel, R.drawable.ic_quick_capture, capture, true)
+                    Spacer(GlanceModifier.height(6.dp))
                     LooseEndsIconAction(reviewLabel, R.drawable.ic_loose_ends_review, review, false)
                 }
             }
         } else {
             Column(GlanceModifier.defaultWeight()) {
-                LooseEndsHeading(showTitles, tasks.isNotEmpty())
+                LooseEndsHeading(showTitles, tasks.isNotEmpty(), review)
                 LooseEndsCount(tasks.size)
-                LooseEndsMessage(tasks.size)
-                preview.forEach { LooseEndsPreview(it, commitmentAgeDays(it, now), expanded = true) }
-                if (preview.isNotEmpty()) LooseEndsRemainder(tasks.size - preview.size)
+                Spacer(GlanceModifier.height(2.dp))
+                LooseEndsMessage(tasks.size, oldestAgeDays)
+                Spacer(GlanceModifier.height(10.dp))
+                if (preview.isNotEmpty()) {
+                    // Nest preview rows + remainder in a single child Column so the outer Column
+                    // stays well below Glance's 10-direct-children RemoteViews limit.
+                    Column(GlanceModifier.fillMaxWidth()) {
+                        preview.forEachIndexed { index, task ->
+                            if (index > 0) Spacer(GlanceModifier.height(6.dp))
+                            LooseEndsPreview(task, commitmentAgeDays(task, now), expanded = true)
+                        }
+                        if (tasks.size > preview.size) {
+                            Spacer(GlanceModifier.height(6.dp))
+                            LooseEndsRemainder(tasks.size - preview.size)
+                        }
+                    }
+                } else if (tasks.isNotEmpty() && !showTitles) {
+                    Box(
+                        GlanceModifier
+                            .fillMaxWidth()
+                            .background(colors.surfaceVariant)
+                            .cornerRadius(12.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clickable(actionRunCallback<ToggleLooseEndsTitles>()),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = "Titles hidden · Tap the eye to preview",
+                            maxLines = 2,
+                            style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        )
+                    }
+                }
             }
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LooseEndsTextAction(context.getString(R.string.loose_ends_capture), capture, true, GlanceModifier.defaultWeight())
-                Spacer(GlanceModifier.width(6.dp))
+                Spacer(GlanceModifier.width(8.dp))
                 LooseEndsTextAction(context.getString(R.string.loose_ends_review), review, false, GlanceModifier.defaultWeight())
             }
         }
@@ -173,16 +219,29 @@ private fun LooseEndsContent(tasks: List<PendingUnscheduledTask>, now: ZonedDate
 }
 
 @Composable
-private fun LooseEndsHeading(showTitles: Boolean, hasTasks: Boolean) {
+private fun LooseEndsHeading(showTitles: Boolean, hasTasks: Boolean, onHeaderClick: Action) {
     val context = LocalContext.current
+    val colors = GlanceTheme.colors
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(GlanceModifier.defaultWeight()) { LooseEndsTitle() }
+        Box(GlanceModifier.defaultWeight().clickable(onHeaderClick)) { LooseEndsTitle() }
         if (hasTasks) {
             val label = context.getString(if (showTitles) R.string.loose_ends_hide_titles else R.string.loose_ends_show_titles)
-            Box(GlanceModifier.height(32.dp).width(40.dp).clickable(actionRunCallback<ToggleLooseEndsTitles>()),
-                contentAlignment = Alignment.Center) {
-                Image(ImageProvider(R.drawable.ic_loose_ends_privacy), label, GlanceModifier.size(19.dp),
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant))
+            val iconRes = if (showTitles) R.drawable.ic_loose_ends_privacy else R.drawable.ic_loose_ends_privacy_off
+            val iconTint = if (showTitles) colors.primary else colors.onSurfaceVariant
+            Box(
+                GlanceModifier
+                    .height(32.dp)
+                    .width(40.dp)
+                    .cornerRadius(12.dp)
+                    .clickable(actionRunCallback<ToggleLooseEndsTitles>()),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    ImageProvider(iconRes),
+                    label,
+                    GlanceModifier.size(19.dp),
+                    colorFilter = ColorFilter.tint(iconTint)
+                )
             }
         }
     }
@@ -190,8 +249,11 @@ private fun LooseEndsHeading(showTitles: Boolean, hasTasks: Boolean) {
 
 @Composable
 private fun LooseEndsTitle() {
-    Text(LocalContext.current.getString(R.string.home_commitments), maxLines = 1,
-        style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 16.sp))
+    Text(
+        LocalContext.current.getString(R.string.home_commitments),
+        maxLines = 1,
+        style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+    )
 }
 
 @Composable
@@ -199,64 +261,127 @@ private fun LooseEndsCount(count: Int, compact: Boolean = false) {
     val context = LocalContext.current
     val text = if (compact) context.resources.getQuantityString(R.plurals.loose_ends_count_compact, count, count)
         else context.resources.getQuantityString(R.plurals.loose_ends_count, count, count)
-    Text(text, maxLines = 1,
-        style = TextStyle(color = GlanceTheme.colors.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp))
+    Text(
+        text,
+        maxLines = 1,
+        style = TextStyle(color = GlanceTheme.colors.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    )
 }
 
 @Composable
-private fun LooseEndsMessage(count: Int) {
-    val text = if (count == 0) LocalContext.current.getString(R.string.unscheduled_empty) else looseEndsMessage(count)
-    Text(text, maxLines = 1,
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp))
+private fun LooseEndsMessage(count: Int, oldestAgeDays: Int? = null) {
+    val text = if (count == 0) LocalContext.current.getString(R.string.unscheduled_empty)
+        else looseEndsMessage(count, oldestAgeDays)
+    Text(
+        text,
+        maxLines = 2,
+        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
+    )
 }
 
 @Composable
 private fun LooseEndsRemainder(remaining: Int) {
     if (remaining <= 0) return
-    Text(LocalContext.current.resources.getQuantityString(R.plurals.home_commitments_remaining, remaining, remaining),
-        maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp))
+    Text(
+        LocalContext.current.resources.getQuantityString(R.plurals.home_commitments_remaining, remaining, remaining),
+        maxLines = 1,
+        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
+    )
 }
 
 @Composable
 private fun LooseEndsPreview(task: PendingUnscheduledTask, age: Int?, expanded: Boolean) {
     val context = LocalContext.current
-    val height = if (expanded) 48.dp else 25.dp
-    Box(GlanceModifier.fillMaxWidth().height(height).clickable(actionStartActivity(widgetReviewIntent(context, task.occurrenceId))),
-        contentAlignment = Alignment.CenterStart) {
-        Column(GlanceModifier.fillMaxWidth()) {
-            Text(task.title, maxLines = 1,
-                style = TextStyle(color = GlanceTheme.colors.onSurface, fontWeight = FontWeight.Medium, fontSize = 13.sp))
-            if (age != null) {
-                val label = when (age) {
-                    0 -> context.getString(R.string.home_captured_today)
-                    1 -> context.getString(R.string.home_captured_yesterday)
-                    else -> context.resources.getQuantityString(R.plurals.home_captured_days_ago, age, age)
+    val colors = GlanceTheme.colors
+    if (expanded) {
+        Box(
+            GlanceModifier
+                .fillMaxWidth()
+                .background(colors.surfaceVariant)
+                .cornerRadius(12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .clickable(actionStartActivity(widgetReviewIntent(context, task.occurrenceId))),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Column(GlanceModifier.fillMaxWidth()) {
+                Text(
+                    task.title,
+                    maxLines = 1,
+                    style = TextStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                )
+                if (age != null) {
+                    Spacer(GlanceModifier.height(2.dp))
+                    val label = when (age) {
+                        0 -> context.getString(R.string.home_captured_today)
+                        1 -> context.getString(R.string.home_captured_yesterday)
+                        else -> context.resources.getQuantityString(R.plurals.home_captured_days_ago, age, age)
+                    }
+                    Text(label, maxLines = 1, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 11.sp))
                 }
-                Text(label, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp))
             }
+        }
+    } else {
+        Box(
+            GlanceModifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .clickable(actionStartActivity(widgetReviewIntent(context, task.occurrenceId))),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                task.title,
+                maxLines = 1,
+                style = TextStyle(color = colors.onSurface, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+            )
         }
     }
 }
 
 @Composable
-private fun LooseEndsIconAction(label: String, icon: Int, action: Action, primary: Boolean,
-                                modifier: GlanceModifier = GlanceModifier.width(48.dp)) {
+private fun LooseEndsIconAction(
+    label: String,
+    icon: Int,
+    action: Action,
+    primary: Boolean,
+    modifier: GlanceModifier = GlanceModifier.width(48.dp)
+) {
     val colors = GlanceTheme.colors
-    Box(modifier.height(48.dp).cornerRadius(14.dp)
-        .background(if (primary) colors.primaryContainer else colors.surface)
-        .clickable(action), contentAlignment = Alignment.Center) {
-        Image(ImageProvider(icon), label, GlanceModifier.size(22.dp),
-            colorFilter = ColorFilter.tint(if (primary) colors.onPrimaryContainer else colors.onSurface))
+    Box(
+        modifier
+            .height(48.dp)
+            .cornerRadius(14.dp)
+            .background(if (primary) colors.primary else colors.surfaceVariant)
+            .clickable(action),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            ImageProvider(icon),
+            label,
+            GlanceModifier.size(22.dp),
+            colorFilter = ColorFilter.tint(if (primary) colors.onPrimary else colors.onSurfaceVariant)
+        )
     }
 }
 
 @Composable
 private fun LooseEndsTextAction(label: String, action: Action, primary: Boolean, modifier: GlanceModifier) {
     val colors = GlanceTheme.colors
-    Box(modifier.height(48.dp).cornerRadius(14.dp)
-        .background(if (primary) colors.primaryContainer else colors.surfaceVariant)
-        .clickable(action), contentAlignment = Alignment.Center) {
-        Text(label, maxLines = 1, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            color = if (primary) colors.onPrimaryContainer else colors.onSurfaceVariant))
+    Box(
+        modifier
+            .height(48.dp)
+            .cornerRadius(14.dp)
+            .background(if (primary) colors.primary else colors.surfaceVariant)
+            .clickable(action),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            maxLines = 1,
+            style = TextStyle(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (primary) colors.onPrimary else colors.onSurfaceVariant
+            )
+        )
     }
 }

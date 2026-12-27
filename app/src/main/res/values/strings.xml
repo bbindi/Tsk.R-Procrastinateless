@@ -347,4 +347,6 @@
     <string name="v3_intro_6_title">Look at You Making Progress</string>
     <string name="v3_intro_6_subtitle">Apparently, you can get things done.</string>
     <string name="v3_intro_6_body">Your refreshed Home puts weekly progress, streaks and an overview of your commitments front and center. Celebrate the little wins. Then let\'s get back to work.</string>
+    <string name="widget_dashboard_preview_title">Tsk.R Dashboard</string>
+    <string name="widget_dashboard_preview_subtitle">Your next scheduled tasks at a glance</string>
 </resources>

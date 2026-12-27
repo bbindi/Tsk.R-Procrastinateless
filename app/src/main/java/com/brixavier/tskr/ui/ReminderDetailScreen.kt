@@ -64,12 +64,33 @@ fun ReminderDetailScreen(
         item.workPeriod == null && point?.atZone(now.zone)?.isAfter(now) == false -> ActionType.TASK_DUE
         else -> ActionType.TASK_APPROACHING
     }
-    val companionMessage = remember(item.occurrenceId, action, item.priority, item.recurrenceType, personalityEngine) {
+    val workPeriodStage = remember(item.workPeriod, now) {
+        val period = item.workPeriod ?: return@remember null
+        val today = now.toLocalDate()
+        val (startDay, endDay) = when (period) {
+            is com.brixavier.tskr.model.WorkPeriod.DateOnly -> period.start to period.endInclusive
+            is com.brixavier.tskr.model.WorkPeriod.Timed -> {
+                val s = period.start.toLocalDate()
+                val e = if (period.endExclusive.toLocalTime() == java.time.LocalTime.MIDNIGHT &&
+                    period.endExclusive.toLocalDate().isAfter(s)
+                ) period.endExclusive.toLocalDate().minusDays(1) else period.endExclusive.toLocalDate()
+                s to e
+            }
+        }
+        if (startDay == endDay) null else when {
+            today <= startDay -> com.brixavier.tskr.personality.WorkPeriodStage.START
+            today >= endDay -> com.brixavier.tskr.personality.WorkPeriodStage.FINAL_DAY
+            else -> com.brixavier.tskr.personality.WorkPeriodStage.MID
+        }
+    }
+    val companionMessage = remember(item.occurrenceId, action, item.priority, item.recurrenceType, workPeriodStage, personalityEngine) {
         personalityEngine.getMessage(PersonalityContext(
             actionType = action,
             urgency = if (item.isImportant()) UrgencyLevel.IMPORTANT else UrgencyLevel.NORMAL,
             isRecurring = item.isRecurring(),
-            outstandingCommitments = if (action == ActionType.UNSCHEDULED_COMMITMENTS) 1 else 0
+            timeOfDayHour = now.hour,
+            outstandingCommitments = if (action == ActionType.UNSCHEDULED_COMMITMENTS) 1 else 0,
+            workPeriodStage = workPeriodStage
         )).text
     }
 
@@ -193,55 +214,59 @@ fun ReminderDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .padding(horizontal = TskRSpacing.ScreenMargin, vertical = 12.dp)
                 ) {
                     if (item.isPending()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                activityControls()
-                            }
-                            Button(
-                                onClick = {
-                                    onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, false))
-                                    onBack()
-                                },
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                        val useStackedFooter = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+                        if (useStackedFooter) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Complete Task", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    activityControls()
+                                }
+                                TskRPrimaryButton(
+                                    text = "Complete Task",
+                                    leadingIcon = Icons.Default.Check,
+                                    onClick = {
+                                        onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, false))
+                                        onBack()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    activityControls()
+                                }
+                                TskRPrimaryButton(
+                                    text = "Complete Task",
+                                    leadingIcon = Icons.Default.Check,
+                                    onClick = {
+                                        onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, false))
+                                        onBack()
+                                    },
+                                    modifier = Modifier.weight(1.3f)
+                                )
                             }
                         }
                     } else {
-                        OutlinedButton(
+                        TskRSecondaryButton(
+                            text = "Restore Task",
+                            leadingIcon = Icons.Default.Restore,
                             onClick = {
                                 onEvent(ReminderEvent.ToggleReminder(item.occurrenceId, true))
                                 onBack()
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Restore Task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
+                            height = TskRSpacing.PrimaryButtonHeight,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -252,9 +277,9 @@ fun ReminderDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = TskRSpacing.ScreenMargin)
                 .verticalScroll(scrollState)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(

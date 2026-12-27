@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import com.brixavier.tskr.model.ComparedCompletions
 import com.brixavier.tskr.model.CompletionComparison
 import com.brixavier.tskr.model.InsightsPeriod
 import com.brixavier.tskr.model.PersonalInsights
+import com.brixavier.tskr.model.compareQuip
 
 @Composable
 internal fun RecordedActivityChart(report: PersonalInsights, @StringRes reflection: Int?) {
@@ -160,6 +162,13 @@ internal fun EquivalentPeriodSummary(report: PersonalInsights) {
                 InsightsPair(
                     first = { ComparisonCount(it, current, R.string.insights_current_period_label, R.string.insights_current_period) },
                     second = { ComparisonCount(it, previous, R.string.insights_prior_period_label, R.string.insights_prior_period) }
+                )
+                val compareSeed = "${report.window.period}|${report.window.startInclusive ?: "all"}"
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                InsightsText(
+                    compareQuip(comparison.current.count, comparison.previous.count, compareSeed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = { details = true }, modifier = Modifier.align(Alignment.End)) {
                     InsightsText(stringResource(R.string.insights_comparison_details))

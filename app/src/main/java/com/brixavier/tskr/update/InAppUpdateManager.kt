@@ -12,6 +12,7 @@ interface InAppUpdateManager {
     val updateStatus: StateFlow<InAppUpdateStatus>
     fun checkForUpdate()
     fun startFlexibleUpdate(activity: Activity, launcher: ActivityResultLauncher<IntentSenderRequest>)
+    fun onUpdateFlowResult(resultCode: Int) {}
     fun completeUpdate()
     fun dismissUpdatePrompt()
     fun unregisterListener()

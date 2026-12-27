@@ -50,6 +50,12 @@ enum class PlanStatus {
     ARCHIVED
 }
 
+enum class WorkPeriodStage {
+    START,
+    MID,
+    FINAL_DAY
+}
+
 /**
  * Lightweight, immutable context passed to the PersonalityEngine.
  * Contains no references to Android, Room, or UI layers.
@@ -72,7 +78,9 @@ data class PersonalityContext(
     val planDaysUntilDeadline: Int? = null,
     val planStatus: PlanStatus = PlanStatus.ACTIVE,
     val isFirstTaskCompleted: Boolean = false,
-    val outstandingCommitments: Int = 0
+    val outstandingCommitments: Int = 0,
+    val oldestCommitmentAgeDays: Int? = null,
+    val workPeriodStage: WorkPeriodStage? = null
 )
 
 /**

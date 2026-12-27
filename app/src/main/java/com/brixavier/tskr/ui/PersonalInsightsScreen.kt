@@ -165,8 +165,8 @@ internal fun PersonalInsightsScreen(
                 LazyColumn(
                     Modifier.widthIn(max = 620.dp).fillMaxSize().testTag(destination.tag),
                     state = if (destination == InsightsDestination.BASIC && data != null) basicScroll else screenScroll,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (!weekly) item { InsightsPeriodPicker(period, data?.window) { period = it } }
                     when {
@@ -184,10 +184,13 @@ internal fun PersonalInsightsScreen(
                             }
                         }
                         else -> {
+                            val seedKey = "${data.window.period}|${data.window.startInclusive ?: "all"}"
                             when (destination) {
                                 InsightsDestination.ADVANCED -> {
                                     val reflection = PersonalityEngine.getInsightsMessages(data, InsightsPersonalitySurface.ADVANCED)?.reflection
                                     item { RecordedActivityChart(data, reflection) }
+                                    item { ProductiveWindowCard(data.habits, seedKey) }
+                                    item { SnoozeAndAgingCards(data.habits, seedKey) }
                                     item { EquivalentPeriodSummary(data) }
                                     item { InsightsCommitments(data, R.string.insights_distribution, showDistribution = true) }
                                 }
@@ -197,6 +200,7 @@ internal fun PersonalInsightsScreen(
                                         PersonalityEngine.getInsightsMessages(data, InsightsPersonalitySurface.BASIC)
                                     ).reflection
                                     item { InsightsCompletions(data, reflection) }
+                                    item { PersonalHabitHighlights(data.habits, seedKey) }
                                     item {
                                         InsightsShortcut(R.string.insights_advanced_title, Icons.Outlined.BarChart) {
                                             destination = InsightsDestination.ADVANCED

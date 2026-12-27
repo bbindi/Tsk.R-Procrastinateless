@@ -10,20 +10,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -152,7 +152,7 @@ internal fun QuickScheduleDialog(
                                         }
                                     }
                                 },
-                                leadingIcon = if (selected) {{ Icon(Icons.Default.Check, null) }} else null
+                                leadingIcon = if (selected) {{ Icon(Icons.Outlined.Check, null) }} else null
                             )
                         }
                     }
@@ -161,12 +161,14 @@ internal fun QuickScheduleDialog(
                         Text(stringResource(R.string.quick_schedule_keep))
                     } else {
                         if (choice == QuickScheduleChoice.CUSTOM) {
-                            OutlinedButton(enabled = !saving, onClick = { pickDate = true }) {
-                                Icon(Icons.Default.CalendarToday, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (date == null) stringResource(R.string.first_schedule_choose_date)
-                                    else stringResource(R.string.first_schedule_date, date.format(dateFormat)))
-                            }
+                            TskRSecondaryButton(
+                                text = if (date == null) stringResource(R.string.first_schedule_choose_date)
+                                    else stringResource(R.string.first_schedule_date, date.format(dateFormat)),
+                                onClick = { pickDate = true },
+                                enabled = !saving,
+                                leadingIcon = Icons.Outlined.CalendarToday,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         } else if (choice == QuickScheduleChoice.WEEKEND && !stale && selectedWeekend.size > 1) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 selectedWeekend.forEach { dayOption ->
@@ -185,12 +187,14 @@ internal fun QuickScheduleDialog(
                             }
                         }
 
-                        OutlinedButton(enabled = !saving, onClick = { pickTime = true }) {
-                            Icon(Icons.Default.Schedule, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (time == null) stringResource(R.string.first_schedule_choose_time)
-                                else stringResource(R.string.first_schedule_time, time.format(timeFormat)))
-                        }
+                        TskRSecondaryButton(
+                            text = if (time == null) stringResource(R.string.first_schedule_choose_time)
+                                else stringResource(R.string.first_schedule_time, time.format(timeFormat)),
+                            onClick = { pickTime = true },
+                            enabled = !saving,
+                            leadingIcon = Icons.Outlined.Schedule,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Text(stringResource(R.string.quick_schedule_alerts), style = MaterialTheme.typography.labelLarge)
                         ScheduleReminderOption(R.string.first_schedule_due, due, !saving) { due = it; clearFeedback() }
                         ScheduleReminderOption(R.string.first_schedule_day, day && dayEligible, !saving && dayEligible) {
@@ -223,7 +227,10 @@ internal fun QuickScheduleDialog(
             }
         },
         confirmButton = {
-            Button(enabled = !saving && canSubmit && (later || point != null), onClick = {
+            Button(
+                modifier = Modifier.heightIn(min = TskRSpacing.MinTouchTarget),
+                enabled = !saving && canSubmit && (later || point != null),
+                onClick = {
                 if (later) onConfirm(null)
                 else if (point != null) {
                     val now = ZonedDateTime.now()
@@ -244,15 +251,25 @@ internal fun QuickScheduleDialog(
                     }
                 }
             }) {
-                Text(stringResource(when {
-                    saving -> R.string.quick_capture_saving
-                    later -> if (newCapture) R.string.quick_schedule_capture_later else R.string.quick_schedule_done
-                    newCapture -> R.string.quick_schedule_confirm
-                    else -> R.string.first_schedule_title
-                }))
+                Text(
+                    stringResource(when {
+                        saving -> R.string.quick_capture_saving
+                        later -> if (newCapture) R.string.quick_schedule_capture_later else R.string.quick_schedule_done
+                        newCapture -> R.string.quick_schedule_confirm
+                        else -> R.string.first_schedule_title
+                    }),
+                    fontWeight = FontWeight.Medium
+                )
             }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.quick_schedule_cancel)) } }
+        dismissButton = {
+            TskRTextButton(
+                text = stringResource(R.string.quick_schedule_cancel),
+                onClick = onDismiss,
+                enabled = !saving,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     )
 
     if (pickDate && !saving) {

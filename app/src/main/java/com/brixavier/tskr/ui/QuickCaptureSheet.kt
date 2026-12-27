@@ -21,9 +21,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,7 +93,7 @@ internal fun QuickCaptureSheet(
                 keyboard?.show()
             }
         }
-        Column(Modifier.fillMaxWidth().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.quick_capture),
@@ -107,8 +109,8 @@ internal fun QuickCaptureSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val prompt = if (reviewOnly) R.string.quick_capture_review_prompt else R.string.quick_capture_prompt
-                Text(stringResource(prompt), style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
+                Text(stringResource(prompt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextField(
                     value = draft.title,
                     onValueChange = onEdit,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -117,6 +119,8 @@ internal fun QuickCaptureSheet(
                     maxLines = if (draft.title.contains('\n')) 4 else 1,
                     isError = draft.error == CaptureError.INVALID_TITLE,
                     label = { Text(stringResource(R.string.quick_capture_title)) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = tskRFilledTextFieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         if (reviewOnly) keyboard?.hide() else if (!scheduling) onSubmit(null)
@@ -124,13 +128,18 @@ internal fun QuickCaptureSheet(
                 )
                 Text(
                     stringResource(R.string.quick_capture_unscheduled_summary),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (!reviewOnly) {
-                    TextButton(enabled = !draft.saving && !scheduling && validTaskTitle(draft.title), onClick = {
-                        keyboard?.hide()
-                        scheduling = true
-                    }) { Text(stringResource(R.string.quick_schedule_open)) }
+                    TskRTextButton(
+                        text = stringResource(R.string.quick_schedule_open),
+                        enabled = !draft.saving && !scheduling && validTaskTitle(draft.title),
+                        onClick = {
+                            keyboard?.hide()
+                            scheduling = true
+                        }
+                    )
                 }
                 if (!scheduling && failure != null) {
                     Text(
@@ -140,13 +149,12 @@ internal fun QuickCaptureSheet(
                     )
                 }
             }
-            Button(
+            TskRPrimaryButton(
+                text = stringResource(if (draft.saving) R.string.quick_capture_saving else R.string.quick_capture_submit),
                 onClick = { onSubmit(null) },
                 enabled = !draft.saving && !scheduling && validTaskTitle(draft.title),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite }
-            ) {
-                Text(stringResource(if (draft.saving) R.string.quick_capture_saving else R.string.quick_capture_submit))
-            }
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
     if (!reviewOnly && scheduling) {

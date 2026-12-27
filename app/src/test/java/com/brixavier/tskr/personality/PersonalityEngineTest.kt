@@ -279,4 +279,105 @@ class PersonalityEngineTest {
         val highMsg = engine.getMessage(highSnoozeCtx)
         assertTrue(MessagePools.getPool(MessagePools.TASK_SNOOZED_REPEATED_HIGH).contains(highMsg.text))
     }
+
+    @Test
+    fun unscheduledCommitments_usesActualAgeAndNeverHardcodesThreeDays() {
+        val freshCtx = PersonalityContext(
+            actionType = ActionType.UNSCHEDULED_COMMITMENTS,
+            outstandingCommitments = 1,
+            oldestCommitmentAgeDays = 0
+        )
+        val freshMsg = engine.getMessage(freshCtx).text
+        assertTrue(MessagePools.getPool(MessagePools.ONE_UNSCHEDULED_COMMITMENT).contains(freshMsg))
+        Assert.assertFalse(freshMsg.contains("Three days", ignoreCase = true))
+
+        val agingOneCtx = PersonalityContext(
+            actionType = ActionType.UNSCHEDULED_COMMITMENTS,
+            outstandingCommitments = 1,
+            oldestCommitmentAgeDays = 5
+        )
+        val agingOneMsg = engine.getMessage(agingOneCtx).text
+        assertTrue("Expected dynamic '5 days' in '$agingOneMsg'", agingOneMsg.contains("5 days"))
+        Assert.assertFalse("Must not leave raw {days} placeholder", agingOneMsg.contains("{days}"))
+
+        val agingManyPool = MessagePools.getPool(MessagePools.MULTIPLE_UNSCHEDULED_COMMITMENTS_AGING)
+        val agingManyCtx = PersonalityContext(
+            actionType = ActionType.UNSCHEDULED_COMMITMENTS,
+            outstandingCommitments = 3,
+            oldestCommitmentAgeDays = 6
+        )
+        val seen = (0 until agingManyPool.size).map { engine.getMessage(agingManyCtx).text }
+        assertTrue("Expected at least one aging message with '6 days'", seen.any { it.contains("6 days") })
+        assertTrue("No message may leave raw {days} placeholder", seen.none { it.contains("{days}") })
+    }
+
+    @Test
+    fun homeGreeting_routesByTimeOfDayAndStreakWithoutContradiction() {
+        val morningStreak = engine.getMessage(
+            PersonalityContext(actionType = ActionType.HOME_GREETING, timeOfDayHour = 9, streak = 2)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.HOME_GREETING_MORNING).contains(morningStreak))
+
+        val lateNight = engine.getMessage(
+            PersonalityContext(actionType = ActionType.HOME_GREETING, timeOfDayHour = 23, streak = 2)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.HOME_GREETING_LATE_NIGHT).contains(lateNight))
+
+        val freshStart = engine.getMessage(
+            PersonalityContext(actionType = ActionType.HOME_GREETING, timeOfDayHour = 14, streak = 0)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.HOME_GREETING_FRESH_START).contains(freshStart))
+
+        val afternoonStreak = engine.getMessage(
+            PersonalityContext(actionType = ActionType.HOME_GREETING, timeOfDayHour = 14, streak = 3)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.HOME_GREETING).contains(afternoonStreak))
+    }
+
+    @Test
+    fun completion_routesTimeOfDayPoolsOnlyAtMatchingHours() {
+        val afternoonMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.COMPLETION, timeOfDayHour = 14)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.COMPLETION_NORMAL).contains(afternoonMsg))
+
+        val earlyMorningMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.COMPLETION, timeOfDayHour = 6)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.COMPLETION_EARLY_MORNING).contains(earlyMorningMsg))
+
+        val lateNightMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.COMPLETION, timeOfDayHour = 23)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.COMPLETION_LATE_NIGHT).contains(lateNightMsg))
+    }
+
+    @Test
+    fun workPeriodInProgress_routesByStage() {
+        val startMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.TASK_PERIOD_IN_PROGRESS, workPeriodStage = WorkPeriodStage.START)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.TASK_PERIOD_START).contains(startMsg))
+
+        val midMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.TASK_PERIOD_IN_PROGRESS, workPeriodStage = WorkPeriodStage.MID)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.TASK_PERIOD_MID).contains(midMsg))
+
+        val finalMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.TASK_PERIOD_IN_PROGRESS, workPeriodStage = WorkPeriodStage.FINAL_DAY)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.TASK_PERIOD_FINAL_DAY).contains(finalMsg))
+
+        val generalMsg = engine.getMessage(
+            PersonalityContext(actionType = ActionType.TASK_PERIOD_IN_PROGRESS)
+        ).text
+        assertTrue(MessagePools.getPool(MessagePools.TASK_PERIOD_IN_PROGRESS).contains(generalMsg))
+    }
+
+    @Test
+    fun highSnoozePool_hasNoHardcodedThreeCopy() {
+        val pool = MessagePools.getPool(MessagePools.TASK_SNOOZED_REPEATED_HIGH)
+        assertTrue(pool.none { it.contains("Three", ignoreCase = true) || it.contains("Triple", ignoreCase = true) })
+    }
 }

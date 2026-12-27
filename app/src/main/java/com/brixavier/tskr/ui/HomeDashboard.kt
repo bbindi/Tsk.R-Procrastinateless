@@ -13,7 +13,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.brixavier.tskr.ui.theme.getImportantBadgeContentColor
+import com.brixavier.tskr.ui.theme.getStatusCompletedColor
+import com.brixavier.tskr.ui.theme.getStatusOverdueColor
+import com.brixavier.tskr.ui.theme.getStatusUpcomingColor
+import java.time.temporal.ChronoUnit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,9 +62,11 @@ import com.brixavier.tskr.model.WeeklyProgress
 import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodEligibility
 import com.brixavier.tskr.model.WorkPeriodStatus
+import com.brixavier.tskr.model.isPointTaskOverdue
 import com.brixavier.tskr.model.workPeriodState
 import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 import java.util.Date
 
@@ -54,7 +79,8 @@ internal data class HomeAttentionItem(
 )
 
 internal fun homeAttentionPreview(tasks: List<ReminderUiItem>, clock: Clock): List<HomeAttentionItem> {
-    val now = LocalDateTime.now(clock)
+    val nowZoned = ZonedDateTime.now(clock)
+    val nowDate = nowZoned.toLocalDate()
     val candidates = tasks.asSequence().filter { it.isPending() }.mapNotNull { task ->
         val period = task.workPeriod
         if (period != null) {
@@ -73,8 +99,8 @@ internal fun homeAttentionPreview(tasks: List<ReminderUiItem>, clock: Clock): Li
             } catch (_: DateTimeParseException) {
                 return@mapNotNull null
             }
-            val overdue = start.isBefore(now)
-            val importantToday = !overdue && task.isImportant() && start.toLocalDate() == now.toLocalDate()
+            val overdue = isPointTaskOverdue(start, nowZoned)
+            val importantToday = !overdue && task.isImportant() && start.toLocalDate() == nowDate
             HomeAttentionItem(task, start, overdue, importantToday)
         }
     }.distinctBy { it.task.occurrenceId }.sortedWith(
@@ -98,91 +124,171 @@ internal fun homeAttentionPreview(tasks: List<ReminderUiItem>, clock: Clock): Li
 @Composable
 internal fun HomeGreeting(greeting: String, message: String, streak: Int, onSettings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Tsk.R", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(greeting, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold)
-            if (streak > 0) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocalFireDepartment, null, Modifier.size(16.dp))
-                        Text("$streak day streak", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+            Text(
+                text = greeting,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            IconButton(
+                onClick = onSettings,
+                modifier = Modifier.size(TskRSpacing.MinTouchTarget)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (streak > 0) {
+                TskRStatusIndicator(
+                    icon = Icons.Outlined.LocalFireDepartment,
+                    label = "$streak day streak",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }
 
 @Composable
 internal fun HomeAttention(items: List<HomeAttentionItem>, clock: Clock, onViewAll: () -> Unit,
                            onOpen: (ReminderUiItem) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Needs your attention", Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onViewAll) { Text("View all") }
-        }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(20.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TskRSectionHeader(
+            title = "Needs your attention",
+            actionLabel = "View all",
+            onAction = onViewAll
+        )
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth()) {
                 if (items.isEmpty()) {
-                    Text("No scheduled commitments need your attention.",
-                        Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "No scheduled commitments need your attention.",
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 items.forEachIndexed { index, entry ->
                     key(entry.task.occurrenceId) {
-                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                        if (index > 0) {
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            )
+                        }
                         val task = entry.task
                         val period = task.workPeriod
-                        val (icon, accent) = when {
-                            entry.overdue -> Icons.Default.ErrorOutline to MaterialTheme.colorScheme.error
-                            period != null -> Icons.Default.DateRange to MaterialTheme.colorScheme.tertiary
-                            task.isImportant() -> Icons.Default.Flag to MaterialTheme.colorScheme.error
-                            else -> Icons.Default.Schedule to MaterialTheme.colorScheme.primary
+                        val colors = MaterialTheme.colorScheme
+                        val isDark = colors.surface.luminance() < 0.5f
+                        val nowZoned = ZonedDateTime.now(clock)
+                        val nowDate = nowZoned.toLocalDate()
+                        val daysAhead = ChronoUnit.DAYS.between(nowDate, entry.start.toLocalDate())
+                        val dateColor = when {
+                            entry.overdue -> colors.error
+                            daysAhead <= 0L -> getStatusUpcomingColor(colors, isDark)
+                            daysAhead in 1L..6L -> getStatusCompletedColor(colors, isDark)
+                            else -> colors.onSurfaceVariant
                         }
-                        val subtitle = if (period != null) {
-                            val status = when (entry.periodStatus) {
-                                WorkPeriodStatus.OVERDUE -> "Overdue"
-                                WorkPeriodStatus.IN_PERIOD -> "In progress"
-                                else -> "Upcoming"
-                            }
-                            "${workPeriodLabel(period)} · $status"
+                        val (icon, iconAccent) = when {
+                            entry.overdue -> Icons.Outlined.ErrorOutline to colors.error
+                            period != null -> Icons.Outlined.DateRange to colors.primary
+                            task.isImportant() -> Icons.Outlined.Flag to colors.error
+                            else -> Icons.Outlined.Schedule to dateColor
+                        }
+                        val context = LocalContext.current
+                        val timeText = if (period != null) {
+                            workPeriodLabel(period)
+                        } else if (entry.overdue) {
+                            taskScheduleLabel(entry.start, null, nowZoned, completed = false, overdue = true)
                         } else {
-                            val time = getRelativeTimeSpan(task.date, task.time, Date.from(clock.instant()))
-                            val status = when {
-                                entry.overdue && time == "Yesterday" -> "Overdue · Yesterday"
-                                entry.overdue && !time.startsWith("Overdue") -> "Overdue"
-                                entry.importantToday -> {
-                                    val formatter = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
-                                    "Today, ${formatter.format(Date.from(entry.start.atZone(clock.zone).toInstant()))}"
-                                }
-                                else -> time
+                            val rel = getRelativeTimeSpan(task.date, task.time, Date.from(clock.instant()))
+                            val timeFormatter = android.text.format.DateFormat.getTimeFormat(context)
+                            val formattedClock = timeFormatter.format(Date.from(entry.start.atZone(clock.zone).toInstant()))
+                            when {
+                                daysAhead == 0L -> "Today, $formattedClock"
+                                daysAhead == 1L -> "Tomorrow, $formattedClock"
+                                else -> rel
                             }
-                            if (task.isImportant()) "$status · Important" else status
                         }
-                        Surface(onClick = { onOpen(task) }, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = .12f)),
-                                    contentAlignment = Alignment.Center) { Icon(icon, null, tint = accent) }
-                                Column(Modifier.weight(1f)) {
-                                    Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = accent)
+                        val suffixText = if (period != null) {
+                            when (entry.periodStatus) {
+                                WorkPeriodStatus.OVERDUE -> " · Overdue"
+                                WorkPeriodStatus.IN_PERIOD -> " · In progress"
+                                else -> " · Upcoming"
+                            }
+                        } else if (task.isImportant()) {
+                            " · Important"
+                        } else ""
+                        val suffixColor = when {
+                            period != null && entry.periodStatus == WorkPeriodStatus.OVERDUE -> colors.error
+                            period != null -> colors.onSurfaceVariant
+                            task.isImportant() -> colors.error
+                            else -> colors.onSurfaceVariant
+                        }
+                        val styledSubtitle = buildAnnotatedString {
+                            withStyle(SpanStyle(color = dateColor, fontWeight = FontWeight.Medium)) {
+                                append(timeText)
+                            }
+                            if (suffixText.isNotEmpty()) {
+                                withStyle(SpanStyle(color = suffixColor)) {
+                                    append(suffixText)
                                 }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
+                            }
+                        }
+                        Surface(onClick = { onOpen(task) }, color = colors.surfaceContainerLow) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(iconAccent.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(icon, null, Modifier.size(20.dp), tint = iconAccent) }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        task.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(styledSubtitle, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = colors.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -193,72 +299,148 @@ internal fun HomeAttention(items: List<HomeAttentionItem>, clock: Clock, onViewA
 }
 
 @Composable
-internal fun HomeWeeklyProgress(progress: WeeklyProgress, onInsights: (() -> Unit)?) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+internal fun HomeWeeklyProgress(
+    progress: WeeklyProgress,
+    pending: Int,
+    recurring: Int,
+    plans: Int,
+    onPending: () -> Unit,
+    onRecurring: () -> Unit,
+    onPlans: () -> Unit,
+    onInsights: (() -> Unit)?
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val heroContainer = if (isDark) {
+        lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.34f)
+    } else {
+        colors.primaryContainer
+    }
+    val heroContent = if (isDark) colors.onSurface else colors.onPrimaryContainer
+    val heroMuted = if (isDark) colors.onSurfaceVariant else colors.onPrimaryContainer.copy(alpha = 0.85f)
+    val heroAccent = if (isDark) colors.primary else colors.onPrimaryContainer
+    val heroTrack = if (isDark) colors.surfaceContainerLow else colors.onPrimaryContainer.copy(alpha = 0.18f)
+    val heroDivider = if (isDark) colors.outlineVariant.copy(alpha = 0.35f) else colors.onPrimaryContainer.copy(alpha = 0.14f)
+    val innerTileColor = if (isDark) {
+        colors.surfaceContainerLow
+    } else {
+        colors.surface.copy(alpha = 0.58f).compositeOver(heroContainer)
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = heroContainer,
+        contentColor = heroContent
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Weekly Progress", Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (onInsights != null) TextButton(onClick = onInsights) { Text("Personal Insights") }
+                Text(
+                    "Weekly progress",
+                    Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = heroContent
+                )
+                if (onInsights != null) {
+                    TskRTextButton(
+                        text = "Insights",
+                        onClick = onInsights,
+                        contentColor = heroAccent
+                    )
+                }
             }
             if (progress.totalScheduledCount == 0) {
-                Text("No tasks scheduled for this week.", Modifier.padding(bottom = 8.dp),
-                    style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "No tasks scheduled for this week.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = heroMuted
+                )
             } else {
-                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${progress.progressPercent}%", style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "${progress.progressPercent}%",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = heroAccent
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         LinearProgressIndicator(
                             progress = { progress.progressRatio },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp),
+                            color = heroAccent,
+                            trackColor = heroTrack,
+                            strokeCap = StrokeCap.Round
                         )
-                        Text("${progress.completedCount} of ${progress.totalScheduledCount} scheduled tasks completed this week",
-                            style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${progress.completedCount} of ${progress.totalScheduledCount} scheduled tasks done this week",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = heroMuted
+                        )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun HomeOverview(pending: Int, recurring: Int, plans: Int, onPending: () -> Unit,
-                          onRecurring: () -> Unit, onPlans: () -> Unit) {
-    val metrics = listOf(
-        Triple("Pending", pending, Icons.Default.Checklist) to onPending,
-        Triple("Recurring", recurring, Icons.Default.Repeat) to onRecurring,
-        Triple("Plans", plans, Icons.Default.Flag) to onPlans
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("At a Glance", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold)
-        BoxWithConstraints {
-            val stacked = maxWidth < 290.dp || LocalDensity.current.fontScale >= 1.25f
-            val content: @Composable (String, Int, ImageVector, () -> Unit, Modifier) -> Unit =
-                { label, count, icon, click, modifier ->
-                    Surface(onClick = click, modifier = modifier,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                            Column {
-                                Text(count.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(label, style = MaterialTheme.typography.labelMedium)
+            HorizontalDivider(color = heroDivider)
+            // Integrated At a Glance counts inside Weekly Progress
+            val metrics = listOf(
+                Triple("Pending", pending, Icons.Outlined.Checklist) to onPending,
+                Triple("Recurring", recurring, Icons.Outlined.Repeat) to onRecurring,
+                Triple("Plans", plans, Icons.Outlined.Flag) to onPlans
+            )
+            BoxWithConstraints {
+                val stacked = maxWidth < 270.dp || LocalDensity.current.fontScale >= 1.25f
+                val tile: @Composable (String, Int, ImageVector, () -> Unit, Modifier) -> Unit =
+                    { label, count, icon, click, modifier ->
+                        Surface(
+                            onClick = click,
+                            modifier = modifier,
+                            color = innerTileColor,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Row(
+                                Modifier
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(icon, null, Modifier.size(16.dp), tint = colors.primary)
+                                Column {
+                                    Text(
+                                        count.toString(),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            if (stacked) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    metrics.forEach { (metric, click) -> content(metric.first, metric.second, metric.third, click, Modifier.fillMaxWidth()) }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    metrics.forEach { (metric, click) -> content(metric.first, metric.second, metric.third, click, Modifier.weight(1f)) }
+                if (stacked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        metrics.forEach { (m, click) -> tile(m.first, m.second, m.third, click, Modifier.fillMaxWidth()) }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        metrics.forEach { (m, click) -> tile(m.first, m.second, m.third, click, Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -269,11 +451,11 @@ internal fun HomeOverview(pending: Int, recurring: Int, plans: Int, onPending: (
 internal fun PrimaryNavigation(selected: Screen, showInsights: Boolean, modifier: Modifier = Modifier,
                                onMeasured: (Int) -> Unit, onSelect: (Screen) -> Unit, onCreate: () -> Unit) {
     val items = listOf(
-        Triple(Screen.Home, Icons.Default.Home, "Home"),
-        Triple(Screen.Tasks, Icons.Default.CheckCircle, "Tasks"),
-        Triple(Screen.Plans, Icons.Default.Flag, "Plans"),
-        Triple(Screen.Calendar, Icons.Default.CalendarToday, "Calendar"),
-        Triple(Screen.Insights, Icons.Default.BarChart, "Insights")
+        Triple(Screen.Home, Pair(Icons.Filled.Home, Icons.Outlined.Home), "Home"),
+        Triple(Screen.Tasks, Pair(Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle), "Tasks"),
+        Triple(Screen.Plans, Pair(Icons.Filled.Flag, Icons.Outlined.Flag), "Plans"),
+        Triple(Screen.Calendar, Pair(Icons.Filled.CalendarToday, Icons.Outlined.CalendarToday), "Calendar"),
+        Triple(Screen.Insights, Pair(Icons.Filled.BarChart, Icons.Outlined.BarChart), "Insights")
     ).filter { showInsights || it.first != Screen.Insights }
     BoxWithConstraints(modifier.fillMaxWidth().testTag("floating-navigation").onSizeChanged { onMeasured(it.height) },
         contentAlignment = Alignment.Center) {
@@ -299,8 +481,9 @@ internal fun PrimaryNavigation(selected: Screen, showInsights: Boolean, modifier
                 Row(Modifier.then(if (scrolling) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth())
                     .padding(horizontal = 8.dp, vertical = 6.dp).height(height - 12.dp).selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically) {
-                    items.forEach { (screen, icon, label) ->
+                    items.forEach { (screen, icons, label) ->
                         val active = selected == screen
+                        val icon = if (active) icons.first else icons.second
                         val weight by animateFloatAsState(if (active) 1f + expansion else 1f, label = "tab width")
                         val fade by animateFloatAsState(if (active) 1f else 0f, label = "tab label")
                         val corner by animateFloatAsState(if (active) 24f else 26f, label = "tab corner")

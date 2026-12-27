@@ -41,8 +41,18 @@ class SoundPreferencesTest {
     @Test
     fun testMissingPreference_returnsNull() {
         assertNull(store.getSoundUri(SoundType.NORMAL))
+        assertNull(store.getSoundUri(SoundType.TIMER_END))
         assertNull(store.getSoundUri(SoundType.IMPORTANT))
         assertNull(store.getSoundUri(SoundType.MISSION_MODE))
+    }
+
+    @Test
+    fun testSaveAndRetrieveTimerEndSoundUri() {
+        val testUri = "content://media/internal/audio/media/300"
+        store.setSoundUri(SoundType.TIMER_END, testUri)
+        assertEquals(testUri, store.getSoundUri(SoundType.TIMER_END))
+        assertNull(store.getSoundUri(SoundType.NORMAL))
+        assertNull(store.getSoundUri(SoundType.IMPORTANT))
     }
 
     @Test
@@ -80,12 +90,14 @@ class SoundPreferencesTest {
     @Test
     fun testResetAllSounds_clearsAllSoundPreferences() {
         store.setSoundUri(SoundType.NORMAL, "content://test/1")
+        store.setSoundUri(SoundType.TIMER_END, "content://test/timer")
         store.setSoundUri(SoundType.IMPORTANT, "content://test/2")
         store.setSoundUri(SoundType.MISSION_MODE, "content://test/3")
 
         store.resetAllSounds()
 
         assertNull(store.getSoundUri(SoundType.NORMAL))
+        assertNull(store.getSoundUri(SoundType.TIMER_END))
         assertNull(store.getSoundUri(SoundType.IMPORTANT))
         assertNull(store.getSoundUri(SoundType.MISSION_MODE))
     }

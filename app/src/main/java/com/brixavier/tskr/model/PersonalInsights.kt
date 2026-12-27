@@ -69,7 +69,8 @@ internal data class PersonalInsights(
     val window: InsightsWindow,
     val recordedCompletions: RecordedCompletions,
     val outstanding: OutstandingCommitments,
-    val advanced: AdvancedInsights
+    val advanced: AdvancedInsights,
+    val habits: HabitAnalytics = HabitAnalytics()
 )
 
 internal fun calculatePersonalInsights(
@@ -77,7 +78,10 @@ internal fun calculatePersonalInsights(
     tasks: List<Reminder>,
     occurrences: List<ReminderOccurrence>,
     looseEndTaskIds: Set<String>,
-    workPeriodStatuses: Map<String, WorkPeriodStatus?>
+    workPeriodStatuses: Map<String, WorkPeriodStatus?>,
+    plans: List<Plan> = emptyList(),
+    planSteps: List<PlanStep> = emptyList(),
+    endedSessions: List<FocusSessionSample> = emptyList()
 ): PersonalInsights {
     val completed = occurrences.filter { it.isCompleted() }.distinctBy { it.id }
     val datedCompletions = completed.mapNotNull { it.completedAtMs?.let(Instant::ofEpochMilli) }
@@ -126,9 +130,25 @@ internal fun calculatePersonalInsights(
         pendingWithoutClassifiableSchedule = unclassified,
         scheduledWithUnresolvedDeadline = unresolved
     )
-    return PersonalInsights(window, recorded, outstanding, advancedInsights(
-        window, selectedCompletions, datedCompletions, recorded.retainedWithoutCompletionTime, outstanding
-    ))
+    val habits = calculateHabitAnalytics(
+        window = window,
+        tasks = tasks,
+        occurrences = occurrences,
+        looseEndTaskIds = looseEndTaskIds,
+        workPeriodOccurrenceIds = workPeriodStatuses.keys,
+        plans = plans,
+        planSteps = planSteps,
+        endedSessions = endedSessions
+    )
+    return PersonalInsights(
+        window,
+        recorded,
+        outstanding,
+        advancedInsights(
+            window, selectedCompletions, datedCompletions, recorded.retainedWithoutCompletionTime, outstanding
+        ),
+        habits
+    )
 }
 
 private enum class Deadline { CURRENT, OVERDUE, UNRESOLVED }

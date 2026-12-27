@@ -64,4 +64,37 @@ class NotificationChannelManagerTest {
         // Must contain only alphanumeric, underscores, or hyphens
         assertTrue(channelId.matches(Regex("^[a-zA-Z0-9_-]+$")))
     }
+
+    @Test
+    fun testTimerEndCategoryPrefix_isDistinctFromNormalAndImportant() {
+        val uri = "content://settings/system/alarm_alert"
+        assertEquals("timer_end", NotificationChannelManager.categoryPrefixFor(SoundType.TIMER_END))
+        assertEquals("normal", NotificationChannelManager.categoryPrefixFor(SoundType.NORMAL))
+        assertEquals("important", NotificationChannelManager.categoryPrefixFor(SoundType.IMPORTANT))
+
+        val timerEndId = NotificationChannelManager.generateChannelId("timer_end", uri)
+        val normalId = NotificationChannelManager.generateChannelId("normal", uri)
+        val importantId = NotificationChannelManager.generateChannelId("important", uri)
+
+        assertTrue(timerEndId.startsWith("tsk_r_channel_timer_end_"))
+        assertNotEquals(timerEndId, normalId)
+        assertNotEquals(timerEndId, importantId)
+    }
+
+    @Test
+    fun testFindDeletableObsoleteChannelIds_retainsChannelsWithActiveNotifications() {
+        val activeChannel = NotificationChannelManager.generateChannelId("timer_end", "content://new")
+        val oldWithLivePost = NotificationChannelManager.generateChannelId("timer_end", "content://old_live")
+        val oldIdle = NotificationChannelManager.generateChannelId("timer_end", "content://old_idle")
+        val otherCategory = NotificationChannelManager.generateChannelId("normal", "content://other")
+
+        val deletable = NotificationChannelManager.findDeletableObsoleteChannelIds(
+            existingChannelIds = listOf(activeChannel, oldWithLivePost, oldIdle, otherCategory),
+            activeNotificationChannelIds = setOf(oldWithLivePost),
+            categoryPrefix = "timer_end",
+            activeChannelId = activeChannel
+        )
+
+        assertEquals(listOf(oldIdle), deletable)
+    }
 }

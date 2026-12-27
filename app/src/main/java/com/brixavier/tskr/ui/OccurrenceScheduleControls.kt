@@ -39,8 +39,12 @@ import com.brixavier.tskr.model.WorkPeriodResult
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -90,10 +94,12 @@ internal fun OccurrenceScheduleControls(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var minutes by remember { mutableStateOf("") }
+    var selectedPreset by remember { mutableStateOf<Long?>(null) }
 
     fun open(target: ScheduleDialog, initial: LocalDateTime = LocalDateTime.now().plusHours(1)) {
         selection = initial.withSecond(0).withNano(0)
         minutes = ""
+        selectedPreset = null
         error = null
         dialog = target
     }
@@ -218,34 +224,132 @@ internal fun OccurrenceScheduleControls(
                         }
                     }
                     ScheduleDialog.SNOOZE -> {
-                        Text(if (workPeriod) "Snoozing delays this reminder without changing your Work Period."
-                            else "The task keeps its scheduled date and time.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (preset in listOf(5L, 15L, 30L, 60L)) {
-                                OutlinedButton(enabled = !busy, onClick = {
-                                    submit { onSnooze(checkNotNull(snoozeAfterMinutes(preset, System.currentTimeMillis()))) }
-                                }) { Text(if (preset == 60L) "1 hour" else "$preset min") }
+                        val colors = MaterialTheme.colorScheme
+                        Text(
+                            if (workPeriod) "Snoozing delays this reminder without changing your Work Period."
+                            else "The task keeps its scheduled date and time.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                        val presetRows = listOf(listOf(5L, 15L), listOf(30L, 60L))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            presetRows.forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEach { preset ->
+                                        val isSelected = selectedPreset == preset && minutes.isEmpty()
+                                        Surface(
+                                            onClick = {
+                                                if (!busy) {
+                                                    selectedPreset = preset
+                                                    minutes = ""
+                                                }
+                                            },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                            contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    if (preset == 60L) "1 hour" else "$preset min",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            OutlinedButton(enabled = !busy, onClick = {
-                                val now = LocalDateTime.now()
-                                val today = now.toLocalDate()
-                                open(ScheduleDialog.SNOOZE_AT, minOf(now.plusHours(1), today.atTime(23, 59)))
-                            }) { Text("Later today") }
-                            OutlinedButton(enabled = !busy, onClick = {
-                                open(ScheduleDialog.SNOOZE_AT, LocalDate.now().plusDays(1).atTime(9, 0))
-                            }) { Text("Tomorrow") }
-                            OutlinedButton(enabled = !busy, onClick = { open(ScheduleDialog.SNOOZE_AT) }) {
-                                Text("Choose date and time")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        if (!busy) {
+                                            val now = LocalDateTime.now()
+                                            val today = now.toLocalDate()
+                                            open(ScheduleDialog.SNOOZE_AT, minOf(now.plusHours(1), today.atTime(23, 59)))
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = colors.surfaceContainerHigh
+                                ) {
+                                    Box(
+                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Later today", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        if (!busy) {
+                                            open(ScheduleDialog.SNOOZE_AT, LocalDate.now().plusDays(1).atTime(9, 0))
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = colors.surfaceContainerHigh
+                                ) {
+                                    Box(
+                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Tomorrow", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = { if (!busy) open(ScheduleDialog.SNOOZE_AT) },
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surfaceContainerHigh
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                                ) {
+                                    Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.primary)
+                                    Text("Choose date and time", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                }
                             }
                         }
-                        OutlinedTextField(
+                        TextField(
                             value = minutes,
-                            onValueChange = { minutes = it },
+                            onValueChange = {
+                                minutes = it
+                                if (it.isNotEmpty()) selectedPreset = null
+                            },
                             enabled = !busy,
                             label = { Text("Custom minutes") },
+                            leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null, tint = colors.onSurfaceVariant) },
                             isError = minutes.isNotEmpty() && !validCustom,
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = colors.surfaceContainerHigh,
+                                unfocusedContainerColor = colors.surfaceContainerHigh,
+                                errorContainerColor = colors.surfaceContainerHigh,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                errorIndicatorColor = Color.Transparent
+                            )
                         )
                     }
                     ScheduleDialog.SNOOZE_AT, ScheduleDialog.MOVE -> {
@@ -298,11 +402,15 @@ internal fun OccurrenceScheduleControls(
         confirmButton = {
             when (current) {
                 ScheduleDialog.OPTIONS -> Unit
-                ScheduleDialog.SNOOZE -> Button(enabled = validCustom && !busy, onClick = {
-                    val epoch = minutes.toLongOrNull()?.let { snoozeAfterMinutes(it, System.currentTimeMillis()) }
-                        ?: return@Button
-                    submit { onSnooze(epoch) }
-                }) { Text("Use custom") }
+                ScheduleDialog.SNOOZE -> Button(
+                    enabled = (validCustom || selectedPreset != null) && !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = {
+                        val mins = minutes.toLongOrNull() ?: selectedPreset ?: return@Button
+                        val epoch = snoozeAfterMinutes(mins, System.currentTimeMillis()) ?: return@Button
+                        submit { onSnooze(epoch) }
+                    }
+                ) { Text("Snooze") }
                 else -> Button(enabled = !busy, onClick = {
                     val date = selection.toLocalDate()
                     val time = selection.toLocalTime()

@@ -25,6 +25,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.gms.ads.nativead.MediaView
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdView
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Reusable Compose component rendering an AdMob Native Ad within Tsk.R's Material 3 Expressive styling.
@@ -41,24 +42,31 @@ fun NativeAdCard(
 
     var nativeAdState by remember { mutableStateOf<NativeAd?>(null) }
     var adLoadFailed by remember { mutableStateOf(false) }
+    val disposed = remember { AtomicBoolean(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val headlineColor = colorScheme.onSurface.toArgb()
     val bodyColor = colorScheme.onSurfaceVariant.toArgb()
     val advertiserColor = colorScheme.onSurfaceVariant.copy(alpha = 0.85f).toArgb()
-    val ctaBgColor = colorScheme.primary.toArgb()
-    val ctaTextColor = colorScheme.onPrimary.toArgb()
+    val ctaBgColor = colorScheme.secondaryContainer.toArgb()
+    val ctaTextColor = colorScheme.onSecondaryContainer.toArgb()
 
     LaunchedEffect(canRequestAds, isInitialized) {
         if (canRequestAds && isInitialized && nativeAdState == null && !adLoadFailed) {
             NativeAdLoader.loadNativeAd(
                 context = context,
                 onAdLoaded = { ad ->
+                    if (disposed.get()) {
+                        ad.destroy()
+                        return@loadNativeAd
+                    }
                     nativeAdState?.destroy()
                     nativeAdState = ad
                 },
                 onAdFailed = { _ ->
-                    adLoadFailed = true
+                    if (!disposed.get()) {
+                        adLoadFailed = true
+                    }
                 }
             )
         }
@@ -66,6 +74,7 @@ fun NativeAdCard(
 
     DisposableEffect(Unit) {
         onDispose {
+            disposed.set(true)
             nativeAdState?.destroy()
             nativeAdState = null
         }
@@ -77,42 +86,28 @@ fun NativeAdCard(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Ad Badge Header Row (keeps Ad badge clearly visible and unobtrusive)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Ad attribution badge (all SDK-provided ad assets render strictly inside NativeAdView below)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(6.dp)
                 ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = "Sponsored",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    ad.store?.let { storeName ->
-                        Text(
-                            text = storeName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Sponsored",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
 
                 // NativeAdView Binding with full asset handling
@@ -150,13 +145,13 @@ fun NativeAdCard(
                         }
 
                         val iconView = ImageView(ctx).apply {
-                            val iconSize = dpToPx(44)
+                            val iconSize = dpToPx(38)
                             layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
-                                marginEnd = dpToPx(12)
+                                marginEnd = dpToPx(10)
                             }
                             outlineProvider = object : ViewOutlineProvider() {
                                 override fun getOutline(view: View, outline: android.graphics.Outline) {
-                                    outline.setRoundRect(0, 0, view.width, view.height, 10f * density)
+                                    outline.setRoundRect(0, 0, view.width, view.height, 8f * density)
                                 }
                             }
                             clipToOutline = true
@@ -170,9 +165,9 @@ fun NativeAdCard(
                         }
 
                         val headlineView = TextView(ctx).apply {
-                            textSize = 15f
+                            textSize = 14f
                             setTypeface(null, Typeface.BOLD)
-                            maxLines = 2
+                            maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
                         }
 
@@ -195,52 +190,53 @@ fun NativeAdCard(
                         appInfoRow.addView(iconView)
                         appInfoRow.addView(textColumn)
 
-                        // 2. MediaView for visual creatives (collapses to GONE if not provided)
+                        // 2. Compact MediaView for visual creatives (collapses to GONE if not provided)
                         val mediaView = MediaView(ctx).apply {
                             layoutParams = LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
-                                dpToPx(180)
+                                dpToPx(120)
                             ).apply {
-                                topMargin = dpToPx(8)
+                                topMargin = dpToPx(6)
                                 bottomMargin = dpToPx(4)
                             }
                             outlineProvider = object : ViewOutlineProvider() {
                                 override fun getOutline(view: View, outline: android.graphics.Outline) {
-                                    outline.setRoundRect(0, 0, view.width, view.height, 12f * density)
+                                    outline.setRoundRect(0, 0, view.width, view.height, 10f * density)
                                 }
                             }
                             clipToOutline = true
                             visibility = View.GONE
                         }
 
-                        // 3. Body text (collapses to GONE if empty)
+                        // 3. Concise body text (max 2 lines, collapses to GONE if empty)
                         val bodyView = TextView(ctx).apply {
-                            textSize = 13f
-                            maxLines = 3
+                            textSize = 12.5f
+                            maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                             layoutParams = LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = dpToPx(6)
-                                bottomMargin = dpToPx(6)
+                                topMargin = dpToPx(4)
+                                bottomMargin = dpToPx(4)
                             }
                             visibility = View.GONE
                         }
 
-                        // 4. Call To Action button (styled with M3 primary tokens)
+                        // 4. Compact Call To Action button (M3 tonal styling, >= 44dp height)
                         val ctaView = TextView(ctx).apply {
-                            textSize = 14f
+                            textSize = 13.5f
                             setTypeface(null, Typeface.BOLD)
                             gravity = Gravity.CENTER
-                            val padV = dpToPx(10)
-                            val padH = dpToPx(16)
+                            minHeight = dpToPx(44)
+                            val padV = dpToPx(8)
+                            val padH = dpToPx(14)
                             setPadding(padH, padV, padH, padV)
                             layoutParams = LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = dpToPx(8)
+                                topMargin = dpToPx(6)
                             }
                             isClickable = true
                             isFocusable = true

@@ -12,9 +12,9 @@ class VersionAndReleaseConfigTest {
     }
 
     @Test
-    fun testVersionCode_isFifteenForRelease() {
-        assertTrue(BuildConfig.VERSION_CODE >= 15)
-        assertEquals(15, BuildConfig.VERSION_CODE)
+    fun testVersionCode_isSixteenForRelease() {
+        assertTrue(BuildConfig.VERSION_CODE >= 16)
+        assertEquals(16, BuildConfig.VERSION_CODE)
     }
 
     @Test

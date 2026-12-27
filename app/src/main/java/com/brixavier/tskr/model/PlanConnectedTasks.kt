@@ -25,6 +25,20 @@ internal fun connectedTaskProgressByPlan(
     .groupBy { checkNotNull(it.template.planId) }
     .mapValues { (id, tasks) -> PlanProgress(id, completedTasks = tasks.count { it.completed }, totalTasks = tasks.size) }
 
+/**
+ * Combines lightweight plan steps and connected tasks into one unified [PlanProgress]
+ * so Home and Plans surfaces never ignore connected tasks.
+ */
+internal fun combinedPlanProgress(
+    planId: String,
+    stepProgress: PlanProgress?,
+    connectedProgress: PlanProgress?
+): PlanProgress = PlanProgress(
+    planId = planId,
+    completedTasks = (stepProgress?.completedTasks ?: 0) + (connectedProgress?.completedTasks ?: 0),
+    totalTasks = (stepProgress?.totalTasks ?: 0) + (connectedProgress?.totalTasks ?: 0)
+)
+
 private fun connectedTaskProjection(
     templates: List<Reminder>,
     occurrences: List<ReminderUiItem>,

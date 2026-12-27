@@ -38,6 +38,30 @@ object NotificationChannelManager {
     const val LEGACY_CHANNEL_ID = "tsk_r_mission_critical_v3"
     private const val CHANNEL_PREFIX = "tsk_r_channel_"
 
+    fun categoryPrefixFor(soundType: SoundType): String = when (soundType) {
+        SoundType.IMPORTANT, SoundType.MISSION_MODE -> "important"
+        SoundType.TIMER_END -> "timer_end"
+        SoundType.NORMAL -> "normal"
+    }
+
+    /**
+     * Returns obsolete dynamic channel IDs for [categoryPrefix] that can be safely deleted
+     * because they are neither [activeChannelId] nor backing any currently displayed notification.
+     */
+    internal fun findDeletableObsoleteChannelIds(
+        existingChannelIds: Collection<String>,
+        activeNotificationChannelIds: Set<String>,
+        categoryPrefix: String,
+        activeChannelId: String
+    ): List<String> {
+        val targetPrefix = "${CHANNEL_PREFIX}${categoryPrefix}_"
+        return existingChannelIds.filter { id ->
+            id.startsWith(targetPrefix) &&
+                id != activeChannelId &&
+                id !in activeNotificationChannelIds
+        }
+    }
+
     /**
      * Generates a safe, deterministic channel ID from category and sound URI.
      */
@@ -56,7 +80,7 @@ object NotificationChannelManager {
     /**
      * Retrieves or creates a sound-specific NotificationChannel for the given SoundType.
      * Reuses existing channel if the sound URI matches, or creates a new dynamic channel if sound changed.
-     * Automatically cleans up obsolete Tsk.R dynamic channels for the same category.
+     * Cleans up obsolete Tsk.R dynamic channels only when they have no active notifications.
      */
     fun getOrCreateNotificationChannel(
         context: Context,
@@ -69,34 +93,38 @@ object NotificationChannelManager {
 
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val resolvedUri = SoundResolver.resolveSoundUri(context, store, soundType)
-        val categoryPrefix = when (soundType) {
-            SoundType.IMPORTANT -> "important"
-            else -> "normal"
-        }
+        val categoryPrefix = categoryPrefixFor(soundType)
 
         val channelId = generateChannelId(categoryPrefix, resolvedUri.toString())
         val channelName = when (soundType) {
-            SoundType.IMPORTANT -> "Important Mission Alerts"
-            else -> "Default Reminder Alerts"
+            SoundType.IMPORTANT, SoundType.MISSION_MODE -> "Mission Mode & Important Alerts"
+            SoundType.TIMER_END -> "Focus & Work Period End Alerts"
+            SoundType.NORMAL -> "Default Reminder Alerts"
+        }
+        val channelDescription = when (soundType) {
+            SoundType.IMPORTANT, SoundType.MISSION_MODE -> "Urgent Important reminder notifications and Mission Mode alerts."
+            SoundType.TIMER_END -> "Attention-grabbing alerts when an Activity Mode timer or Work Period ends."
+            SoundType.NORMAL -> "Standard reminder notifications and Work Period check-ins."
         }
 
         // Create channel if it doesn't already exist
         val existingChannel = notificationManager.getNotificationChannel(channelId)
         if (existingChannel == null) {
             val audioUsage = when (soundType) {
-                SoundType.IMPORTANT -> AudioAttributes.USAGE_ALARM
-                else -> AudioAttributes.USAGE_NOTIFICATION
+                SoundType.IMPORTANT, SoundType.MISSION_MODE, SoundType.TIMER_END -> AudioAttributes.USAGE_ALARM
+                SoundType.NORMAL -> AudioAttributes.USAGE_NOTIFICATION
             }
+            val bypassDnd = soundType == SoundType.IMPORTANT || soundType == SoundType.MISSION_MODE
 
             val channel = NotificationChannel(
                 channelId,
                 channelName,
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Channel for Tsk.R $categoryPrefix alerts"
+                description = channelDescription
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 500, 200, 500)
-                setBypassDnd(soundType == SoundType.IMPORTANT)
+                setBypassDnd(bypassDnd)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
                 setSound(
                     resolvedUri,
@@ -109,14 +137,14 @@ object NotificationChannelManager {
             notificationManager.createNotificationChannel(channel)
         }
 
-        // Clean up obsolete dynamic Tsk.R channels for this category
+        // Clean up obsolete dynamic Tsk.R channels for this category only if idle
         cleanupObsoleteChannels(notificationManager, categoryPrefix, activeChannelId = channelId)
 
         return channelId
     }
 
     /**
-     * Safely deletes obsolete dynamic Tsk.R notification channels for a category that are no longer active.
+     * Safely deletes obsolete dynamic Tsk.R notification channels that have no active notifications.
      */
     private fun cleanupObsoleteChannels(
         notificationManager: NotificationManager,
@@ -126,12 +154,20 @@ object NotificationChannelManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
 
         try {
-            val targetPrefix = "${CHANNEL_PREFIX}${categoryPrefix}_"
-            val channels = notificationManager.notificationChannels ?: return
-            for (channel in channels) {
-                if (channel.id.startsWith(targetPrefix) && channel.id != activeChannelId) {
-                    notificationManager.deleteNotificationChannel(channel.id)
-                }
+            val existingIds = notificationManager.notificationChannels?.map { it.id } ?: return
+            val activeNotificationChannelIds = runCatching {
+                notificationManager.activeNotifications
+                    .mapNotNull { it.notification?.channelId }
+                    .toSet()
+            }.getOrNull() ?: return
+            val deletableIds = findDeletableObsoleteChannelIds(
+                existingChannelIds = existingIds,
+                activeNotificationChannelIds = activeNotificationChannelIds,
+                categoryPrefix = categoryPrefix,
+                activeChannelId = activeChannelId
+            )
+            for (channelId in deletableIds) {
+                notificationManager.deleteNotificationChannel(channelId)
             }
         } catch (_: Exception) {
             // Ignore channel cleanup errors on vendor-modified ROMs

@@ -2,15 +2,12 @@ package com.brixavier.tskr.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.graphics.luminance
-import com.brixavier.tskr.ui.theme.getImportantBadgeContainerColor
-import com.brixavier.tskr.ui.theme.getImportantBadgeContentColor
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,25 +18,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,8 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,10 +62,16 @@ import com.brixavier.tskr.bloc.ReminderEvent
 import com.brixavier.tskr.bloc.ReminderState
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.Reminder
+import com.brixavier.tskr.model.ReminderOccurrence
+import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.model.WorkPeriodState
+import com.brixavier.tskr.model.WorkPeriodStatus
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
+import com.brixavier.tskr.ui.theme.getImportantBadgeContainerColor
+import com.brixavier.tskr.ui.theme.getImportantBadgeContentColor
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -80,6 +80,44 @@ private val filterOrder = listOf(
     TaskFilter.ALL, TaskFilter.UNSCHEDULED, TaskFilter.ACTIVE,
     TaskFilter.RECURRING, TaskFilter.COMPLETED, TaskFilter.OVERDUE
 )
+
+internal enum class TaskLibrarySection(val label: String) {
+    OVERDUE("Overdue"),
+    TODAY("Today"),
+    TOMORROW("Tomorrow"),
+    LATER("Later"),
+    UNSCHEDULED("Unscheduled"),
+    COMPLETED("Completed")
+}
+
+internal fun classifyTaskSection(
+    task: Reminder,
+    overdue: Boolean,
+    point: LocalDateTime?,
+    period: WorkPeriodState?,
+    today: LocalDate
+): TaskLibrarySection {
+    if (!task.isActive) return TaskLibrarySection.COMPLETED
+    if (overdue) return TaskLibrarySection.OVERDUE
+    if (period?.period != null) {
+        if (period.status == WorkPeriodStatus.IN_PERIOD) return TaskLibrarySection.TODAY
+        val startDate = when (val p = period.period) {
+            is WorkPeriod.DateOnly -> p.start
+            is WorkPeriod.Timed -> p.start.toLocalDate()
+        }
+        return when {
+            !startDate.isAfter(today) -> TaskLibrarySection.TODAY
+            startDate == today.plusDays(1) -> TaskLibrarySection.TOMORROW
+            else -> TaskLibrarySection.LATER
+        }
+    }
+    val date = point?.toLocalDate() ?: return TaskLibrarySection.UNSCHEDULED
+    return when {
+        !date.isAfter(today) -> TaskLibrarySection.TODAY
+        date == today.plusDays(1) -> TaskLibrarySection.TOMORROW
+        else -> TaskLibrarySection.LATER
+    }
+}
 
 @Composable
 internal fun TasksPage(
@@ -101,7 +139,18 @@ internal fun TasksPage(
     val canRequestAds = adManager?.canRequestAds?.collectAsState()?.value ?: false
     val isSdkInitialized = adManager?.isInitialized?.collectAsState()?.value ?: false
     val now = taskPresentationTime()
-    val pendingOccMap = remember(state.pendingOccurrences) { state.pendingOccurrences.associateBy { it.templateId } }
+    val today = now.toLocalDate()
+
+    // Match pending occurrences by templateId ?: id (earliest pending first) so Tasks and Home never disagree.
+    val pendingOccMap = remember(state.pendingOccurrences) {
+        state.pendingOccurrences
+            .groupBy { it.templateId ?: it.id }
+            .mapValues { (_, list) ->
+                list.minWithOrNull(compareBy<ReminderOccurrence> {
+                    if (it.date != null && it.time != null) "${it.date} ${it.time}" else "\uFFFF"
+                }.thenBy { it.id })
+            }
+    }
     val completedOccMap = remember(state.completedOccurrences) {
         state.completedOccurrences.associateBy { it.templateId ?: it.id }
     }
@@ -152,42 +201,49 @@ internal fun TasksPage(
             matchesFilter && (query.isEmpty() || reminder.title.lowercase(Locale.US).contains(query) ||
                 reminder.notes.lowercase(Locale.US).contains(query) || reminder.subTasksRaw.lowercase(Locale.US).contains(query) ||
                 planMap[reminder.planId]?.name?.lowercase(Locale.US)?.contains(query) == true)
-        }.sortedWith { first, second ->
-            fun group(task: Reminder) = when {
-                !task.isActive -> 2
-                task.id in overdueIds -> 0
-                else -> 1
-            }
-            val groupOrder = group(first).compareTo(group(second))
-            if (groupOrder != 0) {
-                groupOrder
-            } else if (!first.isActive) {
-                val recent = (completedOccMap[second.id]?.completedAtMs ?: 0L)
-                    .compareTo(completedOccMap[first.id]?.completedAtMs ?: 0L)
-                if (recent != 0) recent else "${second.date} ${second.time}".compareTo("${first.date} ${first.time}")
-            } else {
-                val priority = second.isImportant().compareTo(first.isImportant())
-                if (priority != 0) priority else "${first.date} ${first.time}".compareTo("${second.date} ${second.time}")
+        }
+    }
+
+    val groupedSections = remember(filtered, overdueIds, pointsByTask, periodsByTask, today, completedOccMap) {
+        val buckets = filtered.groupBy { task ->
+            classifyTaskSection(task, task.id in overdueIds, pointsByTask[task.id], periodsByTask[task.id], today)
+        }
+        TaskLibrarySection.entries.mapNotNull { section ->
+            val list = buckets[section].orEmpty()
+            if (list.isEmpty()) null else section to list.sortedWith { first, second ->
+                if (!first.isActive) {
+                    val recent = (completedOccMap[second.id]?.completedAtMs ?: 0L)
+                        .compareTo(completedOccMap[first.id]?.completedAtMs ?: 0L)
+                    if (recent != 0) recent else "${second.date} ${second.time}".compareTo("${first.date} ${first.time}")
+                } else {
+                    val priority = second.isImportant().compareTo(first.isImportant())
+                    if (priority != 0) priority else "${first.date} ${first.time}".compareTo("${second.date} ${second.time}")
+                }
             }
         }
     }
+    val flatTasks = remember(groupedSections) { groupedSections.flatMap { it.second } }
+
     val emptyLibraryCopy = remember(personalityEngine, reminders.isEmpty()) {
         if (reminders.isEmpty()) personalityEngine.getMessage(PersonalityContext(ActionType.EMPTY_STATE)).text else ""
     }
 
-    Column(Modifier.fillMaxWidth().statusBarsPadding()
-        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomClearance),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.task_library_title), Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, contentDescription = "Settings") }
-        }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TskRScreenHeader(
+            title = stringResource(R.string.task_library_title),
+            onOpenSettings = onOpenSettings
+        )
         TextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             placeholder = { Text(stringResource(R.string.task_search_hint)) },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             trailingIcon = if (searchQuery.isNotEmpty()) {
                 {
                     IconButton(onClick = { onSearchChange("") }) {
@@ -197,22 +253,19 @@ internal fun TasksPage(
             } else null,
             modifier = Modifier.fillMaxWidth().testTag("task-library-search"),
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent
-            )
+            shape = RoundedCornerShape(16.dp),
+            colors = tskRFilledTextFieldColors()
         )
-        LibraryFilters(selectedFilter, counts, filtered.size, query.isNotEmpty(), onFilterSelected)
+        LibraryFilterRow(selectedFilter, counts, flatTasks.size, query.isNotEmpty(), onFilterSelected)
+
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f).testTag("task-library-list"),
             state = listState,
+            contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (filtered.isEmpty()) {
-                item {
+            if (flatTasks.isEmpty()) {
+                item("tasks-empty") {
                     val message = when {
                         query.isNotEmpty() -> stringResource(R.string.task_search_empty)
                         selectedFilter == TaskFilter.UNSCHEDULED -> stringResource(R.string.unscheduled_empty)
@@ -222,21 +275,53 @@ internal fun TasksPage(
                         selectedFilter == TaskFilter.ACTIVE -> stringResource(R.string.task_empty_active)
                         else -> emptyLibraryCopy
                     }
-                    Text(message, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 24.dp),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TskREmptyState(
+                        icon = Icons.Outlined.CheckCircle,
+                        title = "Nothing here",
+                        body = message
+                    )
                 }
             } else {
-                val adIndex = NativeAdEligibility.getTaskLibraryAdIndex(filtered.size)
+                val adIndex = NativeAdEligibility.getTaskLibraryAdIndex(flatTasks.size)
                 val showAd = adManager != null && NativeAdEligibility.shouldShowTaskLibraryAd(
-                    taskCount = filtered.size, canRequestAds = canRequestAds, isSdkInitialized = isSdkInitialized
+                    taskCount = flatTasks.size, canRequestAds = canRequestAds, isSdkInitialized = isSdkInitialized
                 )
-                itemsIndexed(filtered, key = { _, task -> task.id }) { index, task ->
-                    Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TaskLibraryCard(task, planMap[task.planId], pointsByTask[task.id], periodsByTask[task.id], now,
-                            overdue = task.id in overdueIds,
-                            onOpen = { onOpenTask(unscheduledOccurrences[task.id] ?: task.id) },
-                            onToggle = { onEvent(ReminderEvent.ToggleReminder(task.id, !task.isActive)) })
-                        if (showAd && index == adIndex - 1) NativeAdCard(adManager)
+                var runningIndex = 0
+                groupedSections.forEach { (section, sectionTasks) ->
+                    val startIndex = runningIndex
+                    runningIndex += sectionTasks.size
+                    item(key = "section-${section.name}") {
+                        Text(
+                            text = section.label,
+                            modifier = Modifier
+                                .padding(top = if (startIndex == 0) 4.dp else 8.dp, bottom = 2.dp)
+                                .semantics { heading() },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (section == TaskLibrarySection.OVERDUE) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    itemsIndexed(sectionTasks, key = { _, task -> task.id }) { localIndex, task ->
+                        val globalIndex = startIndex + localIndex
+                        Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TaskLibraryCard(
+                                task = task,
+                                plan = planMap[task.planId],
+                                point = pointsByTask[task.id],
+                                period = periodsByTask[task.id],
+                                now = now,
+                                overdue = task.id in overdueIds,
+                                onOpen = { onOpenTask(unscheduledOccurrences[task.id] ?: pendingOccMap[task.id]?.id ?: task.id) },
+                                onToggle = { onEvent(ReminderEvent.ToggleReminder(pendingOccMap[task.id]?.id ?: task.id, !task.isActive)) }
+                            )
+                            if (showAd && globalIndex == adIndex - 1) {
+                                NativeAdCard(adManager)
+                            }
+                        }
                     }
                 }
             }
@@ -245,7 +330,7 @@ internal fun TasksPage(
 }
 
 @Composable
-private fun LibraryFilters(
+private fun LibraryFilterRow(
     selectedFilter: TaskFilter,
     counts: Map<TaskFilter, Int>,
     results: Int,
@@ -254,11 +339,19 @@ private fun LibraryFilters(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val numbers = insightsNumbers()
-    val picker: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier) {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("task-library-filter")) {
-                Text(stringResource(selectedFilter.label(), numbers.format(counts.getValue(selectedFilter))),
-                    Modifier.weight(1f, fill = false))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box {
+            FilledTonalButton(
+                onClick = { expanded = true },
+                modifier = Modifier.heightIn(min = TskRSpacing.MinTouchTarget).testTag("task-library-filter"),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+            ) {
+                Text(selectedFilter.shortLabel(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                 Icon(Icons.Default.ArrowDropDown, stringResource(R.string.task_filter_accessibility))
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -274,28 +367,26 @@ private fun LibraryFilters(
                 }
             }
         }
+        // Single unified task count on the right (no duplicate count inside the filter pill)
+        Text(
+            text = pluralStringResource(
+                if (searching) R.plurals.task_search_results else R.plurals.task_results,
+                results,
+                results
+            ),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
-    val count: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier) {
-            Text(pluralStringResource(if (searching) R.plurals.task_search_results else R.plurals.task_results,
-                results, results), style = MaterialTheme.typography.bodySmall)
-            if (searching) Text(stringResource(R.string.task_filter_whole_library),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 310.dp * LocalDensity.current.fontScale) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                picker(Modifier.weight(0.52f))
-                count(Modifier.weight(0.48f))
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                picker(Modifier.fillMaxWidth())
-                count(Modifier.fillMaxWidth())
-            }
-        }
-    }
+}
+
+private fun TaskFilter.shortLabel(): String = when (this) {
+    TaskFilter.ALL -> "All"
+    TaskFilter.UNSCHEDULED -> "Loose Ends"
+    TaskFilter.ACTIVE -> "Active"
+    TaskFilter.RECURRING -> "Recurring"
+    TaskFilter.COMPLETED -> "Completed"
+    TaskFilter.OVERDUE -> "Overdue"
 }
 
 private fun TaskFilter.label(): Int = when (this) {
@@ -320,30 +411,67 @@ private fun TaskLibraryCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val completed = !task.isActive
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (completed) Text(stringResource(R.string.task_completed), style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant)
-                if (task.isImportant() && !completed) TaskPriorityLabel(true)
-                TaskScheduleLine(taskScheduleLabel(point, period, now, completed, overdue), overdue)
-                if (plan != null) TaskMetadataLine(Icons.Outlined.Flag, plan.name)
-                if (task.isRecurring()) TaskMetadataLine(Icons.Outlined.Repeat, buildRecurrenceSummary(task.toRecurrenceRule()))
-                if (task.subTasksRaw.isNotBlank()) {
-                    val steps = remember(task.subTasksRaw) { task.subTasksRaw.split("|").filter { it.isNotBlank() } }
-                    TaskMetadataLine(Icons.Outlined.Checklist,
-                        stringResource(R.string.task_checklist_progress, steps.count { it.trim().startsWith("[x] ") }, steps.size))
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (task.isImportant() && !completed) {
+                        Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = stringResource(R.string.task_important),
+                            modifier = Modifier.size(14.dp),
+                            tint = colors.error
+                        )
+                    }
+                    Text(
+                        task.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (completed) colors.onSurfaceVariant else colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (task.notes.isNotBlank()) Text(task.notes, style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TaskScheduleLine(taskScheduleLabel(point, period, now, completed, overdue), overdue)
+                val metaParts = buildList {
+                    if (plan != null) add(plan.name)
+                    if (task.isRecurring()) add(buildRecurrenceSummary(task.toRecurrenceRule()))
+                    if (task.subTasksRaw.isNotBlank()) {
+                        val steps = task.subTasksRaw.split("|").filter { it.isNotBlank() }
+                        add("${steps.count { it.trim().startsWith("[x] ") }}/${steps.size} steps")
+                    }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
-                Icon(if (completed) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                    contentDescription = stringResource(if (completed) R.string.task_restore_action else R.string.task_complete_action, task.title),
-                    tint = if (completed) colors.primary else colors.onSurfaceVariant)
+            IconButton(onClick = onToggle, modifier = Modifier.size(TskRSpacing.MinTouchTarget)) {
+                Icon(
+                    imageVector = if (completed) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = stringResource(
+                        if (completed) R.string.task_restore_action else R.string.task_complete_action,
+                        task.title
+                    ),
+                    tint = if (completed) colors.primary else colors.onSurfaceVariant
+                )
             }
         }
     }

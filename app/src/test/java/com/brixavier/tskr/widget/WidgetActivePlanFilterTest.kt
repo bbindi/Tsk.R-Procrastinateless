@@ -156,4 +156,52 @@ class WidgetActivePlanFilterTest {
         assertEquals(1, state.pendingTasks.size)
         assertEquals("Dangling Plan Task", state.pendingTasks.first().title)
     }
+
+    @Test
+    fun activePlanWithOnlyConnectedTasksPopulatesPlanProgressAndTaskPlanName() = runBlocking {
+        val dao = db.reminderDao()
+        val plan = Plan(id = "p-fin", name = "2027 Financial Plan", status = Plan.STATUS_ACTIVE)
+        dao.insertPlan(plan)
+
+        val doneTask = Reminder(
+            id = "rem-done", title = "Open savings account", date = "2026-12-01", time = "09:00",
+            isActive = false, planId = plan.id
+        )
+        val pendingTask = Reminder(
+            id = "rem-open", title = "Make first repayment", date = "2027-01-05", time = "17:00",
+            isActive = true, planId = plan.id
+        )
+        val pendingOcc = ReminderOccurrence(
+            id = "occ-open", templateId = pendingTask.id, title = pendingTask.title,
+            date = pendingTask.date, time = pendingTask.time, status = ReminderOccurrence.STATUS_PENDING,
+            planId = plan.id
+        )
+        dao.insertReminder(doneTask)
+        dao.insertReminder(pendingTask)
+        dao.insertOccurrence(pendingOcc)
+
+        val state = WidgetDataResolver.resolveWidgetState(db, nowStr = "2026-12-27 08:00")
+        assertTrue(state.hasActivePlan())
+        assertEquals("2027 Financial Plan", state.activePlanName)
+        assertEquals(1, state.activePlanCompletedTasks)
+        assertEquals(2, state.activePlanTotalTasks)
+        assertEquals(50, state.getPlanProgressPercent())
+        assertEquals("2027 Financial Plan", state.pendingTasks.first().planName)
+    }
+
+    @Test
+    fun incrementStreakIfNeeded_tracksConsecutiveDaysAndIsIdempotentSameDay() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("widget_streak_test_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val day1 = java.time.LocalDate.of(2026, 12, 27)
+        assertEquals(1, incrementStreakIfNeeded(prefs, day1))
+        // Repeated completion same day does not double-increment
+        assertEquals(1, incrementStreakIfNeeded(prefs, day1))
+        // Next consecutive day increments to 2
+        assertEquals(2, incrementStreakIfNeeded(prefs, day1.plusDays(1)))
+        // Skipping a day resets to 1
+        assertEquals(1, incrementStreakIfNeeded(prefs, day1.plusDays(3)))
+    }
 }

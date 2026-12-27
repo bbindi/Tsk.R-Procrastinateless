@@ -5,6 +5,9 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
+import com.google.android.play.core.install.model.ActivityResult
+import com.google.android.play.core.install.model.InstallStatus
+import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -170,5 +173,57 @@ class InAppUpdateManagerTest {
 
         manager.checkForUpdate()
         assertEquals(InAppUpdateStatus.Downloaded, manager.updateStatus.value)
+    }
+
+    @Test
+    fun test10_resolveInAppUpdateStatus_prioritizesDownloadedEvenAfterDismissed() {
+        val resolved = resolveInAppUpdateStatus(
+            currentStatus = InAppUpdateStatus.Dismissed,
+            updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
+            installStatus = InstallStatus.DOWNLOADED,
+            isFlexibleAllowed = true
+        )
+        assertEquals(InAppUpdateStatus.Downloaded, resolved)
+    }
+
+    @Test
+    fun test11_resolveInAppUpdateStatus_respectsDismissedWhenNotDownloaded() {
+        val resolved = resolveInAppUpdateStatus(
+            currentStatus = InAppUpdateStatus.Dismissed,
+            updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
+            installStatus = InstallStatus.UNKNOWN,
+            isFlexibleAllowed = true
+        )
+        assertEquals(InAppUpdateStatus.Dismissed, resolved)
+    }
+
+    @Test
+    fun test12_resolveInAppUpdateStatus_clearsStalePromptWhenNoUpdateAvailable() {
+        val resolved = resolveInAppUpdateStatus(
+            currentStatus = InAppUpdateStatus.UpdateAvailable,
+            updateAvailability = UpdateAvailability.UPDATE_NOT_AVAILABLE,
+            installStatus = InstallStatus.UNKNOWN,
+            isFlexibleAllowed = false
+        )
+        assertEquals(InAppUpdateStatus.Idle, resolved)
+    }
+
+    @Test
+    fun test13_resolveUpdateFlowResult_handlesCancelAcceptAndFailure() {
+        assertEquals(
+            InAppUpdateStatus.Dismissed,
+            resolveUpdateFlowResult(InAppUpdateStatus.UpdateAvailable, Activity.RESULT_CANCELED)
+        )
+        assertEquals(
+            InAppUpdateStatus.Idle,
+            resolveUpdateFlowResult(InAppUpdateStatus.UpdateAvailable, Activity.RESULT_OK)
+        )
+        assertEquals(
+            InAppUpdateStatus.Failed(ActivityResult.RESULT_IN_APP_UPDATE_FAILED),
+            resolveUpdateFlowResult(
+                InAppUpdateStatus.UpdateAvailable,
+                ActivityResult.RESULT_IN_APP_UPDATE_FAILED
+            )
+        )
     }
 }

@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brixavier.tskr.R
 import com.brixavier.tskr.bloc.workPeriodClockChanges
 import com.brixavier.tskr.data.PendingUnscheduledTask
+import com.brixavier.tskr.model.calendarDaysSince
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -59,9 +60,8 @@ internal fun homeCommitmentPreview(
 }
 
 internal fun commitmentAgeDays(task: PendingUnscheduledTask, now: ZonedDateTime): Int? {
-    val timestamp = reliableCreationTime(task, now.toInstant().toEpochMilli()) ?: return null
-    val createdDate = Instant.ofEpochMilli(timestamp).atZone(now.zone).toLocalDate()
-    return ChronoUnit.DAYS.between(createdDate, now.toLocalDate()).toInt()
+    val timestamp = task.createdAtMs ?: return null
+    return calendarDaysSince(timestamp, now.toInstant(), now.zone)?.toInt()
 }
 
 @Composable
@@ -81,11 +81,11 @@ internal fun HomeCommitments(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,14 +94,16 @@ internal fun HomeCommitments(
                         text = stringResource(R.string.home_commitments),
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         pluralStringResource(R.plurals.home_commitments_count, count, count),
-                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content)
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onReview) { Text(stringResource(R.string.home_review_commitments)) }
+                TskRTextButton(text = stringResource(R.string.home_review_commitments), onClick = onReview)
             }
             Text(
                 message,
@@ -114,8 +116,8 @@ internal fun HomeCommitments(
                     Surface(
                         onClick = { onOpenOccurrence(task.occurrenceId) },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Row(
                             modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),

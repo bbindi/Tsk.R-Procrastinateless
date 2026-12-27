@@ -67,7 +67,8 @@ data class UserNotification(
     val isError: Boolean = false,
     val personalityAction: ActionType? = null,
     val actionLabel: String? = null,
-    val action: UserNotificationAction? = null
+    val action: UserNotificationAction? = null,
+    val snoozeCount: Int = 0
 )
 
 /**
@@ -642,7 +643,12 @@ class ReminderBloc(
                     ?: return@withContext false
                 reminderScheduler.reconcile()
             }
-            emitNotification(message = "Reminder snoozed.", personalityAction = ActionType.TASK_SNOOZED)
+            val updatedSnoozeCount = reminderDao.getOccurrenceById(id)?.snoozeCount ?: 1
+            emitNotification(
+                message = "Reminder snoozed.",
+                personalityAction = ActionType.TASK_SNOOZED,
+                snoozeCount = updatedSnoozeCount
+            )
             updateWidget()
             true
         }
@@ -916,7 +922,8 @@ class ReminderBloc(
         message: String,
         personalityAction: ActionType? = null,
         actionLabel: String? = null,
-        action: UserNotificationAction? = null
+        action: UserNotificationAction? = null,
+        snoozeCount: Int = 0
     ) {
         val notification = UserNotification(
             eventId = notificationIdGenerator.incrementAndGet(),
@@ -924,7 +931,8 @@ class ReminderBloc(
             isError = false,
             personalityAction = personalityAction,
             actionLabel = actionLabel,
-            action = action
+            action = action,
+            snoozeCount = snoozeCount
         )
         val undoTargetId = (action as? UserNotificationAction.UndoPlanCompletion)?.planId
         _state.update {

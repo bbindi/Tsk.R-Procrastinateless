@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.brixavier.tskr.model.*
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 
 @Composable
@@ -305,7 +306,8 @@ internal fun CalendarPointAgendaItem(
     item: CalendarItem,
     template: Reminder,
     open: () -> Unit,
-    toggle: () -> Unit
+    toggle: () -> Unit,
+    showDate: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
@@ -315,11 +317,22 @@ internal fun CalendarPointAgendaItem(
         else -> colors.secondary
     }
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
     val time = runCatching {
         val wallTime = LocalTime.parse(item.time)
         android.text.format.DateFormat.getTimeFormat(context).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
             .format(java.util.Date.from(wallTime.atDate(LocalDate.ofEpochDay(0)).toInstant(java.time.ZoneOffset.UTC)))
     }.getOrDefault(item.time)
+    val dateLabel = if (showDate) {
+        val parsed = runCatching { LocalDate.parse(item.date) }.getOrNull()
+        val today = LocalDate.now()
+        when (parsed) {
+            null -> null
+            today.minusDays(1) -> stringResource(R.string.task_yesterday)
+            today -> stringResource(R.string.task_today)
+            else -> parsed.format(DateTimeFormatter.ofPattern("d MMM", locale))
+        }
+    } else null
     AgendaCard(accent, Modifier.testTag("calendar-point-agenda").clickable(role = Role.Button, onClick = open)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -332,7 +345,7 @@ internal fun CalendarPointAgendaItem(
             Text(stringResource(status), style = MaterialTheme.typography.labelMedium,
                 color = if (item.isOverdue) colors.error else colors.onSurface)
             val recurrence = template.getRecurrenceDisplayName().takeIf { item.isRecurring() }
-            Text(listOfNotNull(time, recurrence, item.planName).joinToString(" · "),
+            Text(listOfNotNull(dateLabel, time, recurrence, item.planName).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         IconButton(onClick = toggle) {

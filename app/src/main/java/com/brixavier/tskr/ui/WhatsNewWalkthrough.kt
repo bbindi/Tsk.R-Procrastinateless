@@ -16,12 +16,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,12 +68,12 @@ internal data class WalkthroughSlide(
 )
 
 internal val v3WalkthroughSlides = listOf(
-    WalkthroughSlide(Icons.Default.AutoAwesome, R.string.v3_intro_1_title, R.string.v3_intro_1_subtitle, R.string.v3_intro_1_body),
-    WalkthroughSlide(Icons.Default.Bolt, R.string.v3_intro_2_title, R.string.v3_intro_2_subtitle, R.string.v3_intro_2_body),
-    WalkthroughSlide(Icons.Default.DateRange, R.string.v3_intro_3_title, R.string.v3_intro_3_subtitle, R.string.v3_intro_3_body),
-    WalkthroughSlide(Icons.Default.Timer, R.string.v3_intro_4_title, R.string.v3_intro_4_subtitle, R.string.v3_intro_4_body),
-    WalkthroughSlide(Icons.Default.Description, R.string.v3_intro_5_title, R.string.v3_intro_5_subtitle, R.string.v3_intro_5_body),
-    WalkthroughSlide(Icons.Default.BarChart, R.string.v3_intro_6_title, R.string.v3_intro_6_subtitle, R.string.v3_intro_6_body)
+    WalkthroughSlide(Icons.Outlined.AutoAwesome, R.string.v3_intro_1_title, R.string.v3_intro_1_subtitle, R.string.v3_intro_1_body),
+    WalkthroughSlide(Icons.Outlined.Bolt, R.string.v3_intro_2_title, R.string.v3_intro_2_subtitle, R.string.v3_intro_2_body),
+    WalkthroughSlide(Icons.Outlined.DateRange, R.string.v3_intro_3_title, R.string.v3_intro_3_subtitle, R.string.v3_intro_3_body),
+    WalkthroughSlide(Icons.Outlined.Timer, R.string.v3_intro_4_title, R.string.v3_intro_4_subtitle, R.string.v3_intro_4_body),
+    WalkthroughSlide(Icons.Outlined.Description, R.string.v3_intro_5_title, R.string.v3_intro_5_subtitle, R.string.v3_intro_5_body),
+    WalkthroughSlide(Icons.Outlined.BarChart, R.string.v3_intro_6_title, R.string.v3_intro_6_subtitle, R.string.v3_intro_6_body)
 )
 
 @Composable
@@ -129,9 +129,11 @@ internal fun WhatsNewWalkthrough(
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
-            TextButton(onClick = { finish(V3IntroductionOutcome.SKIPPED) }, enabled = !saving) {
-                Text(stringResource(R.string.v3_intro_skip))
-            }
+            TskRTextButton(
+                text = stringResource(R.string.v3_intro_skip),
+                onClick = { finish(V3IntroductionOutcome.SKIPPED) },
+                enabled = !saving
+            )
         }
 
         AnimatedContent(
@@ -178,15 +180,15 @@ internal fun WhatsNewWalkthrough(
                     )
                     Card(
                         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
                         Text(
                             stringResource(slide.body),
                             style = MaterialTheme.typography.bodyLarge,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                            modifier = Modifier.fillMaxWidth().padding(20.dp)
                         )
                     }
                 }
@@ -218,37 +220,30 @@ internal fun WhatsNewWalkthrough(
         }
 
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (currentSlide > 0) {
-                OutlinedButton(
+                TskRSecondaryButton(
+                    text = stringResource(R.string.v3_intro_back),
                     onClick = { if (currentSlide > 0) currentSlide-- },
                     enabled = !saving,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.v3_intro_back))
-                }
+                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    height = TskRSpacing.PrimaryButtonHeight
+                )
             }
-            Button(
+            TskRPrimaryButton(
+                text = stringResource(if (currentSlide < slides.lastIndex) R.string.v3_intro_next else R.string.v3_intro_finish),
                 onClick = {
                     if (currentSlide < slides.lastIndex) currentSlide++
                     else finish(V3IntroductionOutcome.COMPLETED)
                 },
                 enabled = !saving,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (currentSlide < slides.lastIndex) {
-                    Text(stringResource(R.string.v3_intro_next))
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp))
-                } else {
-                    Text(stringResource(R.string.v3_intro_finish), textAlign = TextAlign.Center)
-                }
-            }
+                modifier = if (currentSlide == 0) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            )
         }
     }
 }

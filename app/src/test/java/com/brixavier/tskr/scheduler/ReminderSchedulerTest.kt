@@ -112,6 +112,21 @@ class ReminderSchedulerTest {
     }
 
     @Test
+    fun shouldUseAlarmClock_onlyForWallClockDueSnoozeAndWorkPeriodEnd() {
+        assertTrue(shouldUseAlarmClock(AlarmPurpose.DUE, elapsed = false))
+        assertTrue(shouldUseAlarmClock(AlarmPurpose.SNOOZE, elapsed = false))
+        assertTrue(shouldUseAlarmClock(AlarmPurpose.WORK_PERIOD_END, elapsed = false))
+
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.DUE, elapsed = true))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.ADVANCE_WEEK, elapsed = false))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.ADVANCE_DAY, elapsed = false))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.ACTIVITY_CHECK, elapsed = false))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.ACTIVITY_CHECK, elapsed = true))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.WORK_PERIOD_START, elapsed = false))
+        assertFalse(shouldUseAlarmClock(AlarmPurpose.WORK_PERIOD_CHECK_IN, elapsed = false))
+    }
+
+    @Test
     fun configurableAlerts_occurrenceInheritsTemplateAlertFlags() {
         val template = Reminder(
             title = "Report",

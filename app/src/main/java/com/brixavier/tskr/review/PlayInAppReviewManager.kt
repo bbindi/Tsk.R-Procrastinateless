@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.play.core.review.ReviewManager
 import com.google.android.play.core.review.ReviewManagerFactory
 
@@ -61,6 +63,14 @@ class PlayInAppReviewManager(
             val request = reviewManager.requestReviewFlow()
             request.addOnCompleteListener { task ->
                 if (task.isSuccessful) {
+                    val isForeground = (activity as? LifecycleOwner)?.lifecycle?.currentState
+                        ?.isAtLeast(Lifecycle.State.RESUMED) ?: true
+                    if (activity.isFinishing || activity.isDestroyed || !isForeground) {
+                        logWarn("Activity is no longer resumed/active; skipping review flow launch.")
+                        hasEvaluatedInSession = false
+                        onComplete()
+                        return@addOnCompleteListener
+                    }
                     val reviewInfo = task.result
                     val flow = reviewManager.launchReviewFlow(activity, reviewInfo)
                     flow.addOnCompleteListener { _ ->

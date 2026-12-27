@@ -3,6 +3,7 @@ package com.brixavier.tskr.widget
 import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.Reminder
 import com.brixavier.tskr.model.ReminderOccurrence
+import com.brixavier.tskr.model.WorkPeriod
 import com.brixavier.tskr.personality.ActionType
 import com.brixavier.tskr.personality.MessagePools
 import com.brixavier.tskr.personality.PersonalityContext
@@ -12,6 +13,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -410,5 +413,57 @@ class WidgetExperienceTest {
         val lateQuote = WidgetDataResolver.getStableWidgetPersonalityQuote(lateOverdueCtx, "2026-09-25")
         assertTrue(MessagePools.getPool(MessagePools.WIDGET_OVERDUE_LATE).contains(lateQuote) ||
                    MessagePools.getPool(MessagePools.TASK_DUE_IMPORTANT).contains(lateQuote))
+    }
+
+    @Test
+    fun testDateOnlyWorkPeriod_isIncludedAndFormattedInWidgetItems() {
+        val periodReminder = Reminder(
+            id = "r-wp",
+            title = "Prepare Q1 Report",
+            date = "2026-09-25",
+            time = null,
+            priority = Reminder.PRIORITY_IMPORTANT
+        )
+        val periodOcc = ReminderOccurrence(
+            id = "occ-wp",
+            templateId = "r-wp",
+            title = "Prepare Q1 Report",
+            date = "2026-09-25",
+            time = null,
+            priority = Reminder.PRIORITY_IMPORTANT,
+            status = ReminderOccurrence.STATUS_PENDING
+        )
+        val period = WorkPeriod.DateOnly(LocalDate.of(2026, 9, 24), LocalDate.of(2026, 9, 28))
+
+        val items = WidgetDataResolver.mapPendingOccurrencesToWidgetItems(
+            pendingOccurrences = listOf(periodOcc),
+            templateMap = mapOf(periodReminder.id to periodReminder),
+            nowStr = nowStr,
+            workPeriods = mapOf(periodOcc.id to period)
+        )
+
+        assertEquals(1, items.size)
+        val item = items.first()
+        assertFalse(item.isOverdue)
+        assertNotNull(item.workPeriodLabel)
+        assertEquals(item.workPeriodLabel, formatWidgetTaskSchedule(item))
+    }
+
+    @Test
+    fun testFormatWidgetTaskSchedule_neverShowsFutureCopyForOverdueItem() {
+        val item = WidgetTaskItem(
+            reminderId = "r1",
+            occurrenceId = "occ-1",
+            title = "Call bank",
+            date = "2026-09-25",
+            time = "12:00",
+            priority = Reminder.PRIORITY_IMPORTANT,
+            isRecurring = false,
+            isOverdue = true
+        )
+        // 20 seconds past due: getRelativeTimeSpan truncates diffMinutes to 0 -> must not say "Starts in..."
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse("2026-09-25 12:00:20")!!
+        val label = formatWidgetTaskSchedule(item, now)
+        assertTrue("Expected overdue label, got: $label", label.startsWith("Overdue"))
     }
 }

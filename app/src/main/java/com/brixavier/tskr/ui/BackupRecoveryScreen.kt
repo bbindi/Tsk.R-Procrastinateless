@@ -145,22 +145,20 @@ internal fun BackupRecoveryScreen(model: BackupScreenModel, onBack: () -> Unit, 
                         model.notice?.let { notice ->
                             BackupNoticeCard(notice) { model.leave(); onHome() }
                         }
-                        Button(
-                            onClick = model::showCreate, enabled = picker == null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                        ) {
-                            Icon(Icons.Outlined.Archive, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Create backup")
-                        }
-                        OutlinedButton(
-                            onClick = model::chooseRestore, enabled = picker == null,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                        ) {
-                            Icon(Icons.Outlined.Restore, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Restore a backup")
-                        }
+                        TskRPrimaryButton(
+                            text = "Create backup",
+                            onClick = model::showCreate,
+                            enabled = picker == null,
+                            leadingIcon = Icons.Outlined.Archive,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TskRSecondaryButton(
+                            text = "Restore a backup",
+                            onClick = model::chooseRestore,
+                            enabled = picker == null,
+                            leadingIcon = Icons.Outlined.Restore,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Text("A standard backup is readable by anyone with the file. Choose password protection for extra privacy.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -240,7 +238,8 @@ private fun CreateBackupContent(onCreate: (BackupProtection, CharArray?) -> Unit
         Text("Anyone with access to a standard backup can read its contents.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Button(
+    TskRPrimaryButton(
+        text = "Choose where to save",
         onClick = {
             val secret = if (protected) passphrase.toCharArray() else null
             passphrase = ""
@@ -248,8 +247,9 @@ private fun CreateBackupContent(onCreate: (BackupProtection, CharArray?) -> Unit
             visible = false
             onCreate(protection, secret)
         },
-        enabled = valid, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-    ) { Text("Choose where to save") }
+        enabled = valid,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -288,9 +288,11 @@ private fun PasswordField(
     label: String, value: String, change: (String) -> Unit,
     visible: Boolean, toggle: (() -> Unit)?, isError: Boolean = false,
 ) {
-    OutlinedTextField(
+    TextField(
         value = value, onValueChange = change, singleLine = true, isError = isError,
         modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = tskRFilledTextFieldColors(),
         label = { Text(label) },
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -371,20 +373,30 @@ private fun RestorePreviewContent(
     if (preview.interruptedSessions > 0) {
         Text("Imported active Activity Mode sessions will remain stopped.", style = MaterialTheme.typography.bodyMedium)
     }
-    Button(onClick = { respond(request) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-        Text("Restore")
-    }
-    OutlinedButton(onClick = { respond(null) }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+    TskRPrimaryButton(
+        text = "Restore",
+        onClick = { respond(request) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    TskRSecondaryButton(
+        text = "Cancel",
+        onClick = { respond(null) },
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
 private fun BackupProgress(message: String, canCancel: Boolean, onCancel: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.titleLarge)
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (canCancel) TextButton(onClick = onCancel) { Text("Cancel") }
+            if (canCancel) TskRTextButton(text = "Cancel", onClick = onCancel)
         }
     }
 }
@@ -395,12 +407,16 @@ private fun BackupNoticeCard(notice: BackupNotice, onHome: () -> Unit) {
         is BackupNotice.Export -> exportMessage(notice.result)
         is BackupNotice.Restore -> restoreMessage(notice.result)
     }
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge)
             if (notice is BackupNotice.Restore && notice.result is RecoveryResult.Committed) {
-                TextButton(onClick = onHome) { Text("Go to Home") }
+                TskRTextButton(text = "Go to Home", onClick = onHome)
             }
         }
     }

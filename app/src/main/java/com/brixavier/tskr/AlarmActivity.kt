@@ -8,6 +8,7 @@ import android.net.Uri
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -56,6 +57,7 @@ import com.brixavier.tskr.personality.PersonalityContext
 import com.brixavier.tskr.personality.PersonalityEngine
 import com.brixavier.tskr.personality.PersonalityIntensity
 import com.brixavier.tskr.personality.UrgencyLevel
+import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import androidx.lifecycle.lifecycleScope
 import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
@@ -67,6 +69,7 @@ import com.brixavier.tskr.ui.theme.ReminderAppTheme
 import com.brixavier.tskr.ui.theme.StatusOverdueDark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -214,8 +217,18 @@ fun rememberMissionModePalette(alarmStage: String, isCompleted: Boolean, isOverd
  */
 class AlarmActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_AUDIO_OWNED_BY_NOTIFICATION = "EXTRA_AUDIO_OWNED_BY_NOTIFICATION"
+        private const val STATE_DEADLINE_ELAPSED_MS = "state_alarm_deadline_elapsed_ms"
+        private const val STATE_DEADLINE_DELIVERY_KEY = "state_alarm_deadline_delivery_key"
+        private const val ALARM_SIGNAL_TIMEOUT_MS = 60_000L
+    }
+
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
+    private var alarmTimeoutJob: Job? = null
+    private var signalDeadlineElapsedMs: Long? = null
+    private var signalDeadlineDeliveryKey: String? = null
     
     private val database by lazy { ReminderDatabase.getDatabase(this) }
     private val scheduler by lazy { ReminderScheduler(this) }
@@ -223,6 +236,12 @@ class AlarmActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            if (savedInstanceState.containsKey(STATE_DEADLINE_ELAPSED_MS)) {
+                signalDeadlineElapsedMs = savedInstanceState.getLong(STATE_DEADLINE_ELAPSED_MS)
+                signalDeadlineDeliveryKey = savedInstanceState.getString(STATE_DEADLINE_DELIVERY_KEY)
+            }
+        }
 
         val delivery = AlarmDelivery.read(intent)
         if (delivery == null) {
@@ -231,6 +250,14 @@ class AlarmActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             if (scheduler.isCurrent(delivery)) showMission(delivery) else finish()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        signalDeadlineElapsedMs?.let { deadline ->
+            outState.putLong(STATE_DEADLINE_ELAPSED_MS, deadline)
+            outState.putString(STATE_DEADLINE_DELIVERY_KEY, signalDeadlineDeliveryKey)
         }
     }
 
@@ -265,7 +292,9 @@ class AlarmActivity : ComponentActivity() {
         val personalityEngine = PersonalityEngine()
         val missionQuote = personalityEngine.getMessage(ctx).text
 
-        startAlarmSignals()
+        val audioOwnedByNotification = intent.getBooleanExtra(EXTRA_AUDIO_OWNED_BY_NOTIFICATION, false)
+        val deliveryKey = "${delivery.identity.kind}:${delivery.identity.ownerId}:${delivery.identity.purpose.name}:${delivery.generation}"
+        startAlarmSignals(playAudio = !audioOwnedByNotification, deliveryKey = deliveryKey)
 
         setContent {
             ReminderAppTheme(darkTheme = isSystemInDarkTheme()) {
@@ -353,12 +382,14 @@ class AlarmActivity : ComponentActivity() {
                     onStartNow = {
                         if (!isCompletingState && !isCompletedState) {
                             isCompletingState = true
+                            stopAlarmSignals()
                             scope.launch {
                                 val isRecurring = reminder?.isRecurring() == true
                                 if (!scheduler.performAction(delivery, snooze = false)) {
                                     dismissAlarm()
                                     return@launch
                                 }
+                                runCatching { InAppReviewEligibilityEngine.create(applicationContext).recordTaskCompletion() }
 
                                 // Resolve completion quote
                                 val completionCtx = PersonalityContext(
@@ -451,58 +482,88 @@ class AlarmActivity : ComponentActivity() {
     }
 
     /**
-     * Triggers hardware vibrations and rings the default alarm ringtone.
+     * Triggers Mission Mode signals with a recreation-safe deadline armed before starting playback.
+     * When launched from an audible notification delivery, audio stays owned by the notification channel
+     * so alarms never play twice or risk silent hand-off races.
      */
-    private fun startAlarmSignals() {
-        try {
-            val soundStore = SharedPreferencesSoundStore(this)
-            val alarmUri = SoundResolver.resolveSoundUri(this, soundStore, SoundType.IMPORTANT)
-
-            ringtone = try {
-                RingtoneManager.getRingtone(applicationContext, alarmUri)?.apply {
-                    audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    play()
-                }
-            } catch (_: Exception) {
-                val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                RingtoneManager.getRingtone(applicationContext, fallbackUri)?.apply {
-                    audioAttributes = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    play()
-                }
+    private fun startAlarmSignals(playAudio: Boolean, deliveryKey: String) {
+        stopAlarmSignals()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val deadline = if (signalDeadlineDeliveryKey == deliveryKey && signalDeadlineElapsedMs != null) {
+            signalDeadlineElapsedMs!!
+        } else {
+            (nowElapsed + ALARM_SIGNAL_TIMEOUT_MS).also {
+                signalDeadlineElapsedMs = it
+                signalDeadlineDeliveryKey = deliveryKey
             }
+        }
+        val remainingMs = deadline - nowElapsed
+        if (remainingMs <= 0L) return
 
+        // Arm the timeout cap before starting any audio or vibration signal.
+        alarmTimeoutJob = lifecycleScope.launch {
+            delay(remainingMs)
+            stopAlarmSignals()
+        }
+
+        if (playAudio) {
+            runCatching {
+                val soundStore = SharedPreferencesSoundStore(this)
+                val alarmUri = SoundResolver.resolveSoundUri(this, soundStore, SoundType.IMPORTANT)
+                ringtone = runCatching {
+                    RingtoneManager.getRingtone(applicationContext, alarmUri)?.apply {
+                        audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            isLooping = true
+                        }
+                        play()
+                    }
+                }.getOrNull() ?: runCatching {
+                    val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    RingtoneManager.getRingtone(applicationContext, fallbackUri)?.apply {
+                        audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            isLooping = true
+                        }
+                        play()
+                    }
+                }.getOrNull()
+            }
+        }
+
+        runCatching {
             vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vibratorManager = getSystemService(VibratorManager::class.java)
                 vibratorManager?.defaultVibrator
             } else {
                 getSystemService(Vibrator::class.java)
             }
-
             val pattern = longArrayOf(0, 150, 100, 150, 600) // Rhythmic heartbeat pattern
             vibrator?.vibrate(
                 VibrationEffect.createWaveform(pattern, 0)
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
     private fun stopAlarmSignals() {
-        try {
+        alarmTimeoutJob?.cancel()
+        alarmTimeoutJob = null
+        runCatching {
             ringtone?.let {
                 if (it.isPlaying) {
                     it.stop()
                 }
             }
+        }
+        ringtone = null
+        runCatching {
             vibrator?.cancel()
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 

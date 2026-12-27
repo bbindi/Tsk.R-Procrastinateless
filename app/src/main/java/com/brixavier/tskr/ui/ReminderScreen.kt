@@ -20,7 +20,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -41,6 +44,7 @@ import com.brixavier.tskr.model.CalendarDateRange
 import com.brixavier.tskr.model.CalendarWorkPeriod
 import com.brixavier.tskr.model.ReminderOccurrence
 import com.brixavier.tskr.model.WorkPeriodEligibility
+import com.brixavier.tskr.model.WorkPeriodStatus
 import com.brixavier.tskr.model.layoutCalendarPeriods
 import com.brixavier.tskr.model.periodsForCalendarDate
 import com.brixavier.tskr.model.workPeriodState
@@ -93,10 +97,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -122,6 +128,7 @@ import com.brixavier.tskr.model.Plan
 import com.brixavier.tskr.model.WeekDay
 import com.brixavier.tskr.model.PlanProgress
 import com.brixavier.tskr.model.Reminder
+import com.brixavier.tskr.sound.SoundSourceCategory
 import com.brixavier.tskr.sound.SoundType
 import com.brixavier.tskr.ui.theme.*
 import com.brixavier.tskr.personality.ActionType
@@ -170,7 +177,8 @@ fun getRelativeTimeSpan(dateStr: String?, timeStr: String?, now: Date = Date()):
         if (diffMinutes >= 0) {
             return when {
                 diffMinutes == 0L -> "Starts in less than a minute"
-                diffMinutes in 1..59 -> "Starts in $diffMinutes minutes"
+                diffMinutes == 1L -> "Starts in 1 minute"
+                diffMinutes in 2..59 -> "Starts in $diffMinutes minutes"
                 diffMinutes in 60..119 -> "In 1 hour"
                 diffMinutes in 120..1439 -> {
                     val hours = (diffMinutes + 30) / 60
@@ -178,7 +186,11 @@ fun getRelativeTimeSpan(dateStr: String?, timeStr: String?, now: Date = Date()):
                 }
                 else -> {
                     val calDiffDays = (targetDate.time - now.time) / (1000 * 60 * 60 * 24)
-                    if (calDiffDays <= 1) "Tomorrow" else "In $calDiffDays days"
+                    when {
+                        calDiffDays <= 1 -> "Tomorrow"
+                        calDiffDays in 2..6 -> "In $calDiffDays days"
+                        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(targetDate)
+                    }
                 }
             }
         }
@@ -186,7 +198,8 @@ fun getRelativeTimeSpan(dateStr: String?, timeStr: String?, now: Date = Date()):
         // Past / Overdue
         val overdueMinutes = -diffMinutes
         return when {
-            overdueMinutes in 1..119 -> "Overdue by $overdueMinutes minutes"
+            overdueMinutes == 1L -> "Overdue by 1 minute"
+            overdueMinutes in 0..119 -> "Overdue by $overdueMinutes minutes"
             overdueMinutes in 120..1439 -> {
                 val hours = (overdueMinutes + 30) / 60
                 "Overdue by $hours hours"
@@ -400,30 +413,13 @@ fun PlansPage(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = bottomClearance),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, top = 4.dp, bottom = bottomClearance),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Your Plans", Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-        }
+        TskRScreenHeader(
+            title = "Your Plans",
+            onOpenSettings = onOpenSettings
+        )
 
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth()
@@ -440,7 +436,7 @@ fun PlansPage(
                     label = {
                         Text(
                             text = label,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -450,11 +446,12 @@ fun PlansPage(
         }
 
         if (state.plans.isNotEmpty()) {
-            OutlinedButton(onClick = onCreatePlanClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Default.Add, null)
-                Spacer(Modifier.width(8.dp))
-                Text("New Plan")
-            }
+            TskRSecondaryButton(
+                text = "New Plan",
+                onClick = onCreatePlanClick,
+                leadingIcon = Icons.Default.Add,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         LazyColumn(
@@ -466,61 +463,27 @@ fun PlansPage(
         ) {
             if (displayedPlans.isEmpty()) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (selectedFilter == PlanFilter.ACTIVE) {
-                                Text(
-                                    text = "No active plans",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                                )
-                                Text(
-                                    text = "Create a plan to start working toward your next goal.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
-                                )
-                                if (state.plans.isEmpty()) {
-                                    val message = remember(personalityEngine) {
-                                        personalityEngine.getMessage(PersonalityContext(ActionType.PLAN_START)).text
-                                    }
-                                    if (message.isNotBlank()) {
-                                        Text(message, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Button(onClick = onCreatePlanClick) {
-                                    Text("Create Plan")
-                                }
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircleOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Text(
-                                    text = "No completed plans yet",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
-                                )
-                                Text(
-                                    text = "Plans you complete will appear here.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
-                                )
-                            }
+                    if (selectedFilter == PlanFilter.ACTIVE) {
+                        val starterMessage = remember(personalityEngine, state.plans.isEmpty()) {
+                            if (state.plans.isEmpty()) {
+                                personalityEngine.getMessage(PersonalityContext(ActionType.PLAN_START)).text
+                            } else ""
                         }
+                        TskREmptyState(
+                            icon = Icons.Outlined.Flag,
+                            title = "No active plans",
+                            body = starterMessage.ifBlank { "Create a plan to start working toward your next goal." },
+                            actionLabel = "Create Plan",
+                            onAction = onCreatePlanClick,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    } else {
+                        TskREmptyState(
+                            icon = Icons.Outlined.CheckCircle,
+                            title = "No completed plans yet",
+                            body = "Plans you complete will appear here.",
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
                     }
                 }
             } else {
@@ -530,20 +493,19 @@ fun PlansPage(
                     val completionDateLabel = remember(plan.completedAtMs) {
                         formatPlanCompletionDate(plan.completedAtMs)
                     }
-                    val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
+                    val planAccentColor = PlanColorResolver.resolveHarmonized(plan.resolveEffectiveColor())
+                    val planCardColor = if (isCompletedPlan) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    } else {
+                        lerp(MaterialTheme.colorScheme.surfaceContainer, planAccentColor, 0.08f)
+                    }
                     Card(
                         modifier = Modifier
                             .animateItem()
                             .fillMaxWidth()
                             .clickable { onPlanClick(plan.id) },
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isCompletedPlan) {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            }
-                        ),
+                        colors = CardDefaults.cardColors(containerColor = planCardColor),
                     ) {
                         Column(
                             modifier = Modifier
@@ -580,29 +542,11 @@ fun PlansPage(
 
                                 if (isCompletedPlan) {
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.CheckCircle,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = "Completed",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                                            )
-                                        }
-                                    }
+                                    TskRStatusIndicator(
+                                        icon = Icons.Outlined.CheckCircle,
+                                        label = "Completed",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
 
@@ -732,42 +676,13 @@ internal fun DayViewTimeline(
             key(period.id) { CalendarPeriodAgendaItem(period, onOpenOccurrence, period.id in importantOccurrences) }
         }
         if (sortedDayItems.isEmpty() && periods.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EventAvailable,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.calendar_empty),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = remember(selectedDate, personalityEngine) {
-                            personalityEngine.getMessage(PersonalityContext(ActionType.CALENDAR_EMPTY)).text
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
+            TskREmptyState(
+                icon = Icons.Default.EventAvailable,
+                title = stringResource(R.string.calendar_empty),
+                body = remember(selectedDate, personalityEngine) {
+                    personalityEngine.getMessage(PersonalityContext(ActionType.CALENDAR_EMPTY)).text
                 }
-            }
+            )
         } else {
             sortedDayItems.forEach { item ->
                 val template = state.reminders.find { it.id == item.templateId }
@@ -871,7 +786,32 @@ fun CalendarPage(
         }
     }
     val dayPeriods = remember(periods, selectedDate) { periodsForCalendarDate(periods, selectedDate) }
+    val dayPeriodIds = remember(dayPeriods) { dayPeriods.mapTo(mutableSetOf()) { it.id } }
     val dayItems = remember(calendarItems, selectedDate) { calendarItems.filter { it.date == selectedDate.toString() } }
+    val overdueItemsForToday = remember(calendarItems, selectedDate, today) {
+        if (selectedDate == today) {
+            calendarItems
+                .filter { it.isActive && it.isOverdue && it.date < today.toString() }
+                .sortedWith(compareBy<CalendarItem> { it.date }.thenBy { it.time }.thenBy { it.title })
+        } else {
+            emptyList()
+        }
+    }
+    val overduePeriodsForToday = remember(state.uiItems, state.workPeriods, plans, accents, dayPeriodIds, selectedDate, today) {
+        if (selectedDate == today) {
+            state.uiItems.mapNotNull { item ->
+                if (!item.isPending() || item.occurrenceId in dayPeriodIds) return@mapNotNull null
+                val period = item.workPeriod ?: return@mapNotNull null
+                val periodState = state.workPeriods[item.occurrenceId] ?: return@mapNotNull null
+                if (periodState.status != WorkPeriodStatus.OVERDUE) return@mapNotNull null
+                val accent = plans[item.planId]?.let { PlanColor.fromString(it.color) }
+                    ?: accents[item.occurrenceId] ?: preferredCalendarAccent(item.occurrenceId)
+                CalendarWorkPeriod(item.title, period, periodState, accent)
+            }
+        } else {
+            emptyList()
+        }
+    }
     val taskCount = dayItems.size + dayPeriods.size
     val monthFormat = insightsDateFormatter("yMMMM")
     val agendaDateFormat = insightsDateFormatter(if (viewMode == CalendarViewMode.DAY || selectedDate.year != today.year)
@@ -898,16 +838,13 @@ fun CalendarPage(
             .padding(bottom = floatingControlsHeight)
             .testTag("calendar-scroll")
             .verticalScroll(scroll)
-            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp),
+            .padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.calendar_title), Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
-            )
-            IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Settings") }
-        }
+        TskRScreenHeader(
+            title = stringResource(R.string.calendar_title),
+            onOpenSettings = onOpenSettings
+        )
 
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             CalendarViewMode.entries.forEachIndexed { index, mode ->
@@ -982,6 +919,62 @@ fun CalendarPage(
             )
         }
 
+        val totalOverdueForToday = overdueItemsForToday.size + overduePeriodsForToday.size
+        if (totalOverdueForToday > 0) {
+            Column(
+                modifier = Modifier.fillMaxWidth().testTag("calendar-today-overdue"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Overdue",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = "$totalOverdueForToday",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                overduePeriodsForToday.forEach { overduePeriod ->
+                    key("overdue-period-${overduePeriod.id}") {
+                        CalendarPeriodAgendaItem(
+                            period = overduePeriod,
+                            open = onOpenOccurrence,
+                            important = overduePeriod.id in importantOccurrences
+                        )
+                    }
+                }
+                overdueItemsForToday.forEach { overdueItem ->
+                    val template = state.reminders.find { it.id == overdueItem.templateId }
+                    if (template != null) {
+                        key("overdue-${overdueItem.id}") {
+                            CalendarPointAgendaItem(
+                                item = overdueItem,
+                                template = template,
+                                showDate = true,
+                                open = {
+                                    if (overdueItem.occurrenceId != null && onOpenOccurrence != null) {
+                                        onOpenOccurrence(overdueItem.occurrenceId)
+                                    } else onReminderClick(template)
+                                },
+                                toggle = {
+                                    onEvent(ReminderEvent.ToggleReminder(overdueItem.occurrenceId ?: template.id, !overdueItem.isActive))
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth().bringIntoViewRequester(agendaTarget).testTag("calendar-agenda-header"),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1036,10 +1029,12 @@ fun ReminderScreen(
     initialEditingReminderId: String? = null,
     isExactAlarmAllowed: Boolean = true,
     isBatteryOptimizationIgnored: Boolean = true,
+    isFullScreenIntentAllowed: Boolean = true,
     appVersion: String = BuildConfig.VERSION_NAME,
     onOpenAlarmSettings: () -> Unit = {},
     onOpenBatterySettings: () -> Unit = {},
-    onPickSound: (SoundType) -> Unit = {},
+    onOpenFullScreenIntentSettings: () -> Unit = {},
+    onPickSound: (SoundType, SoundSourceCategory) -> Unit = { _, _ -> },
     onResetSound: (SoundType) -> Unit = {},
     getSoundTitle: (SoundType) -> String = { "System Default" },
     onOpenWhatsNew: () -> Unit = {},
@@ -1097,16 +1092,33 @@ fun ReminderScreen(
     var isInsightsSubScreen by rememberSaveable { mutableStateOf(false) }
     val showFloatingNav = currentScreen != Screen.Settings &&
         !(currentScreen == Screen.Insights && isInsightsSubScreen)
+    val homeContext = LocalContext.current
+    val homeClockChanges = remember(homeContext) {
+        workPeriodClockChanges(homeContext, includeMinuteTicks = true).map { Clock.systemDefaultZone().instant() }
+    }
+    val homeInstant by homeClockChanges.collectAsStateWithLifecycle(Clock.systemDefaultZone().instant())
+    val homeClock = Clock.fixed(homeInstant, java.time.ZoneId.systemDefault())
+    val hour = java.time.LocalDateTime.now(homeClock).hour
+    val greeting = when (hour) {
+        in 0..11 -> "Good morning ☀️"
+        in 12..16 -> "Good afternoon 🌤️"
+        else -> "Good evening 🌙"
+    }
     val unscheduledCount = unscheduledTasks.size
     val unscheduledOccurrences = remember(unscheduledTasks) {
         unscheduledTasks.associate { it.taskId to it.occurrenceId }
     }
-    val commitmentMessage = rememberSaveable(unscheduledCount) {
+    val oldestUnscheduledAgeDays = remember(unscheduledTasks, homeClock) {
+        val nowZoned = java.time.ZonedDateTime.now(homeClock)
+        unscheduledTasks.mapNotNull { commitmentAgeDays(it, nowZoned) }.maxOrNull()
+    }
+    val commitmentMessage = rememberSaveable(unscheduledCount, oldestUnscheduledAgeDays) {
         if (unscheduledCount == 0) "" else personalityEngine.getMessage(
             PersonalityContext(
                 actionType = ActionType.UNSCHEDULED_COMMITMENTS,
                 intensity = PersonalityIntensity.FRIENDLY,
-                outstandingCommitments = unscheduledCount
+                outstandingCommitments = unscheduledCount,
+                oldestCommitmentAgeDays = oldestUnscheduledAgeDays
             )
         ).text
     }
@@ -1129,25 +1141,21 @@ fun ReminderScreen(
         openScreen(Screen.Home)
     }
 
-    val homeContext = LocalContext.current
-    val homeClockChanges = remember(homeContext) {
-        workPeriodClockChanges(homeContext, includeMinuteTicks = true).map { Clock.systemDefaultZone().instant() }
-    }
-    val homeInstant by homeClockChanges.collectAsStateWithLifecycle(Clock.systemDefaultZone().instant())
-    val homeClock = Clock.fixed(homeInstant, java.time.ZoneId.systemDefault())
-    val hour = java.time.LocalDateTime.now(homeClock).hour
-    val greeting = when (hour) {
-        in 0..11 -> "Good morning ☀️"
-        in 12..16 -> "Good afternoon 🌤️"
-        else -> "Good evening 🌙"
-    }
     val attention = remember(state.uiItems, homeClock) { homeAttentionPreview(state.uiItems, homeClock) }
     val hasPending = state.uiItems.any { it.isPending() }
     val hasCompletionHistory = state.completedOccurrences.isNotEmpty()
-    val homeSubtitle = rememberSaveable(hasPending, hasCompletionHistory) {
+    val greetingBand = when {
+        hour >= 22 || hour < 5 -> "night"
+        hour in 5..11 -> "morning"
+        else -> "day"
+    }
+    val hasActiveStreak = state.streak > 0
+    val homeSubtitle = rememberSaveable(hasPending, hasCompletionHistory, greetingBand, hasActiveStreak) {
         personalityEngine.getMessage(PersonalityContext(
             actionType = if (hasPending) ActionType.HOME_GREETING else ActionType.EMPTY_STATE,
             intensity = PersonalityIntensity.FRIENDLY,
+            timeOfDayHour = hour,
+            streak = state.streak,
             isAllCaughtUp = !hasPending && hasCompletionHistory
         )).text
     }
@@ -1175,15 +1183,20 @@ fun ReminderScreen(
             ) { targetScreen ->
                 when (targetScreen) {
                     Screen.Home -> {
+                        val homeConnectedProgress = remember(state.reminders, state.uiItems, state.workPeriods) {
+                            com.brixavier.tskr.model.connectedTaskProgressByPlan(
+                                state.reminders, state.uiItems, state.workPeriods
+                            )
+                        }
                         LazyColumn(
                         state = homeLazyListState,
                         contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 16.dp,
-                            bottom = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                            start = TskRSpacing.ScreenMargin,
+                            end = TskRSpacing.ScreenMargin,
+                            top = 8.dp,
+                            bottom = floatingControlsHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(TskRSpacing.SectionGap),
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
@@ -1197,30 +1210,28 @@ fun ReminderScreen(
                         if (state.activeSession != null) item("home-activity") {
                             val colors = MaterialTheme.colorScheme
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = MaterialTheme.shapes.large,
                                 color = colors.primary.copy(alpha = 0.12f).compositeOver(colors.surfaceContainerHigh),
                                 contentColor = colors.onSurface
                             ) {
-                                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     activeActivity()
                                 }
                             }
                         }
 
                         item("home-weekly-progress") {
-                            HomeWeeklyProgress(state.weeklyProgress, insightsContent?.let {
-                                { openScreen(Screen.Insights, fromInsightsShortcut = true) }
-                            })
-                        }
-
-                        item("home-overview") {
-                            HomeOverview(
+                            HomeWeeklyProgress(
+                                progress = state.weeklyProgress,
                                 pending = state.uiItems.count { it.isPending() },
                                 recurring = state.reminders.count { it.isRecurring() && it.isActive },
                                 plans = state.plans.count { it.isActive() },
                                 onPending = { openTasks(TaskFilter.ACTIVE) },
                                 onRecurring = { openTasks(TaskFilter.RECURRING) },
-                                onPlans = { openScreen(Screen.Plans) }
+                                onPlans = { openScreen(Screen.Plans) },
+                                onInsights = insightsContent?.let {
+                                    { openScreen(Screen.Insights, fromInsightsShortcut = true) }
+                                }
                             )
                         }
 
@@ -1244,138 +1255,40 @@ fun ReminderScreen(
                             }
                         }
 
-                        val recurringItems = state.uiItems.filter { it.isRecurring() && it.isPending() }.take(2)
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Recurring Tasks",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                                        )
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            openTasks(TaskFilter.RECURRING)
-                                        },
-                                        contentPadding = PaddingValues(0.dp)
-                                    ) {
-                                        Text("View all")
-                                    }
-                                }
-
-                                if (recurringItems.isNotEmpty()) {
-                                    recurringItems.forEach { item ->
-                                        Surface(
-                                            onClick = {
-                                                if (onOpenOccurrence != null) {
-                                                    onOpenOccurrence(item.occurrenceId)
-                                                } else {
-                                                    state.reminders.find { it.id == item.templateId || it.id == item.occurrenceId }
-                                                        ?.let(onReminderClick)
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Repeat,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = item.title,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "${item.getRecurrenceCleanName()} • ${getRelativeTimeSpan(item.date, item.time)}",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Icon(
-                                                    imageVector = Icons.Default.ChevronRight,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    DashboardEmptyStateCard(
-                                        title = "No recurring routines yet",
-                                        prompt = "Consistency is kryptonite to procrastination.",
-                                        buttonText = "+ Add",
-                                        onClick = {
-                                            openTasks(TaskFilter.RECURRING)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        // 6. Plans Section
+                        // Plans Section (combines plan steps + connected tasks so Home never ignores connected tasks)
                         val activePlans = state.plans.filter { it.isActive() }.take(2)
-                        item {
+                        item("home-plans") {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Plans",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                                        )
-                                    )
-                                    TextButton(
-                                        onClick = { openScreen(Screen.Plans) },
-                                        contentPadding = PaddingValues(0.dp)
-                                    ) {
-                                        Text("View all")
-                                    }
-                                }
+                                TskRSectionHeader(
+                                    title = "Plans",
+                                    actionLabel = "View all",
+                                    onAction = { openScreen(Screen.Plans) }
+                                )
 
                                 if (activePlans.isNotEmpty()) {
                                     activePlans.forEach { plan ->
-                                        val progress = state.planProgress.find { it.planId == plan.id } ?: PlanProgress(plan.id, 0, 0)
+                                        val stepProgress = state.planProgress.find { it.planId == plan.id }
+                                        val taskProgress = homeConnectedProgress[plan.id]
+                                        val progress = com.brixavier.tskr.model.combinedPlanProgress(
+                                            plan.id, stepProgress, taskProgress
+                                        )
                                         val planIcon = TskRPlanIcons.getIcon(plan.getPlanCategory())
-                                        val planAccentColor = PlanColorResolver.resolve(plan.resolveEffectiveColor(), isSystemInDarkTheme())
+                                        val planAccentColor = PlanColorResolver.resolveHarmonized(plan.resolveEffectiveColor())
 
+                                        val planCardSurface = lerp(
+                                            MaterialTheme.colorScheme.surfaceContainer,
+                                            planAccentColor,
+                                            0.08f
+                                        )
                                         Surface(
-                                            onClick = { openScreen(Screen.Plans) },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp),
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                                            border = BorderStroke(1.dp, planAccentColor.copy(alpha = 0.6f))
+                                            onClick = { onPlanClick(plan.id) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.large,
+                                            color = planCardSurface
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(14.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                modifier = Modifier.padding(16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -1391,12 +1304,11 @@ fun ReminderScreen(
                                                             imageVector = planIcon,
                                                             contentDescription = null,
                                                             tint = planAccentColor,
-                                                            modifier = Modifier.size(18.dp)
+                                                            modifier = Modifier.size(20.dp)
                                                         )
                                                         Text(
                                                             text = plan.name,
                                                             style = MaterialTheme.typography.titleMedium,
-                                                            fontWeight = FontWeight.Bold,
                                                             color = MaterialTheme.colorScheme.onSurface,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
@@ -1406,8 +1318,8 @@ fun ReminderScreen(
                                                     Text(
                                                         text = if (progress.totalTasks > 0) "${(progress.progressRatio * 100).roundToInt()}%" else "0%",
                                                         style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = planAccentColor,
                                                         maxLines = 1
                                                     )
                                                 }
@@ -1423,12 +1335,21 @@ fun ReminderScreen(
                                                         .fillMaxWidth()
                                                         .height(6.dp),
                                                     color = planAccentColor,
-                                                    trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                     strokeCap = StrokeCap.Round
                                                 )
 
+                                                val summaryText = when {
+                                                    progress.totalTasks == 0 -> "No steps or tasks yet"
+                                                    (stepProgress?.totalTasks ?: 0) > 0 && (taskProgress?.totalTasks ?: 0) > 0 ->
+                                                        "${progress.completedTasks} of ${progress.totalTasks} items completed"
+                                                    (taskProgress?.totalTasks ?: 0) > 0 ->
+                                                        "${taskProgress!!.completedTasks} of ${taskProgress.totalTasks} tasks completed"
+                                                    else ->
+                                                        "${progress.completedTasks} of ${progress.totalTasks} steps completed"
+                                                }
                                                 Text(
-                                                    text = if (progress.totalTasks == 0) "No steps yet" else "${progress.completedTasks} of ${progress.totalTasks} steps completed",
+                                                    text = summaryText,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -1451,9 +1372,9 @@ fun ReminderScreen(
                             }
                         }
 
-                        // The dashboard's existing ad slot stays after Plans.
+                        // Compact Native Ad placed after Plans with clean bottom-bar clearance
                         if (adManager != null && NativeAdEligibility.shouldShowDashboardAd(canRequestAds, isSdkInitialized)) {
-                            item {
+                            item("home-ad") {
                                 NativeAdCard(adManager = adManager)
                             }
                         }
@@ -1519,11 +1440,13 @@ fun ReminderScreen(
                     SettingsPage(
                         isExactAlarmAllowed = isExactAlarmAllowed,
                         isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+                        isFullScreenIntentAllowed = isFullScreenIntentAllowed,
                         appVersion = appVersion,
                         currentThemeMode = currentThemeMode,
                         isPrivacyOptionsRequired = isPrivacyOptionsRequired,
                         onOpenAlarmSettings = onOpenAlarmSettings,
                         onOpenBatterySettings = onOpenBatterySettings,
+                        onOpenFullScreenIntentSettings = onOpenFullScreenIntentSettings,
                         onPickSound = onPickSound,
                         onResetSound = onResetSound,
                         getSoundTitle = getSoundTitle,
@@ -1567,26 +1490,31 @@ fun ReminderScreen(
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Create", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Create", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         if (onQuickCapture != null) {
-                            CreateChoice(Icons.Default.Add, stringResource(R.string.quick_capture),
+                            CreateChoice(Icons.Outlined.Add, stringResource(R.string.quick_capture),
                                 "Remember it now. Schedule it later.") {
                                 showCreateMenu = false
                                 onQuickCapture()
                             }
                         }
-                        CreateChoice(Icons.Default.TaskAlt, "Task reminder", "Set a commitment with a date and time.") {
+                        CreateChoice(Icons.Outlined.TaskAlt, "Task reminder", "Set a commitment with a date and time.") {
                             showCreateMenu = false
                             editingReminderId = null
                             reminderPlanId = null
                             showBottomSheet = true
                         }
-                        CreateChoice(Icons.Default.Flag, "Plan", "Break a bigger goal into manageable steps.") {
+                        CreateChoice(Icons.Outlined.Flag, "Plan", "Break a bigger goal into manageable steps.") {
                             showCreateMenu = false
                             editingPlan = null
                             showPlanSheet = true
                         }
-                        TextButton(onClick = { showCreateMenu = false }, Modifier.align(Alignment.End)) { Text("Cancel") }
+                        TskRTextButton(
+                            text = "Cancel",
+                            onClick = { showCreateMenu = false },
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.End)
+                        )
                     }
                 }
             }
@@ -1664,25 +1592,20 @@ fun DashboardEmptyStateCard(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
@@ -1692,13 +1615,7 @@ fun DashboardEmptyStateCard(
                 )
             }
 
-            TextButton(onClick = onClick) {
-                Text(
-                    text = buttonText,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            TskRTextButton(text = buttonText, onClick = onClick)
         }
     }
 }
@@ -2330,7 +2247,7 @@ fun AddReminderBottomSheet(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 8.dp),
+                    .padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, bottom = 20.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Column {
@@ -2366,7 +2283,7 @@ fun AddReminderBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         maxLines = 5,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(
                             imeAction = ImeAction.Done
                         ),
@@ -2376,12 +2293,7 @@ fun AddReminderBottomSheet(
                                 keyboardController?.hide()
                             }
                         ),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        )
+                        colors = tskRFilledTextFieldColors()
                     )
 
                     Text("When", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -3084,29 +2996,23 @@ fun AddReminderBottomSheet(
                 // Action Buttons Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
+                    TskRTextButton(
+                        text = "Cancel",
                         onClick = ::requestDismiss,
                         enabled = !saving,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Cancel", color = MaterialTheme.colorScheme.outline, fontWeight = FontWeight.SemiBold)
-                    }
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(0.75f)
+                    )
 
-                    Button(
+                    TskRPrimaryButton(
+                        text = if (saving) "Saving…" else if (editorTemplateId != null) "Save Changes" else "Schedule",
                         onClick = { if (converting) confirmConversion = true else submit(false) },
-                        modifier = Modifier.weight(1f),
-                        enabled = canSave,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            if (saving) "Saving…" else if (editorTemplateId != null) "Save Changes" else "Schedule",
-                            textAlign = TextAlign.Center,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                        modifier = Modifier.weight(1.25f),
+                        enabled = canSave
+                    )
                 }
             }
         }
@@ -3246,7 +3152,7 @@ fun AddPlanBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 8.dp),
+                .padding(start = TskRSpacing.ScreenMargin, end = TskRSpacing.ScreenMargin, bottom = 20.dp, top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
@@ -3335,7 +3241,7 @@ fun AddPlanBottomSheet(
                     } else {
                         color
                     }
-                    val resolvedColor = PlanColorResolver.resolve(effectiveColor, isDark)
+                    val resolvedColor = PlanColorResolver.resolveHarmonized(effectiveColor)
 
                     Surface(
                         onClick = { showColorPicker = true },
@@ -3386,13 +3292,18 @@ fun AddPlanBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = ::requestDismiss, modifier = Modifier.weight(1f)) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.outline)
-                }
+                TskRTextButton(
+                    text = "Cancel",
+                    onClick = ::requestDismiss,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.75f)
+                )
 
-                Button(
+                TskRPrimaryButton(
+                    text = if (planToEdit != null) "Save Changes" else "Create Plan",
                     onClick = {
                         if (name.isNotBlank() && !saving) {
                             saving = true
@@ -3413,13 +3324,9 @@ fun AddPlanBottomSheet(
                             )
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                    enabled = name.isNotBlank() && !saving,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                ) {
-                    Text(if (planToEdit != null) "Save Changes" else "Create Plan", textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
-                }
+                    modifier = Modifier.weight(1.25f),
+                    enabled = name.isNotBlank() && !saving
+                )
             }
         }
 

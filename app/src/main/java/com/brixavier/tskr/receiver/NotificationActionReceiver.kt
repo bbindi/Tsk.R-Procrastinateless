@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import com.brixavier.tskr.scheduler.ActivityCheckNotification
 import com.brixavier.tskr.scheduler.ActivityCheckRequest
 import com.brixavier.tskr.scheduler.AlarmDelivery
@@ -30,6 +31,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     if (ReminderScheduler(context).actOnActivityCheck(request) && request.route == "complete") {
+                        runCatching { InAppReviewEligibilityEngine.create(context).recordTaskCompletion() }
                         refreshTaskWidgets(context)
                     }
                 } catch (failure: Exception) {
@@ -55,6 +57,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 if (route == "start-period") {
                     scheduler.startFromPeriod(delivery, durationMs = null)
                 } else if (scheduler.performAction(delivery, snooze = route == "snooze")) {
+                    if (route == "complete") {
+                        runCatching { InAppReviewEligibilityEngine.create(context).recordTaskCompletion() }
+                    }
                     refreshTaskWidgets(context)
                 }
             } catch (failure: Exception) {
