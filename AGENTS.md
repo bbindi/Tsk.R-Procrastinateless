@@ -43,3 +43,9 @@
 - For Kotlin/Compose or resource changes, run the narrowest relevant Gradle check; use `./gradlew :app:assembleDebug` when a full compile is appropriate.
 - For reminder behavior changes, verify add, edit, complete/deactivate, delete, boot restoration, all three alarm stages, and widget refresh as applicable.
 - Report tests run and any validation that could not be performed.
+
+## Shared V4 work
+
+- Codex and Antigravity must read this file, docs/TSKR_V4_MASTER_PRODUCT_ROADMAP.md (§9 governs handoff) and docs/TSKR_V4_PROGRESS.md before each assignment. Use only the shared v4-development worktree recorded there, one agent at a time.
+- Before edits verify branch, HEAD, status, diffs, untracked work and owner-authorized active item. Stop on discrepancies. Preserve existing architecture and accepted behavior. Do not duplicate roadmaps, analytics or scheduling infrastructure.
+- Update progress at every handoff, including interruptions, with HEAD, pending changes, actual verification, risks and next decision. Resume only on owner direction. Commits and pushes require separate authorization.
