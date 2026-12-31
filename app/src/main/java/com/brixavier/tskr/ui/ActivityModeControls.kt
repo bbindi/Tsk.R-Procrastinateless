@@ -1,6 +1,7 @@
 package com.brixavier.tskr.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -203,8 +204,12 @@ fun ActivityModeControls(
 
     if (picker && task?.isPending() == true) {
         ActivityDurationDialog(
-            "Start Task", allowUntimed = true, minutes = startMinutes,
-            onMinutesChange = { startMinutes = it }, onDismiss = { picker = false }
+            title = "Start Task",
+            confirmLabel = "Start",
+            allowUntimed = true,
+            minutes = startMinutes,
+            onMinutesChange = { startMinutes = it },
+            onDismiss = { picker = false }
         ) { duration ->
             if (busy) return@ActivityDurationDialog
             picker = false
@@ -263,11 +268,16 @@ fun ActivityModeControls(
 
     extendRevision?.takeIf { managed != null }?.let { revision ->
         val session = checkNotNull(managed)
-        val title = stringResource(if (session.checkDeadlineEpochMs == null && session.state != ActivitySessionState.CHECK_DUE)
-            R.string.activity_set_timer else R.string.activity_extend_title)
+        val isSettingNewTimer = session.checkDeadlineEpochMs == null && session.state != ActivitySessionState.CHECK_DUE
+        val title = stringResource(if (isSettingNewTimer) R.string.activity_set_timer else R.string.activity_extend_title)
+        val confirmLabel = if (isSettingNewTimer) "Set timer" else "Extend"
         ActivityDurationDialog(
-            title, allowUntimed = false, minutes = extensionMinutes,
-            onMinutesChange = { extensionMinutes = it }, onDismiss = { extendRevision = null }
+            title = title,
+            confirmLabel = confirmLabel,
+            allowUntimed = false,
+            minutes = extensionMinutes,
+            onMinutesChange = { extensionMinutes = it },
+            onDismiss = { extendRevision = null }
         ) { duration ->
             if (busy) return@ActivityDurationDialog
             extendRevision = null
@@ -304,9 +314,9 @@ private fun ActivityManagementDialog(
         Surface(
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().semantics { paneTitle = heading },
             shape = MaterialTheme.shapes.extraLarge,
-            color = colors.surfaceContainerHigh,
+            color = colors.surfaceContainerLow,
             contentColor = colors.onSurface,
-            tonalElevation = 6.dp
+            tonalElevation = 2.dp
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -340,7 +350,9 @@ private fun ActivityManagementDialog(
                     color = if (status == ActivityPresentationState.DUE) colors.tertiaryContainer
                         else colors.surfaceContainerHighest,
                     contentColor = if (status == ActivityPresentationState.DUE) colors.onTertiaryContainer
-                        else colors.onSurface
+                        else colors.onSurface,
+                    border = if (status == ActivityPresentationState.DUE) null
+                        else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f))
                 ) {
                     Column(
                         Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -375,25 +387,51 @@ private fun ActivityManagementDialog(
                     }
                 }
 
-                Button(onClick = onComplete, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Button(
+                    onClick = onComplete,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
                     ActivityActionCopy(R.string.activity_complete, R.string.activity_complete_details)
                 }
-                OutlinedButton(onClick = onExtend, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                OutlinedButton(
+                    onClick = onExtend,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
                     ActivityActionCopy(
                         if (status == ActivityPresentationState.UNTIMED) R.string.activity_set_timer else R.string.activity_extend,
                         R.string.activity_extend_details
                     )
                 }
                 if (status.canContinue) {
-                    TextButton(onClick = onContinue, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    FilledTonalButton(
+                        onClick = onContinue,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurface
+                        ),
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    ) {
                         ActivityActionCopy(R.string.activity_continue, R.string.activity_continue_details)
                     }
                 }
-                TextButton(
+                FilledTonalButton(
                     onClick = onStop,
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.errorContainer.copy(alpha = 0.45f),
+                        contentColor = colors.error
+                    ),
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 ) {
                     ActivityActionCopy(R.string.activity_stop, R.string.activity_stop_details)
                 }
@@ -548,6 +586,7 @@ internal fun ActivityDurationDialog(
     minutes: String,
     onMinutesChange: (String) -> Unit,
     onDismiss: () -> Unit,
+    confirmLabel: String = "Start",
     onSelect: (Long?) -> Unit
 ) {
     val rows = remember { listOf(listOf(5, 10, 15), listOf(30, 45, 60)) }
@@ -558,6 +597,7 @@ internal fun ActivityDurationDialog(
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.surfaceContainerLow,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -580,11 +620,16 @@ internal fun ActivityDurationDialog(
                                     },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
-                                    contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface
+                                    color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHighest,
+                                    contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                                    border = if (isSelected) {
+                                        BorderStroke(1.5.dp, colors.primary)
+                                    } else {
+                                        BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+                                    }
                                 ) {
                                     Box(
-                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+                                        modifier = Modifier.heightIn(min = 46.dp).padding(horizontal = 6.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text("$preset min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -594,7 +639,7 @@ internal fun ActivityDurationDialog(
                         }
                     }
                 }
-                TextField(
+                OutlinedTextField(
                     value = minutes,
                     onValueChange = {
                         onMinutesChange(it)
@@ -611,12 +656,12 @@ internal fun ActivityDurationDialog(
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainerHigh,
-                        unfocusedContainerColor = colors.surfaceContainerHigh,
-                        errorContainerColor = colors.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        errorIndicatorColor = Color.Transparent
+                        focusedContainerColor = colors.surfaceContainerHighest,
+                        unfocusedContainerColor = colors.surfaceContainerHighest,
+                        errorContainerColor = colors.surfaceContainerHighest,
+                        focusedIndicatorColor = colors.primary,
+                        unfocusedIndicatorColor = colors.outlineVariant.copy(alpha = 0.6f),
+                        errorIndicatorColor = colors.error
                     )
                 )
             }
@@ -638,7 +683,7 @@ internal fun ActivityDurationDialog(
                         enabled = effectiveDurationMs != null,
                         onClick = { effectiveDurationMs?.let(onSelect) },
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Start") }
+                    ) { Text(confirmLabel) }
                 }
             }
         }

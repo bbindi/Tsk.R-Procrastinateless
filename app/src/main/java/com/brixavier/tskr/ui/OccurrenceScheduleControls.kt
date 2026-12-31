@@ -1,5 +1,6 @@
 package com.brixavier.tskr.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -179,6 +180,7 @@ internal fun OccurrenceScheduleControls(
 
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = { Text(when (current) {
             ScheduleDialog.OPTIONS -> "Reminder options"
             ScheduleDialog.SNOOZE -> "Snooze reminder"
@@ -192,11 +194,13 @@ internal fun OccurrenceScheduleControls(
             ) {
                 when (current) {
                     ScheduleDialog.OPTIONS -> {
+                        val tileBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Surface(
                             onClick = { open(ScheduleDialog.SNOOZE) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = tileBorder
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -211,7 +215,8 @@ internal fun OccurrenceScheduleControls(
                             onClick = { open(ScheduleDialog.MOVE) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = tileBorder
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -225,6 +230,7 @@ internal fun OccurrenceScheduleControls(
                     }
                     ScheduleDialog.SNOOZE -> {
                         val colors = MaterialTheme.colorScheme
+                        val tileBorder = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
                         Text(
                             if (workPeriod) "Snoozing delays this reminder without changing your Work Period."
                             else "The task keeps its scheduled date and time.",
@@ -250,11 +256,12 @@ internal fun OccurrenceScheduleControls(
                                             enabled = !busy,
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
-                                            contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface
+                                            color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHighest,
+                                            contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                                            border = if (isSelected) BorderStroke(1.5.dp, colors.primary) else tileBorder
                                         ) {
                                             Box(
-                                                modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                                modifier = Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -283,10 +290,11 @@ internal fun OccurrenceScheduleControls(
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
-                                    color = colors.surfaceContainerHigh
+                                    color = colors.surfaceContainerHighest,
+                                    border = tileBorder
                                 ) {
                                     Box(
-                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text("Later today", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -301,10 +309,11 @@ internal fun OccurrenceScheduleControls(
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
-                                    color = colors.surfaceContainerHigh
+                                    color = colors.surfaceContainerHighest,
+                                    border = tileBorder
                                 ) {
                                     Box(
-                                        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text("Tomorrow", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -316,10 +325,11 @@ internal fun OccurrenceScheduleControls(
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
-                                color = colors.surfaceContainerHigh
+                                color = colors.surfaceContainerHighest,
+                                border = tileBorder
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
                                 ) {
@@ -328,7 +338,7 @@ internal fun OccurrenceScheduleControls(
                                 }
                             }
                         }
-                        TextField(
+                        OutlinedTextField(
                             value = minutes,
                             onValueChange = {
                                 minutes = it
@@ -343,16 +353,17 @@ internal fun OccurrenceScheduleControls(
                             modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = colors.surfaceContainerHigh,
-                                unfocusedContainerColor = colors.surfaceContainerHigh,
-                                errorContainerColor = colors.surfaceContainerHigh,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                errorIndicatorColor = Color.Transparent
+                                focusedContainerColor = colors.surfaceContainerHighest,
+                                unfocusedContainerColor = colors.surfaceContainerHighest,
+                                errorContainerColor = colors.surfaceContainerHighest,
+                                focusedIndicatorColor = colors.primary,
+                                unfocusedIndicatorColor = colors.outlineVariant.copy(alpha = 0.6f),
+                                errorIndicatorColor = colors.error
                             )
                         )
                     }
                     ScheduleDialog.SNOOZE_AT, ScheduleDialog.MOVE -> {
+                        val tileBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Text(if (move && task.isRecurring()) "Only this occurrence moves. The series keeps its schedule."
                             else if (move) "The scheduled date and time will change."
                             else "Only the reminder will move.")
@@ -361,7 +372,8 @@ internal fun OccurrenceScheduleControls(
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = tileBorder
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -380,7 +392,8 @@ internal fun OccurrenceScheduleControls(
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = tileBorder
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
