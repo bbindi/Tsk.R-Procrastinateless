@@ -26,6 +26,13 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
 
+sealed interface OccurrenceCompletion {
+    data class Applied(val occurrenceId: String, val successor: ReminderOccurrence?) : OccurrenceCompletion
+    data object Missing : OccurrenceCompletion
+    data object Terminal : OccurrenceCompletion
+    data object Conflict : OccurrenceCompletion
+}
+
 data class PendingUnscheduledTask(
     val taskId: String,
     val occurrenceId: String,
@@ -363,8 +370,9 @@ interface ReminderDao {
         if (session.state == ActivitySessionState.ENDED) return ChangeActivitySessionResult.AlreadyEnded(session) to null
         if (session.revision != token.revision) return ChangeActivitySessionResult.Stale to null
         if (!isSessionEligible(session.occurrenceId)) return ChangeActivitySessionResult.InvalidTransition to null
-        val successor = completeOccurrenceTransaction(session.occurrenceId, now)
-        return ChangeActivitySessionResult.Changed(checkNotNull(getActivitySession(session.id))) to successor
+        val completion = completeOccurrenceTransaction(session.occurrenceId, now)
+        if (completion !is OccurrenceCompletion.Applied) return ChangeActivitySessionResult.InvalidTransition to null
+        return ChangeActivitySessionResult.Changed(checkNotNull(getActivitySession(session.id))) to completion.successor
     }
 
     @Transaction
@@ -498,60 +506,43 @@ interface ReminderDao {
     suspend fun completeOccurrenceTransaction(
         occurrenceId: String,
         completedAtMs: Long = System.currentTimeMillis()
-    ): ReminderOccurrence? {
-        // 1. Resolve occurrence by ID or fallback template ID
-        var occurrence = getOccurrenceById(occurrenceId)
-        if (occurrence == null) {
-            val pendingList = getOccurrencesForTemplate(occurrenceId).filter { it.isPending() }
-            if (pendingList.isNotEmpty()) {
-                occurrence = pendingList.first()
-            }
-        }
+    ): OccurrenceCompletion {
+        // Never retarget a stale action to the current member of a series.
+        val occurrence = getOccurrenceById(occurrenceId) ?: return OccurrenceCompletion.Missing
+        if (!occurrence.isPending()) return OccurrenceCompletion.Terminal
+        val template = getReminderById(occurrence.templateId ?: occurrence.id)
+            ?.takeIf { it.isActive } ?: return OccurrenceCompletion.Conflict
+        val successor = if (template.isRecurring()) {
+            if (hasWorkPeriod(template.id) || getOccurrencesForTemplate(template.id).any {
+                    it.isPending() && it.id != occurrence.id
+                }) return OccurrenceCompletion.Conflict
+            buildSuccessor(template, occurrence) ?: return OccurrenceCompletion.Conflict
+        } else null
 
-        if (occurrence == null || !occurrence.isPending()) {
-            // Idempotent guard: already completed, skipped, or missing
-            return null
-        }
-
-        // 2. Mark target occurrence as COMPLETED
-        val completedOcc = occurrence.copy(
+        updateOccurrence(occurrence.copy(
             status = ReminderOccurrence.STATUS_COMPLETED,
             completedAtMs = completedAtMs,
             snoozedUntilMs = null
-        )
-        updateOccurrence(completedOcc)
+        ))
+        if (successor == null) update(template.copy(isActive = false))
+        else insertOccurrence(successor)
+        return OccurrenceCompletion.Applied(occurrence.id, successor)
+    }
 
-        // 3. Resolve parent template
-        val template = if (occurrence.templateId != null) {
-            getReminderById(occurrence.templateId)
-        } else {
-            getReminderById(occurrence.id)
-        } ?: return null
-
-        // 4. Handle Non-Recurring vs Recurring
-        if (!template.isRecurring()) {
-            update(template.copy(isActive = false))
-            return null
-        }
-
-        // 5. Single Pending Occurrence Invariant Guard
-        val existingPending = getOccurrencesForTemplate(template.id).filter { it.isPending() }
-        if (existingPending.isNotEmpty()) {
-            return existingPending.first()
-        }
-
-        // 6. Calculate single next future occurrence date using RecurrenceEngine 2.0
+    private fun buildSuccessor(template: Reminder, occurrence: ReminderOccurrence): ReminderOccurrence? {
+        val anchor = occurrence.nominalRecurrenceDate ?: occurrence.legacyRecurrenceCutoff
+            ?: occurrence.date ?: return null
+        // The engine otherwise falls back to the base date on malformed input.
+        if (runCatching { LocalDate.parse(anchor) }.isFailure) return null
         val nextDueDateStr = RecurrenceEngine.calculateNextDueDate(
             baseDateStr = template.date ?: return null,
             rule = template.toRecurrenceRule(),
-            afterDateStr = occurrence.nominalRecurrenceDate ?: occurrence.legacyRecurrenceCutoff ?: occurrence.date ?: return null
+            afterDateStr = anchor
         ) ?: return null
 
-        // 7. Reset checklist from master template definition
         val resetChecklist = resetChecklistFromTemplate(template.subTasksRaw)
 
-        // 8. Create and insert exactly ONE new PENDING occurrence inheriting template's alert configuration and planId
-        val nextOccurrence = ReminderOccurrence(
+        return ReminderOccurrence(
             id = UUID.randomUUID().toString(),
             templateId = template.id,
             title = template.title,
@@ -568,9 +559,6 @@ interface ReminderDao {
             notifyDueNow = template.notifyDueNow,
             planId = template.planId
         )
-
-        insertOccurrence(nextOccurrence)
-        return nextOccurrence
     }
 
     /**
@@ -578,53 +566,15 @@ interface ReminderDao {
      */
     @Transaction
     suspend fun restoreOccurrenceTransaction(targetId: String): ReminderOccurrence? {
-        val occurrence = getOccurrenceById(targetId)
-        if (occurrence != null) {
-            if (occurrence.templateId != null) {
-                val template = getReminderById(occurrence.templateId)
-                if (template != null) {
-                    val existingPending = getOccurrencesForTemplate(template.id).filter { it.isPending() }
-                    if (existingPending.isNotEmpty()) {
-                        return existingPending.first()
-                    }
-                    update(template.copy(isActive = true))
-                }
-            }
-            val restored = occurrence.copy(
-                status = ReminderOccurrence.STATUS_PENDING,
-                completedAtMs = null
-            )
-            updateOccurrence(restored)
-            return restored
-        }
-
-        val template = getReminderById(targetId)
-        if (template != null) {
-            update(template.copy(isActive = true))
-            val pendingList = getOccurrencesForTemplate(template.id).filter { it.isPending() }
-            if (pendingList.isNotEmpty()) {
-                return pendingList.first()
-            }
-            val newOcc = ReminderOccurrence(
-                id = UUID.randomUUID().toString(),
-                templateId = template.id,
-                title = template.title,
-                priority = template.priority,
-                date = template.date,
-                nominalRecurrenceDate = template.date.takeIf { template.isRecurring() },
-                time = template.time,
-                status = ReminderOccurrence.STATUS_PENDING,
-                subTasksRaw = resetChecklistFromTemplate(template.subTasksRaw),
-                notify7Days = template.notify7Days,
-                notify24Hours = template.notify24Hours,
-                notifyDueNow = template.notifyDueNow,
-                planId = template.planId
-            )
-            insertOccurrence(newOcc)
-            return newOcc
-        }
-
-        return null
+        val occurrence = getOccurrenceById(targetId)?.takeIf { it.isCompleted() } ?: return null
+        val template = getReminderById(occurrence.templateId ?: occurrence.id) ?: return null
+        val pending = getOccurrencesForTemplate(template.id).filter { it.isPending() }
+        // V3 keeps the current recurring successor instead of replaying its predecessor.
+        if (pending.isNotEmpty()) return pending.singleOrNull()?.takeIf { template.isRecurring() && template.isActive }
+        update(template.copy(isActive = true))
+        val restored = occurrence.copy(status = ReminderOccurrence.STATUS_PENDING, completedAtMs = null)
+        updateOccurrence(restored)
+        return restored
     }
 
     /**

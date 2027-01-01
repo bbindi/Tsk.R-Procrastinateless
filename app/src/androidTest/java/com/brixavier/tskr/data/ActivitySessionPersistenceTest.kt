@@ -100,13 +100,13 @@ class ActivitySessionPersistenceTest {
         assertNull(moved.snoozedUntilMs)
         assertEquals(due, dao.getActiveSession())
         dao.snoozeOccurrenceNotification(occurrence.id, deadline, startMs)
-        val next = dao.completeOccurrenceTransaction(occurrence.id, startMs)!!
+        val next = (dao.completeOccurrenceTransaction(occurrence.id, startMs) as OccurrenceCompletion.Applied).successor!!
         assertEquals("2024-03-10", next.date)
         assertEquals(next.date, next.nominalRecurrenceDate)
         assertEquals("23:30", next.time)
         assertNull(dao.getOccurrenceById(occurrence.id)!!.snoozedUntilMs)
         assertNull(dao.getActiveSession())
-        assertNull(dao.completeOccurrenceTransaction(occurrence.id, startMs))
+        assertEquals(OccurrenceCompletion.Terminal, dao.completeOccurrenceTransaction(occurrence.id, startMs))
         assertEquals(listOf(next), dao.getOccurrencesForTemplate(daily.id).filter { it.isPending() })
     }
 
@@ -122,7 +122,7 @@ class ActivitySessionPersistenceTest {
         dao.snoozeOccurrenceNotification(id, 3000, 1000)
         assertEquals(3000L, dao.getOccurrenceById(id)!!.snoozedUntilMs)
         assertEquals("2024-01-04", dao.getOccurrenceById(id)!!.date)
-        assertEquals("2024-01-08", dao.completeOccurrenceTransaction(id, 4000)!!.date)
+        assertEquals("2024-01-08", (dao.completeOccurrenceTransaction(id, 4000) as OccurrenceCompletion.Applied).successor!!.date)
     }
 
     @Test fun monthEndSuccessorAndExplicitSeriesEditPreserveTheOwningRow() = runBlocking {
@@ -136,7 +136,7 @@ class ActivitySessionPersistenceTest {
         val moved = dao.rescheduleOccurrence(occurrence.id, java.time.LocalDate.parse("2024-03-05"), java.time.LocalTime.NOON)!!
         assertEquals(moved, dao.updateReminderTransaction(monthly.copy(title = moved.title)))
         assertEquals(session, dao.getActiveSession())
-        val next = dao.completeOccurrenceTransaction(occurrence.id, now.epochMs)!!
+        val next = (dao.completeOccurrenceTransaction(occurrence.id, now.epochMs) as OccurrenceCompletion.Applied).successor!!
         assertEquals("2024-02-29", next.date)
         assertEquals("2024-03-05", dao.getOccurrenceById(occurrence.id)!!.date)
         val nextSession = start(next.id, null)
@@ -231,7 +231,7 @@ class ActivitySessionPersistenceTest {
         dao.updateReminderTransaction(template.copy(time = "14:00"))
         assertEquals(session, dao.getActiveSession())
         val scheduled = dao.getOccurrenceById(occurrence.id)!!
-        val next = dao.completeOccurrenceTransaction(occurrence.id, later.epochMs)!!
+        val next = (dao.completeOccurrenceTransaction(occurrence.id, later.epochMs) as OccurrenceCompletion.Applied).successor!!
         assertEquals(java.time.LocalDate.parse(scheduled.date).plusDays(1).toString(), next.date)
         assertEquals(template.id, next.templateId)
         assertEquals(scheduled.subTasksRaw, dao.getOccurrenceById(occurrence.id)?.subTasksRaw)

@@ -500,7 +500,9 @@ fun PlanDetailScreen(
                                             else onReminderClick(reminder)
                                         },
                                         onToggle = { isActive ->
-                                            onEvent(ReminderEvent.ToggleReminder(exactPeriod?.occurrenceId ?: reminder.id, isActive))
+                                            task.occurrence?.let {
+                                                onEvent(ReminderEvent.ToggleReminder(it.occurrenceId, isActive))
+                                            }
                                         },
                                         onDelete = { onEvent(ReminderEvent.DeleteReminder(reminder.id)) }
                                     )

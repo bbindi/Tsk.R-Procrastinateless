@@ -316,7 +316,10 @@ internal fun TasksPage(
                                 now = now,
                                 overdue = task.id in overdueIds,
                                 onOpen = { onOpenTask(unscheduledOccurrences[task.id] ?: pendingOccMap[task.id]?.id ?: task.id) },
-                                onToggle = { onEvent(ReminderEvent.ToggleReminder(pendingOccMap[task.id]?.id ?: task.id, !task.isActive)) }
+                                onToggle = {
+                                    val target = if (task.isActive) pendingOccMap[task.id] else completedOccMap[task.id]
+                                    target?.let { onEvent(ReminderEvent.ToggleReminder(it.id, !task.isActive)) }
+                                }
                             )
                             if (showAd && globalIndex == adIndex - 1) {
                                 NativeAdCard(adManager)

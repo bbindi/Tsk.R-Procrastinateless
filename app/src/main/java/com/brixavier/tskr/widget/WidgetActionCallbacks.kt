@@ -6,7 +6,7 @@ import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
-import androidx.room.withTransaction
+import com.brixavier.tskr.data.OccurrenceCompletion
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import com.brixavier.tskr.scheduler.ReminderScheduler
@@ -16,17 +16,7 @@ import java.time.format.DateTimeFormatter
 internal suspend fun confirmWidgetOccurrenceCompletion(
     database: ReminderDatabase,
     occurrenceId: String
-): Boolean = database.withTransaction {
-    val dao = database.reminderDao()
-    val occurrence = dao.getOccurrenceById(occurrenceId)
-        ?: dao.getOccurrencesForTemplate(occurrenceId).firstOrNull { it.isPending() }
-        ?: return@withTransaction false
-    if (!occurrence.isPending()) return@withTransaction false
-    val targetId = occurrence.id
-    // Keep ReminderDao's recurrence-successor return contract; verify transition directly inside transaction.
-    dao.completeOccurrenceTransaction(targetId)
-    dao.getOccurrenceById(targetId)?.isCompleted() == true
-}
+): Boolean = database.reminderDao().completeOccurrenceTransaction(occurrenceId) is OccurrenceCompletion.Applied
 
 internal fun incrementStreakIfNeeded(
     prefs: SharedPreferences,
@@ -73,6 +63,7 @@ class CompleteTaskActionCallback : ActionCallback {
 
             // Atomically confirm this surface transitioned the occurrence from PENDING -> COMPLETED
             if (!confirmWidgetOccurrenceCompletion(database, occurrenceId)) {
+                scheduler.reconcile()
                 return
             }
             runCatching {

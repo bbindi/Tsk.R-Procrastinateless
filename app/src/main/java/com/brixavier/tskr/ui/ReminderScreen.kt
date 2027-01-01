@@ -693,7 +693,7 @@ internal fun DayViewTimeline(
                                 onOpenOccurrence(item.occurrenceId)
                             } else onReminderClick(template)
                         }, toggle = {
-                            onEvent(ReminderEvent.ToggleReminder(item.occurrenceId ?: template.id, !item.isActive))
+                            item.occurrenceId?.let { onEvent(ReminderEvent.ToggleReminder(it, !item.isActive)) }
                         })
                     }
                 }
@@ -966,7 +966,7 @@ fun CalendarPage(
                                     } else onReminderClick(template)
                                 },
                                 toggle = {
-                                    onEvent(ReminderEvent.ToggleReminder(overdueItem.occurrenceId ?: template.id, !overdueItem.isActive))
+                                    overdueItem.occurrenceId?.let { onEvent(ReminderEvent.ToggleReminder(it, !overdueItem.isActive)) }
                                 }
                             )
                         }

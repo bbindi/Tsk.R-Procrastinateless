@@ -140,8 +140,7 @@ class WidgetDataResolverHostTest {
         dao.insertReminder(oneTimeRem)
         dao.insertOccurrence(oneTimeOcc)
 
-        // One-time task: DAO completeOccurrenceTransaction returns null (no recurrence successor),
-        // yet confirmWidgetOccurrenceCompletion must return true so credit + reconcile execute.
+        // An applied one-time completion earns credit without a recurrence successor.
         assertTrue(confirmWidgetOccurrenceCompletion(database, oneTimeOcc.id))
         assertTrue(dao.getOccurrenceById(oneTimeOcc.id)!!.isCompleted())
         // Second attempt must return false to prevent duplicate credit.

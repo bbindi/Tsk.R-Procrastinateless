@@ -5,6 +5,7 @@ import com.brixavier.tskr.R
 import com.brixavier.tskr.model.QuickSchedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.brixavier.tskr.data.OccurrenceCompletion
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.model.WorkPeriodResult
 import com.brixavier.tskr.engine.RecurrenceEngine
@@ -588,35 +589,29 @@ class ReminderBloc(
         try {
             withContext(Dispatchers.IO) {
                 if (!isActive) {
-                    // Resolve target occurrence and its templateId to enforce template-scoped cooldown
-                    val targetOcc = reminderDao.getOccurrenceById(id)
-                        ?: reminderDao.getOccurrencesForTemplate(id).firstOrNull { it.isPending() }
-                    val templateId = targetOcc?.templateId ?: targetOcc?.id ?: id
-
+                    val target = reminderDao.getOccurrenceById(id)
+                    val templateId = target?.templateId ?: id
                     val now = System.currentTimeMillis()
-                    val cooldownUntil = templateCooldownUntil[templateId] ?: 0L
-                    if (now < cooldownUntil) {
-                        // Inside 500ms template completion cooldown; safely reject rapid tap
-                        return@withContext
+                    if (now < (templateCooldownUntil[templateId] ?: 0L)) return@withContext
+                    val result = reminderDao.completeOccurrenceTransaction(id)
+                    if (result is OccurrenceCompletion.Applied) {
+                        templateCooldownUntil[templateId] = now + 500L
+                        finishOccurrenceCompletion(result.successor)
+                    } else {
+                        reminderScheduler.reconcile()
                     }
-                    templateCooldownUntil[templateId] = now + 500L
-
-                    // Complete task: run atomic transaction
-                    val nextOccurrence = reminderDao.completeOccurrenceTransaction(id)
-
-                    finishOccurrenceCompletion(nextOccurrence)
                 } else {
                     // Restore task: run atomic restore transaction
                     val restoredOcc = reminderDao.restoreOccurrenceTransaction(id)
-                    if (restoredOcc != null) {
-                        reminderScheduler.reconcile()
+                    reminderScheduler.reconcile()
+                    if (restoredOcc?.id == id) {
                         emitNotification(
                             message = "Task restored.",
                             personalityAction = ActionType.TASK_RESTORED
                         )
                     } else {
                         emitNotification(
-                            message = "An active task for this recurring schedule is already pending.",
+                            message = "This occurrence could not be restored.",
                             personalityAction = null
                         )
                     }

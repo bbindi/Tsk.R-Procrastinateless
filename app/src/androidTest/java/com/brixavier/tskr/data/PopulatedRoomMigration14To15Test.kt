@@ -413,7 +413,7 @@ class PopulatedRoomMigration14To15Test {
                 assertNull(moved.nominalRecurrenceDate)
                 assertEquals("2026-12-20", moved.legacyRecurrenceCutoff)
                 assertEquals(active, dao.getActiveSession())
-                assertEquals("2026-12-21", dao.completeOccurrenceTransaction(occ.id, 3000)!!.date)
+                assertEquals("2026-12-21", (dao.completeOccurrenceTransaction(occ.id, 3000) as OccurrenceCompletion.Applied).successor!!.date)
             }
             assertEquals(2, occ.snoozeCount)
             assertTrue(reminder.isRecurring())

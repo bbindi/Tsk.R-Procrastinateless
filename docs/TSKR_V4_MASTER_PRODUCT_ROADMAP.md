@@ -162,16 +162,15 @@ Sequence below is by dependency. Each implementation increment requires its own 
 
 ### V4-A — Recurrence transitions and trustworthy history
 
-**Priority:** first implementation workstream after V4-00.
+**V4-A-00 · COMPLETE WITH FINDINGS · owner accepted.** Each implementation increment requires separate authorization.
 
-- Define exact-occurrence Skip, initially for recurring due Mission Mode and Task Details. Skip is not Complete, Snooze, Delete or Work Period reminder suppression.
-- Reuse the existing occurrence status `SKIPPED` if appropriate after source verification. Existing ledger `PERIOD_SKIPPED` is not an occurrence outcome.
-- Validate occurrence ID and recurrence anchor. In one transaction commit Skip, close any applicable active session after explicit confirmation, clear snooze, and create the next eligible occurrence using the canonical recurrence semantics. After commit reconcile remaining alarms and clear stale notification/check-in state.
-- Duplicate/stale actions are harmless: no second successor, no completion, streak or progress credit. Preserve recurring template, local zone, nominal anchor and Plan linkage.
-- Status-only skip may fit Room 22; trustworthy skip action dates, historical reporting and durable undo may need approved additive persistence.
-- Proposed bounded undo: allowed only while successor remains untouched and series unchanged; revalidate and reconcile. Owner must approve precise semantics, time window and UI before implementation.
-- Missed initially means an actually materialized past-due occurrence with no recorded outcome after a defined cutoff, considering snooze and active sessions. No terminal MISSED state, reconstruction of nonexistent slots, automatic recurrence advancement, or loss of late completion without separate approval.
-- Agree on retention and backup handling of history. Test exact occurrence identity, recurrence/DST, one successor, duplicate taps, active sessions, stale notifications, backup/restore, completion/restoration coexistence.
+- Skip targets one exact pending recurring occurrence in due Mission Mode or Task Details, including advance Skip in Task Details. Exclude one-time tasks and Work Periods. Always confirm initially. Defer Undo.
+- Validate occurrence, active template, displayed schedule and recurrence anchor. For a matching Activity, explicitly confirm Stop and Skip and revalidate the session revision. Preserve elapsed evidence without completion credit.
+- Atomically settle that session, record SKIPPED, clear snooze and insert one successor. For overdue Skip use the first future slot on the original recurrence grid. Preserve existing late-completion advancement. Retain Plan linkage and local calendar semantics. PERIOD_SKIPPED is unrelated.
+- Reconcile alarms, notifications, check-ins and widgets after commit. Duplicate or stale actions earn no completion, workload, streak, review or Plan credit.
+- A nullable skippedAtMs and additive migration are approved in principle only. Keep Room 22 until separately authorized. Retain history and backward-compatible backups, leaving unavailable timestamps unknown.
+- Derive overdue and missed only for materialized unresolved occurrences. For missed, use the end of the applicable local day with active sessions and outstanding snoozes respected. Never advance unattended occurrences, write MISSED, fabricate history or prevent late completion.
+- Distinguish scheduled slots from action dates and report observed denominators. Exclude unknown evidence and advance-planned skips from timing-failure recommendations. Test identity, races, DST, rollback, recovery and backup compatibility.
 
 ### V4-B — Adaptive Activity durations
 
@@ -280,8 +279,8 @@ Preserve existing data, reminders, documents, reports and local export during bi
 
 | Order | Identifier / milestone | Minimum outcome | Initial status |
 |---|---|---|---|
-| 0 | V4-00 | Reconcile final V3 source, evidence, roadmap and isolated workspace | Pending owner acceptance |
-| 1 | V4-A | Safe exact occurrence Skip and outcome history contract | Planned |
+| 0 | V4-00 | Reconcile final V3 source, evidence, roadmap and isolated workspace | Owner accepted |
+| 1 | V4-A | Safe exact occurrence Skip and outcome history contract | Contract accepted, increments gated |
 | 2 | V4-B | Remember/reset then reliable immutable learning inputs | Planned |
 | 3 | V4-C | Weekly availability and dated exceptions | Planned |
 | 4 | V4-D | Bounded local recommendations and basic coach | Planned |
@@ -360,8 +359,8 @@ Next bounded action / required owner decision:
 
 ## 10. Owner decisions still needed before relevant workstreams
 
-1. Accept V4-00 source boundary and the V3 release qualifications; authorize worktree/branch/docs initialization and remote push separately if desired.
-2. Approve Skip/undo exact semantics, overdue cutoff, history retention and backup migration contract (V4-A).
+1. V4-00 and V4-00-C01 accepted. V3 release qualifications remain separate.
+2. V4-A-00 contract accepted in §5. Authorize each increment separately, including migration and backup work.
 3. Approve placement of Remember/override/reset, preference storage and backup handling, and precise history eligibility (V4-B).
 4. Approve Availability timezone defaults, dated exception UI, optional buffers; keep Quiet Hours distinct (V4-C/F).
 5. Approve Smart Plan/Calendar and Weekly Review visual/action contracts; set limited recommendation frequency and reset controls (V4-D/E/G).
@@ -371,8 +370,4 @@ Next bounded action / required owner decision:
 9. Approve expanded-window design and live accessibility work scope; distinguish deferred from passed (V4-J).
 10. Approve read-only calendar integration and cloud backup feasibility separately (V4-K).
 
-**Recommended immediate action:** V4-00 read-only baseline verification followed by owner-authorized creation of the shared V4 worktree and insertion of this roadmap plus the progress record. Return a concise initialization report; stop before V4-A. The next prompt should define and approve the Skip occurrence and history contract rather than implement the whole roadmap at once.
-
----
-
-Approval and change-control note: The strategic V4 product decisions in Section 1 were approved in the planning conversation. This consolidated revision, proposed shared worktree name/path, exact progress-file convention, and additional final Antigravity baseline qualifications are proposed operational decisions for owner confirmation. Neither Codex nor Antigravity may interpret this roadmap as blanket authorization to implement, push, build release artifacts, change production, incur costs or introduce a Room migration.
+Follow docs/TSKR_V4_PROGRESS.md for the current checkpoint and next owner decision. The shared workspace and governance are accepted. This roadmap grants no blanket authority to implement, push, release, incur costs or migrate Room.

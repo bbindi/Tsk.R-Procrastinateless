@@ -16,6 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.brixavier.tskr.MainActivity
+import com.brixavier.tskr.data.OccurrenceCompletion
 import com.brixavier.tskr.data.AlarmState
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.model.ActivitySession
@@ -516,7 +517,7 @@ class ReminderScheduler(
                     if (until <= now) return@withTransaction false
                     alarmDao.snoozePeriod(id.kind, id.ownerId, until)
                 } else {
-                    reminders.completeOccurrenceTransaction(id.ownerId, now)
+                    return@withTransaction reminders.completeOccurrenceTransaction(id.ownerId, now) is OccurrenceCompletion.Applied
                 }
                 return@withTransaction true
             }
@@ -532,10 +533,9 @@ class ReminderScheduler(
             when {
                 id.kind == "occurrence" && snooze ->
                     reminders.snoozeOccurrenceNotification(id.ownerId, until, now) != null
-                id.kind == "occurrence" -> {
-                    reminders.completeOccurrenceTransaction(id.ownerId, now)
-                    true
-                }
+                id.kind == "occurrence" ->
+                    reminders.completeOccurrenceTransaction(id.ownerId, now) is OccurrenceCompletion.Applied
+                // Legacy template alarms are eligible only when desired() finds no pending occurrence.
                 snooze -> alarmDao.snoozeTemplate(id.ownerId, until) == 1
                 else -> {
                     val reminder = reminders.getReminderById(id.ownerId) ?: return@withTransaction false
