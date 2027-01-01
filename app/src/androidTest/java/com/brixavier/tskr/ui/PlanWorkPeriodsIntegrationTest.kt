@@ -245,7 +245,7 @@ class PlanWorkPeriodsIntegrationTest {
             "notificationsEnabled=${notifications.areNotificationsEnabled()} " +
             "channels=${notifications.notificationChannels.map { it.id to it.importance }}")
         triggers.forEach { (name, definition) -> report("A_TRIGGER $name: $definition") }
-        assertEquals(22, sql.version)
+        assertEquals(23, sql.version)
         assertTrue(triggers["alarm_period_config_insert"]?.contains("AFTER INSERT ON work_period_reminders") == true)
         assertTrue(counts.values.all { it == 0 })
         assertNull(dao.getActiveSession())

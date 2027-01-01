@@ -10,11 +10,18 @@
 
 ## V4-A-01 · Codex
 
-- **IMPLEMENTED AND TECHNICALLY VERIFIED · PENDING OWNER ACCEPTANCE**. Parent V4-00-C01. Checkpoint subject `fix(v4): enforce exact occurrence transitions and completion credit`. Use git log -1 for the resulting HEAD at handoff.
+- **OWNER ACCEPTED — PASS WITH OBSERVATIONS AND CLOSED** at `5ee58950dfc3a9fc897954692666669f37c44ceb`. Instrumentation and physical-device checks deferred to integrated qualification.
 - Exact pending IDs, typed Room outcomes, prevalidated successors, confirmed completion credit and completed-only restoration. Existing recurring successors stay pending. Calendar, Plan and Library actions require an occurrence. Legacy template alarms retain their no-pending guard.
 - Offline :app:testDebugUnitTest, 74 passed in 10 selected suites, zero failed or skipped. Seven new Room tests cover identity, duplicate and competing actions, Activity, terminal fixtures, restoration, anchors, inheritance and rollback. Also covered recurrence, Insights, Plan projection, widgets, navigation, alarm and check-in recovery. Git whitespace check passed.
 - Reward callbacks remain post-commit and can be lost on process death. Host tests exercised transition and callback gates. No live UI, platform delivery, device, instrumentation or release validation. Two instrumentation fixtures adapted only. Room remains 22. No Skip implementation.
-- Next decision — owner acceptance, then separate authorization for V4-A-02 migration and backward-compatible backup work. No further increment authorized.
+
+## V4-A-02 · Codex
+
+- **TECHNICALLY VERIFIED · PENDING OWNER ACCEPTANCE**. Parent V4-A-01. Checkpoint subject `feat(v4): persist occurrence skip history with compatible backups`. Resolve the checkpoint with git log at handoff.
+- Room 22→23 adds nullable skippedAtMs only. Prior exports preserved. Normal edits retain terminal schedules. An instant records the action but cannot restore original zone, DST offset or earlier slots. Exclude ambiguous timing. Never backfill missing actions.
+- Write payload 2, read 1 and 2 with unchanged archive protection. Reject contradictory evidence and active scheduled templates with skipped history but no pending owner to prevent fallback replay. V3 source rejects payload 2.
+- Initial host run 54/55. Explicit OR ABORT overrode Work Period trigger replacement during restore. Default SQLite conflict handling fixed the collision and retained duplicate-key rollback. Final offline debug JVM run 55/55 across 11 suites, zero failures, errors or skips. Populated 15→23 and 22→23, nine-table preservation, V1/V2 restore, validation, cancellation, rollback, archive protection and affected lifecycle checks passed. No instrumentation, device or Play checks.
+- No operational Skip. Owner acceptance and separate authorization required before V4-A-03 atomic Skip and canonical successor calculation.
 
 ## Approved direction
 

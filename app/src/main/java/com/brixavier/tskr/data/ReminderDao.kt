@@ -522,6 +522,7 @@ interface ReminderDao {
         updateOccurrence(occurrence.copy(
             status = ReminderOccurrence.STATUS_COMPLETED,
             completedAtMs = completedAtMs,
+            skippedAtMs = null,
             snoozedUntilMs = null
         ))
         if (successor == null) update(template.copy(isActive = false))
@@ -572,7 +573,7 @@ interface ReminderDao {
         // V3 keeps the current recurring successor instead of replaying its predecessor.
         if (pending.isNotEmpty()) return pending.singleOrNull()?.takeIf { template.isRecurring() && template.isActive }
         update(template.copy(isActive = true))
-        val restored = occurrence.copy(status = ReminderOccurrence.STATUS_PENDING, completedAtMs = null)
+        val restored = occurrence.copy(status = ReminderOccurrence.STATUS_PENDING, completedAtMs = null, skippedAtMs = null)
         updateOccurrence(restored)
         return restored
     }

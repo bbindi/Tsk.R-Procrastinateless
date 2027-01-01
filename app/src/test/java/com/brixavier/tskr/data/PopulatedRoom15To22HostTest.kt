@@ -5,6 +5,9 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -28,7 +31,7 @@ class PopulatedRoom15To22HostTest {
                 .build()
             try {
                 val sql = room.openHelper.writableDatabase
-                assertEquals(22, sql.version)
+                assertEquals(23, sql.version)
                 val query: (String) -> Cursor = { sql.query(it) }
                 for ((table, snapshot) in legacy) {
                     val projection = snapshot.columns.joinToString { """ "$it" """.trim() }
@@ -58,6 +61,8 @@ class PopulatedRoom15To22HostTest {
                 val pending = requireNotNull(dao.getOccurrenceById("pending"))
                 val completed = requireNotNull(dao.getOccurrenceById("completed"))
                 assertTrue(pending.isPending())
+                assertNull(pending.skippedAtMs)
+                assertNull(completed.skippedAtMs)
                 assertFalse(completed.isPending())
                 assertNull(pending.nominalRecurrenceDate)
                 assertEquals("2026-12-20", pending.legacyRecurrenceCutoff)
@@ -77,6 +82,69 @@ class PopulatedRoom15To22HostTest {
                 sql.execSQL("UPDATE reminder_occurrences SET time = '10:05' WHERE id = 'pending'")
                 val rescheduled = requireNotNull(room.alarmDao().state("occurrence", "pending"))
                 assertNotEquals(ledger.generation, rescheduled.generation)
+            } finally {
+                room.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun populated22PreservesAllColumnsAndLedgerGenerations() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "populated-room22-to23.db"
+        assertFalse(context.getDatabasePath(name).exists())
+        try {
+            seedLegacyDatabase(context, name)
+            val config = SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(22) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("Expected populated schema 15")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        assertEquals(15, oldVersion)
+                        ReminderDatabase.MIGRATIONS.filter { it.startVersion in 15..21 }.forEach { it.migrate(db) }
+                    }
+                }).build()
+            val tables = listOf("plans", "reminders", "reminder_occurrences", "plan_steps",
+                "plan_note_sections", "work_periods", "work_period_reminders", "activity_sessions", "alarm_state")
+            val before = FrameworkSQLiteOpenHelperFactory().create(config).use { helper ->
+                val sql = helper.writableDatabase
+                assertEquals(22, sql.version)
+                sql.execSQL("""INSERT INTO reminder_occurrences VALUES
+                    ('skipped','template','Pay deposit','IMPORTANT','2026-12-18','11:00','SKIPPED',
+                    NULL,'Checklist',NULL,1,1,1,'legacy-plan',1,'2026-12-17',NULL),
+                    ('period',NULL,'Period','NORMAL',NULL,NULL,'PENDING',
+                    NULL,'',NULL,0,0,0,'legacy-plan',0,NULL,NULL)""")
+                sql.execSQL("INSERT INTO work_periods VALUES('period','DATE_ONLY','2026-12-10','2026-12-12')")
+                sql.execSQL("INSERT INTO work_period_reminders VALUES('period','END','2026-12-12T16:00',NULL)")
+                sql.execSQL("""INSERT INTO activity_sessions VALUES('active','pending','WORKING',1,
+                    1797000000000,100,1797000000100,1200,3,NULL,NULL,7)""")
+                sql.execSQL("UPDATE alarm_state SET claimed=12, published=4 WHERE ownerId='pending'")
+                tables.associateWith { table ->
+                    sql.query("SELECT * FROM $table ORDER BY rowid").use {
+                        TableSnapshot(it.columnNames.toList(), readRows(it)).also { snapshot ->
+                            assertTrue(table, snapshot.values.isNotEmpty())
+                        }
+                    }
+                }
+            }
+            val room = Room.databaseBuilder(context, ReminderDatabase::class.java, name)
+                .addMigrations(*ReminderDatabase.MIGRATIONS)
+                .addCallback(ReminderDatabase.ALARM_SCHEMA_CALLBACK).build()
+            try {
+                val sql = room.openHelper.writableDatabase
+                assertEquals(23, sql.version)
+                val query: (String) -> Cursor = { sql.query(it) }
+                for ((table, snapshot) in before) {
+                    val columns = snapshot.columns.joinToString { "\"$it\"" }
+                    assertEquals(table, snapshot.values, rows(query, "SELECT $columns FROM $table ORDER BY rowid"))
+                }
+                assertTrue(rows(query, "PRAGMA foreign_key_check").isEmpty())
+                assertEquals(listOf(listOf("ok")), rows(query, "PRAGMA integrity_check"))
+                val old = room.reminderDao().getOccurrencesForTemplate("template")
+                assertEquals(setOf("PENDING", "COMPLETED", "SKIPPED"), old.map { it.status }.toSet())
+                assertTrue(old.all { it.skippedAtMs == null })
+                assertTrue(rows(query, "SELECT id FROM reminder_occurrences WHERE skippedAtMs IS NOT NULL").isEmpty())
+                assertNull(room.alarmDao().state("occurrence", "skipped"))
             } finally {
                 room.close()
             }

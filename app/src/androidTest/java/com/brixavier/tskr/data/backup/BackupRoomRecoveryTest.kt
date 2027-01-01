@@ -39,9 +39,9 @@ class BackupRoomRecoveryTest {
             """INSERT INTO plans VALUES('existing','Keep','','',NULL,'ACTIVE',1,
                 'PERSONAL','AUTOMATIC','SLATE','CATEGORY',NULL)""",
             """INSERT INTO reminder_occurrences VALUES('existing',NULL,'Keep','NORMAL','2026-12-10',
-                '10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""",
+                '10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL,NULL)""",
             """INSERT INTO reminder_occurrences VALUES('existing',NULL,'Keep','NORMAL',NULL,
-                NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""",
+                NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL,NULL)""",
         )) {
             withDatabase { db ->
                 db.withTransaction { db.openHelper.writableDatabase.execSQL(sql) }

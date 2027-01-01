@@ -87,7 +87,7 @@ class PopulatedRoomMigration14To15Test {
             assertEquals(task.date, occurrence.date)
             assertEquals("Check", occurrence.subTasksRaw)
             assertTrue(occurrence.notify7Days && occurrence.notify24Hours && occurrence.notifyDueNow)
-            assertEquals(22, room.openHelper.writableDatabase.version)
+            assertEquals(23, room.openHelper.writableDatabase.version)
         } finally {
             room.close()
         }
@@ -442,9 +442,9 @@ class PopulatedRoomMigration14To15Test {
             roomDb.close()
         }
 
-        // Verify PRAGMA user_version is now 22
+        // Verify PRAGMA user_version is now 23
         val checkDb = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY)
-        assertEquals(22, checkDb.version)
+        assertEquals(23, checkDb.version)
         checkDb.close()
     }
 }

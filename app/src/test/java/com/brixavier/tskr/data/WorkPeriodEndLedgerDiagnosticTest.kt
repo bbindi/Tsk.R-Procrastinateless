@@ -81,7 +81,7 @@ private suspend fun diagnose(
     }
     report("schema=${sql.version} clock=${clock.instant()} zone=${clock.zone} fixture=$range END=$expectedLocal epoch=$expectedEpoch")
     triggers.forEach { (name, definition) -> report("trigger $name = $definition") }
-    assertEquals(22, sql.version)
+    assertEquals(23, sql.version)
     val insert = triggers["alarm_period_config_insert"]
     assertNotNull("Production insert trigger is missing", insert)
     assertTrue(checkNotNull(insert).contains("AFTER INSERT ON work_period_reminders"))

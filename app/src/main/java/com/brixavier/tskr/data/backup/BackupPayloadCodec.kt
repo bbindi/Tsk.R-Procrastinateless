@@ -5,9 +5,9 @@ import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 
-/** V1 is a positional, big-endian record stream. A layout change needs a new payload version. */
+/** Positional big-endian stream. V2 appends a nullable Skip instant to each occurrence. */
 internal object BackupPayloadCodec {
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun encode(snapshot: BackupSnapshot): ByteArray = PayloadWriter().apply {
         int(VERSION)
@@ -26,13 +26,14 @@ internal object BackupPayloadCodec {
     }.bytes()
 
     fun decode(payload: ByteArray): BackupSnapshot = PayloadReader(payload).run {
-        backupCheck(int() == VERSION, BackupError.UNSUPPORTED_VERSION)
+        val version = int()
+        backupCheck(version in 1..VERSION, BackupError.UNSUPPORTED_VERSION)
         val snapshot = BackupSnapshot(
             sourceAppVersion = text(),
             sourceRoomSchema = int(),
             createdAtMs = long(),
             tasks = records { readTask() },
-            occurrences = records { readOccurrence() },
+            occurrences = records { readOccurrence(version) },
             plans = records { readPlan() },
             planNotes = records { readPlanNote() },
             planSteps = records { readPlanStep() },
@@ -128,6 +129,7 @@ private class PayloadWriter {
         int(row.snoozeCount)
         optionalText(row.nominalRecurrenceDate)
         optionalText(row.legacyRecurrenceCutoff)
+        optionalLong(row.skippedAtMs)
     }
 
     fun write(row: BackupPlan) {
@@ -256,7 +258,7 @@ private class PayloadReader(payload: ByteArray) {
         createdAtMs = optionalLong(),
     )
 
-    fun readOccurrence() = BackupOccurrence(
+    fun readOccurrence(version: Int) = BackupOccurrence(
         id = text(),
         templateId = optionalText(),
         title = text(),
@@ -274,6 +276,7 @@ private class PayloadReader(payload: ByteArray) {
         snoozeCount = int(),
         nominalRecurrenceDate = optionalText(),
         legacyRecurrenceCutoff = optionalText(),
+        skippedAtMs = if (version >= 2) optionalLong() else null,
     )
 
     fun readPlan() = BackupPlan(

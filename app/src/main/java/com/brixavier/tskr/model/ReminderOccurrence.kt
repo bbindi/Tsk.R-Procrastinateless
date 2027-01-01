@@ -68,7 +68,9 @@ data class ReminderOccurrence(
     // Local calendar date used to advance the series independently of date/time.
     val nominalRecurrenceDate: String? = null,
     // Schema-16 cutoff retained when a legacy snooze may have overwritten the original slot.
-    val legacyRecurrenceCutoff: String? = null
+    val legacyRecurrenceCutoff: String? = null,
+    // Explicit Skip action instant. Null also covers unavailable historical evidence.
+    val skippedAtMs: Long? = null
 ) {
     companion object {
         const val STATUS_PENDING = "PENDING"

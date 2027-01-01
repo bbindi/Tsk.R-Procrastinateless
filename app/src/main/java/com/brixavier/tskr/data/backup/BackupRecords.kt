@@ -58,6 +58,7 @@ internal data class BackupOccurrence(
     val snoozeCount: Int,
     val nominalRecurrenceDate: String?,
     val legacyRecurrenceCutoff: String?,
+    val skippedAtMs: Long? = null,
 )
 
 internal data class BackupPlan(

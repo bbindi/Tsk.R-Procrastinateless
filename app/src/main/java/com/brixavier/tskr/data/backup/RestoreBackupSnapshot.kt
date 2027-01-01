@@ -102,6 +102,7 @@ internal suspend fun ReminderDatabase.restoreFreshSnapshot(
             "snoozeCount" to row.snoozeCount,
             "nominalRecurrenceDate" to row.nominalRecurrenceDate,
             "legacyRecurrenceCutoff" to row.legacyRecurrenceCutoff,
+            "skippedAtMs" to row.skippedAtMs,
         )
     }
     for (row in snapshot.planNotes) {
@@ -219,5 +220,7 @@ private fun SupportSQLiteDatabase.insertCanonical(table: String, vararg fields: 
             else -> error("Unsupported storage field type")
         }
     }
-    check(insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L)
+    // Default ABORT keeps canonical inserts strict without overriding the Work Period
+    // triggers' own OR REPLACE when they invalidate an existing alarm ledger row.
+    check(insert(table, SQLiteDatabase.CONFLICT_NONE, values) != -1L)
 }

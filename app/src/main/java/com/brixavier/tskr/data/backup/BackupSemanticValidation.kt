@@ -115,6 +115,8 @@ private fun validateOccurrence(occurrence: BackupOccurrence, owner: BackupTask?)
     domain(occurrence.priority in priorities && occurrence.status in setOf(PENDING, COMPLETED, "SKIPPED"))
     domain(occurrence.snoozeCount >= 0)
     timestamp(occurrence.completedAtMs)
+    timestamp(occurrence.skippedAtMs)
+    domain(occurrence.status == "SKIPPED" || occurrence.skippedAtMs == null)
     timestamp(occurrence.snoozedUntilMs)
     domain(occurrence.status == COMPLETED || occurrence.completedAtMs == null)
     schedule(occurrence.date, occurrence.time)
@@ -201,6 +203,13 @@ private fun validateAlarmRecovery(
     val keys = mutableSetOf<Triple<String, String, String>>()
     val pendingOwners = snapshot.occurrences.asSequence().filter { it.status == PENDING }
         .map { it.templateId ?: it.id }.toSet()
+    // An active scheduled template without a pending owner would generate a fallback
+    // alarm on restore. Never let that replay a skipped series from its base date.
+    for (occurrence in snapshot.occurrences) {
+        if (occurrence.status != "SKIPPED") continue
+        val owner = tasks[occurrence.templateId ?: occurrence.id] ?: continue
+        domain(!owner.isActive || owner.date == null || owner.id in pendingOwners)
+    }
     for (row in snapshot.alarmRecovery) {
         backupCheck(keys.add(Triple(row.ownerKind, row.ownerId, row.stage)), BackupError.DUPLICATE_RECORD)
         domain(row.disposition in setOf(null, "CLAIMED", "PUBLISHED", "SKIPPED") &&

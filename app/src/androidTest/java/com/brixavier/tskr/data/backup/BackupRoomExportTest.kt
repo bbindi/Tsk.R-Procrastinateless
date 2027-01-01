@@ -33,7 +33,7 @@ class BackupRoomExportTest {
     @Test fun emptyAndMixedSnapshotsExportWithoutChangingRowsOrAlarms() = runBlocking {
         withDatabase { database ->
             val empty = database.readBackupSnapshot(clock)
-            assertEquals(BackupSnapshot("2.2.0", 22, clock.millis()), empty)
+            assertEquals(BackupSnapshot(com.brixavier.tskr.BuildConfig.VERSION_NAME, 23, clock.millis()), empty)
             database.populateExportFixture()
             val original = database.readBackupSnapshot(clock)
             val ledger = database.alarmDao().state("occurrence", "bkp-occ")
@@ -170,13 +170,13 @@ internal suspend fun ReminderDatabase.populateExportFixture() = withTransaction 
         'NORMAL','','','','NONE',1,0,0,0,NULL,'','DAY_OF_MONTH','SPECIFIC_DATE','','',0,NULL)""")
     sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-occ','bkp-series','Sample series',
         'IMPORTANT','2026-12-13','11:00','PENDING',NULL,'[x] Synthetic item',1800000000200,
-        1,0,1,'bkp-plan',1,'2026-12-12',NULL)""")
+        1,0,1,'bkp-plan',1,'2026-12-12',NULL,NULL)""")
     sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-loose','bkp-capture','Sample unscheduled',
-        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
+        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL,NULL)""")
     sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-period',NULL,'Sample period',
-        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,'bkp-plan',0,NULL,NULL)""")
+        'NORMAL',NULL,NULL,'PENDING',NULL,'',NULL,0,0,0,'bkp-plan',0,NULL,NULL,NULL)""")
     sql.execSQL("""INSERT INTO reminder_occurrences VALUES('bkp-done',NULL,'Sample history',
-        'NORMAL','2026-12-10','10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL)""")
+        'NORMAL','2026-12-10','10:00','COMPLETED',NULL,'',NULL,0,0,0,NULL,0,NULL,NULL,NULL)""")
     sql.execSQL("""INSERT INTO plan_note_sections VALUES('bkp-note','bkp-plan','Sample note',
         '{"v":1,"blocks":[{"type":"p","text":"Sample 🧪"}]}',0,1,2)""")
     sql.execSQL("INSERT INTO plan_steps VALUES('bkp-step','bkp-plan','Sample step',1,0,1,2)")

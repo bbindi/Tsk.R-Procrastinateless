@@ -50,7 +50,7 @@ internal suspend fun ReminderDatabase.readBackupSnapshot(clock: Clock = Clock.sy
         val occurrences = rows.read("reminder_occurrences", "id",
             "id, templateId, title, priority, date, time, status, completedAtMs, subTasksRaw, snoozedUntilMs, " +
             "notify7Days, notify24Hours, notifyDueNow, planId, snoozeCount, nominalRecurrenceDate, " +
-            "legacyRecurrenceCutoff") {
+            "legacyRecurrenceCutoff, skippedAtMs") {
             BackupOccurrence(
                 id = text("id"),
                 templateId = optionalText("templateId"),
@@ -69,6 +69,7 @@ internal suspend fun ReminderDatabase.readBackupSnapshot(clock: Clock = Clock.sy
                 snoozeCount = int("snoozeCount"),
                 nominalRecurrenceDate = optionalText("nominalRecurrenceDate"),
                 legacyRecurrenceCutoff = optionalText("legacyRecurrenceCutoff"),
+                skippedAtMs = optionalLong("skippedAtMs"),
             )
         }
         val plans = rows.read("plans", "id",

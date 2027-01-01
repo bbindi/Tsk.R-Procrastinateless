@@ -26,6 +26,13 @@ class BackupArchiveCodecTest {
         assertEquals(null, mixed.tasks.first { it.id == "task-capture" }.createdAtMs)
     }
 
+    @Test fun protectedArchiveKeepsExplicitAndUnknownSkipEvidence() {
+        val old = mixed.occurrences.single { it.id == "occ-moved" }.copy(status = "SKIPPED", completedAtMs = null)
+        val snapshot = mixed.copy(sourceRoomSchema = 23, occurrences =
+            mixed.occurrences.filterNot { it.id == old.id } + old + old.copy(id = "dated", skippedAtMs = 123456L))
+        assertEquals(BackupResult.Success(snapshot), decode(encode(snapshot)))
+    }
+
     @Test fun timedUntimedAndDueSessionsRemainSourceFacts() {
         for (session in listOf(BackupFixture.untimed, BackupFixture.checkDue)) {
             val snapshot = mixed.copy(sessions = mixed.sessions.filter { it.state == "ENDED" } + session)
@@ -75,7 +82,7 @@ class BackupArchiveCodecTest {
 
     @Test fun rejectsUnsupportedAndIllFormedAuthenticatedPayload() {
         val payload = BackupPayloadCodec.encode(BackupFixture.empty)
-        assertRejected(BackupError.UNSUPPORTED_VERSION, seal(payload.changing(3, 2)))
+        assertRejected(BackupError.UNSUPPORTED_VERSION, seal(payload.changing(3, 3)))
         assertRejected(BackupError.MALFORMED_RECORDS, seal(payload.copyOf(5)))
         assertRejected(BackupError.MALFORMED_RECORDS, seal(payload.changing(8, 0xff.toByte())))
         assertRejected(BackupError.MALFORMED_RECORDS, seal(payload + byteArrayOf(0)))
