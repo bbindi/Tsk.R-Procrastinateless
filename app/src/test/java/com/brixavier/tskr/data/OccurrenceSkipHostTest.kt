@@ -3,9 +3,15 @@ package com.brixavier.tskr.data
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.brixavier.tskr.bloc.*
+import com.brixavier.tskr.R
+import com.brixavier.tskr.ui.skipFeedbackResource
 import com.brixavier.tskr.data.backup.*
 import com.brixavier.tskr.engine.RecurrenceEngine
 import com.brixavier.tskr.model.*
+import com.brixavier.tskr.scheduler.AlarmDelivery
+import com.brixavier.tskr.scheduler.AlarmIdentity
+import com.brixavier.tskr.scheduler.AlarmPurpose
+import kotlinx.coroutines.flow.first
 import java.time.*
 import kotlinx.coroutines.*
 import org.junit.After
@@ -35,6 +41,197 @@ class OccurrenceSkipHostTest {
         db.skipOccurrence(cmd, { at }, { clock.zone })
 
     @After fun close() = db.close()
+
+    private val target = SkipTarget(row.id, task.id)
+
+    @Test fun leavingDuringSubmissionCannotReopenOrResubmitAnOldDialog() = runBlocking {
+        dao.createReminderWithOccurrence(task, row)
+        val response = CompletableDeferred<SkipOutcome>()
+        var calls = 0
+        val controller = SkipController(db, this, { calls++; response.await() }, { fail("No applied result") },
+            { db.prepareSkip(it, clock) })
+        assertTrue(controller.eligible(target).first())
+        controller.open(target)
+        val old = checkNotNull(controller.state.value.review)
+        controller.confirm(old)
+        controller.leave(target)
+        controller.confirm(old)
+        response.complete(SkipOutcome(OccurrenceSkip.Reconfirm))
+        controller.state.first { !it.submitting }
+        assertNull(controller.state.value.review)
+        controller.open(target)
+        controller.confirm(old)
+        assertFalse(controller.state.value.submitting)
+        controller.leave(target)
+        assertEquals(1, calls)
+        assertEquals(row, dao.getOccurrenceById(row.id))
+    }
+
+    @Test fun unrelatedSessionNeverRequestsStopAndInvalidatedSeriesClosesReview() = runBlocking {
+        dao.createReminderWithOccurrence(task, row)
+        dao.insertOccurrence(row.copy(id = "other", templateId = null))
+        val active = start(null, "other")
+        val notices = mutableListOf<SkipOutcome?>()
+        val controller = SkipController(db, this, { SkipOutcome(skip(it)) }, { notices.add(it) },
+            { db.prepareSkip(it, clock) })
+        controller.open(target)
+        val review = checkNotNull(controller.state.value.review)
+        assertNull(review.command.stopAndSkip)
+        dao.update(task.copy(isActive = false))
+        controller.confirm(review)
+        controller.state.first { !it.submitting }
+        assertNull(controller.state.value.review)
+        assertFalse(controller.eligible(target).first())
+        assertEquals(OccurrenceSkip.Ineligible, notices.single()?.transaction)
+        assertEquals(active, dao.getActiveSession())
+    }
+
+    @Test fun feedbackDistinguishesCommitRecoveryRejectionAndStorageFailure() = runBlocking {
+        dao.createReminderWithOccurrence(task, row)
+        val notices = mutableListOf<SkipOutcome?>()
+        val controller = SkipController(db, this, { error("insert failed") }, { notices.add(it) },
+            { db.prepareSkip(it, clock) })
+        controller.open(target)
+        controller.confirm(checkNotNull(controller.state.value.review))
+        controller.state.first { !it.submitting }
+        assertEquals(R.string.skip_failed, skipFeedbackResource(notices.single()))
+        assertEquals(row, dao.getOccurrenceById(row.id))
+        val applied = skip() as OccurrenceSkip.Applied
+        assertEquals(R.string.skip_success, skipFeedbackResource(SkipOutcome(applied)))
+        assertEquals(R.string.skip_pending, skipFeedbackResource(SkipOutcome(applied, true)))
+        for (result in listOf(OccurrenceSkip.Terminal, OccurrenceSkip.Stale, OccurrenceSkip.Missing)) {
+            assertEquals(R.string.skip_changed, skipFeedbackResource(SkipOutcome(result)))
+        }
+        for (result in listOf(OccurrenceSkip.Ineligible, OccurrenceSkip.Conflict)) {
+            assertEquals(R.string.skip_unavailable, skipFeedbackResource(SkipOutcome(result)))
+        }
+        assertEquals(R.string.skip_review, skipFeedbackResource(SkipOutcome(OccurrenceSkip.Reconfirm)))
+    }
+
+    @Test fun previewIsReadOnlyAndOnlyDetailsAllowsAdvanceSkip() = runBlocking {
+        assertNull(db.prepareSkip(target, clock))
+        dao.createReminderWithOccurrence(task, row)
+        val state = checkNotNull(db.alarmDao().state("occurrence", row.id))
+        val delivery = AlarmDelivery(AlarmIdentity("occurrence", row.id, AlarmPurpose.DUE), state.generation)
+        val mission = target.copy(mission = delivery)
+        assertNull(db.prepareSkip(mission, clock))
+        db.alarmDao().claim("occurrence", row.id, state.generation, AlarmPurpose.DUE.bit)
+        val earlier = Clock.offset(clock, Duration.ofHours(-1))
+        assertNotNull(db.prepareSkip(target, earlier))
+        assertNull(db.prepareSkip(mission, earlier))
+        assertNull(db.prepareSkip(target.copy(templateId = "wrong"), clock))
+        val preview = checkNotNull(db.prepareSkip(mission, clock))
+        assertFalse(preview.confirmed)
+        assertEquals(request.confirmedSuccessor, preview.confirmedSuccessor)
+        assertEquals(row, preview.occurrence)
+        assertEquals(OccurrenceSkip.Reconfirm, skip(preview))
+        assertEquals(listOf(row), dao.getOccurrencesForTemplate(task.id))
+        val confirmed = preview.copy(confirmed = true)
+        assertEquals(OccurrenceSkip.Stale, skip(confirmed, time.copy(epochMs = earlier.millis())))
+        for (wrong in listOf(delivery.identity.copy(kind = "template"), delivery.identity.copy(ownerId = "other"),
+            delivery.identity.copy(purpose = AlarmPurpose.ADVANCE_DAY))) {
+            assertEquals(OccurrenceSkip.Stale, skip(confirmed.copy(mission = delivery.copy(identity = wrong))))
+        }
+        assertTrue(skip(confirmed) is OccurrenceSkip.Applied)
+        assertNull(db.prepareSkip(mission, clock))
+        assertEquals(OccurrenceSkip.Terminal, skip(confirmed))
+    }
+
+    @Test fun rotatedGenerationRejectsSameSnapshotAndPreservesSession() = runBlocking {
+        dao.createReminderWithOccurrence(task, row)
+        val active = start(null)
+        suspend fun claim(): AlarmDelivery {
+            val state = checkNotNull(db.alarmDao().state("occurrence", row.id))
+            db.alarmDao().claim("occurrence", row.id, state.generation, AlarmPurpose.DUE.bit)
+            return AlarmDelivery(AlarmIdentity("occurrence", row.id, AlarmPurpose.DUE), state.generation)
+        }
+        val old = target.copy(mission = claim())
+        val command = checkNotNull(db.prepareSkip(old, clock)).copy(confirmed = true)
+        dao.writeOccurrence(row.copy(time = "07:00"))
+        dao.writeOccurrence(row)
+        val fresh = claim()
+        assertNotEquals(old.mission, fresh)
+        assertNull(db.prepareSkip(old, clock))
+        assertEquals(OccurrenceSkip.Stale, skip(command))
+        assertEquals(fresh.generation, db.alarmDao().state("occurrence", row.id)?.generation)
+        assertEquals(active, dao.getActiveSession())
+        assertEquals(listOf(row), dao.getOccurrencesForTemplate(task.id))
+    }
+
+    @Test fun eligibilityFollowsExactPendingOwnerAndSnoozeDeadline() = runBlocking {
+        val snoozed = row.copy(snoozedUntilMs = time.epochMs + 1000)
+        dao.createReminderWithOccurrence(task, snoozed)
+        val state = checkNotNull(db.alarmDao().state("occurrence", row.id))
+        db.alarmDao().claim("occurrence", row.id, state.generation, AlarmPurpose.SNOOZE.bit)
+        val mission = target.copy(mission = AlarmDelivery(AlarmIdentity("occurrence", row.id, AlarmPurpose.SNOOZE), state.generation))
+        assertNotNull(db.prepareSkip(target, clock))
+        assertNull(db.prepareSkip(mission, clock))
+        assertNotNull(db.prepareSkip(mission, Clock.offset(clock, Duration.ofDays(1))))
+        for (invalid in listOf(task.copy(isActive = false), task.copy(recurrenceType = "NONE"),
+            task.copy(recurrenceInterval = 0))) {
+            dao.update(invalid)
+            assertNull(db.prepareSkip(target, clock))
+        }
+        dao.update(task)
+        dao.insertOccurrence(row.copy(id = "other"))
+        assertNull(db.prepareSkip(target, clock))
+        dao.writeOccurrence(row.copy(status = "COMPLETED", completedAtMs = time.epochMs))
+        assertNull(db.prepareSkip(target, clock))
+    }
+
+    @Test fun cancelDuplicateClicksAndRenewedReviewAreBoundToOneSnapshot() = runBlocking {
+        dao.createReminderWithOccurrence(task, row)
+        val notices = mutableListOf<SkipOutcome?>()
+        var submissions = 0
+        var action = time
+        val controller = SkipController(db, this, {
+            submissions++
+            SkipOutcome(skip(it, action), recoveryNeeded = true)
+        }, { notices.add(it) }, { db.prepareSkip(it, Clock.fixed(Instant.ofEpochMilli(action.epochMs), clock.zone)) })
+        fun review() = checkNotNull(controller.state.value.review)
+        suspend fun confirmOnce() {
+            val displayed = review()
+            controller.confirm(displayed)
+            controller.confirm(displayed)
+            assertTrue(controller.state.value.submitting)
+            controller.state.first { !it.submitting }
+            controller.confirm(displayed)
+            assertFalse(controller.state.value.submitting)
+        }
+        controller.open(target)
+        controller.cancel(review())
+        assertNull(controller.state.value.review)
+        assertEquals(0, submissions)
+        controller.open(target)
+        dao.writeOccurrence(row.copy(time = "08:00"))
+        confirmOnce()
+        assertTrue(review().renewed)
+        assertEquals("08:00", review().command.occurrence.time)
+        dao.update(task.copy(recurrenceInterval = 2))
+        confirmOnce()
+        assertEquals(2, review().command.template.recurrenceInterval)
+        val previous = review().command.confirmedSuccessor
+        action = action.copy(epochMs = action.epochMs + 3 * 86400000)
+        confirmOnce()
+        assertNotEquals(previous, review().command.confirmedSuccessor)
+        val active = start(500)
+        confirmOnce()
+        assertEquals(active.token(), review().command.stopAndSkip)
+        controller.cancel(review())
+        assertEquals(active, dao.getActiveSession())
+        controller.open(target)
+        dao.markActivitySessionCheckDue(active.token(), time)
+        confirmOnce()
+        assertEquals(dao.getActiveSession()?.token(), review().command.stopAndSkip)
+        assertTrue(notices.isEmpty())
+        assertTrue(dao.getOccurrenceById(row.id)!!.isPending())
+        confirmOnce()
+        assertEquals(6, submissions)
+        assertNull(controller.state.value.review)
+        assertTrue(notices.single()!!.recoveryNeeded)
+        assertTrue(notices.single()!!.transaction is OccurrenceSkip.Applied)
+        assertEquals(ActivitySessionOutcome.STOPPED, dao.getActivitySession(active.id)?.outcome)
+    }
 
     @Test fun overdueSnoozeHistoryInheritanceAndBackup() = runBlocking {
         dao.insertPlan(Plan(id = "p", name = "Fitness", icon = "rocket"))
@@ -129,6 +326,7 @@ class OccurrenceSkipHostTest {
         assertEquals(WorkPeriodResult.Success, editor.save(TaskEditorSave(once, target, true,
             PeriodSelection(WorkPeriod.DateOnly(day, day.plusDays(1)), WorkPeriodReminderConfig(endEnabled = false)), true)))
         assertTrue(dao.occurrenceHasWorkPeriod(row.id))
+        assertNull(db.prepareSkip(this@OccurrenceSkipHostTest.target, clock))
         assertEquals(OccurrenceSkip.Ineligible, skip())
     }
 

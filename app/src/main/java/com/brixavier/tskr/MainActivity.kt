@@ -98,6 +98,8 @@ import com.brixavier.tskr.review.InAppReviewManager
 import com.brixavier.tskr.review.PlayInAppReviewManager
 import com.brixavier.tskr.bloc.ReminderBloc
 import com.brixavier.tskr.bloc.ReminderEvent
+import com.brixavier.tskr.data.SkipTarget
+import com.brixavier.tskr.ui.SkipAction
 import com.brixavier.tskr.bloc.ReminderState
 import com.brixavier.tskr.data.ReminderDatabase
 import com.brixavier.tskr.data.readPersonalInsights
@@ -513,7 +515,7 @@ class MainActivity : ComponentActivity() {
                         var taskPreselectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedReminderId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskPreselectedOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
-                        var strictWidgetOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
+                        var strictOccurrenceId by rememberSaveable { mutableStateOf<String?>(null) }
                         var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
                         var taskSearch by rememberSaveable { mutableStateOf("") }
                         val taskListState = rememberLazyListState()
@@ -676,7 +678,7 @@ class MainActivity : ComponentActivity() {
                                 reminderBloc.pendingUnscheduledTasks.first().any { it.occurrenceId == id }
                             }
                             if (activeTab == Screen.Insights) activeTab = Screen.Home
-                            strictWidgetOccurrence = exact
+                            strictOccurrenceId = exact
                             openTaskDetails(exact)
                             selectedPlanId = null
                             startPromptId = null
@@ -698,13 +700,13 @@ class MainActivity : ComponentActivity() {
                         )
 
                         // Preferred exact occurrence match -> fallback to template match for legacy intents
-                        val selectedUiItem = remember(selectedReminderId, strictWidgetOccurrence, state?.uiItems) {
+                        val selectedUiItem = remember(selectedReminderId, strictOccurrenceId, state?.uiItems) {
                             state?.uiItems?.let { uiItems ->
                                 if (selectedReminderId.isNullOrBlank()) {
                                     null
                                 } else {
                                     uiItems.find { it.occurrenceId == selectedReminderId }
-                                        ?: uiItems.find { it.templateId == selectedReminderId && selectedReminderId != strictWidgetOccurrence }
+                                        ?: uiItems.find { it.templateId == selectedReminderId && selectedReminderId != strictOccurrenceId }
                                 }
                             }
                         }
@@ -819,6 +821,20 @@ class MainActivity : ComponentActivity() {
                                         }
                                         ReminderDetailScreen(
                                             item = selectedUiItem,
+                                            skipControls = {
+                                                val template = selectedUiItem.templateId
+                                                if (template != null && selectedUiItem.isRecurring() && selectedUiItem.workPeriod == null) {
+                                                    SkipAction(
+                                                        SkipTarget(selectedUiItem.occurrenceId, template),
+                                                        reminderBloc.skips
+                                                    ) { review ->
+                                                        // Pin legacy template routes before Room replaces the pending row.
+                                                        strictOccurrenceId = review.target.occurrenceId
+                                                        selectedReminderId = review.target.occurrenceId
+                                                        reminderBloc.onEvent(ReminderEvent.ConfirmSkip(review))
+                                                    }
+                                                }
+                                            },
                                             periodState = state?.workPeriods?.get(selectedUiItem.occurrenceId),
                                             periodSchedule = periodSchedule,
                                             deliveryLimited = !isExactAlarmAllowed.value ||
@@ -943,7 +959,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             taskListState = taskListState,
                                             onOpenLibraryTask = {
-                                                strictWidgetOccurrence = null
+                                                strictOccurrenceId = null
                                                 openTaskDetails(it, fromLibrary = true)
                                             },
                                             onQuickCapture = reminderBloc::openQuickCapture,

@@ -349,4 +349,21 @@
     <string name="v3_intro_6_body">Your refreshed Home puts weekly progress, streaks and an overview of your commitments front and center. Celebrate the little wins. Then let\'s get back to work.</string>
     <string name="widget_dashboard_preview_title">Tsk.R Dashboard</string>
     <string name="widget_dashboard_preview_subtitle">Your next scheduled tasks at a glance</string>
+    <string name="skip_this_occurrence">Skip this occurrence</string>
+    <string name="skip_title">Skip this occurrence?</string>
+    <string name="skip_stop_title">Stop this activity and skip?</string>
+    <string name="skip_slot">%1$s at %2$s</string>
+    <string name="skip_body">%1$s (%2$s) won\'t count as completed.</string>
+    <string name="skip_stop_body">Your current activity will end. %1$s (%2$s) will be skipped and won\'t count as completed.</string>
+    <string name="skip_next">Next reminder</string>
+    <string name="skip_confirm">Skip occurrence</string>
+    <string name="skip_keep_working">Keep working</string>
+    <string name="skip_stop">Stop and skip</string>
+    <string name="skip_busy">Skipping…</string>
+    <string name="skip_review">Details changed. Review again before skipping.</string>
+    <string name="skip_success">Skipped. Next occurrence: %1$s.</string>
+    <string name="skip_pending">Skipped. Next occurrence: %1$s. Some updates are pending.</string>
+    <string name="skip_changed">This occurrence is no longer current.</string>
+    <string name="skip_unavailable">This occurrence can\'t be skipped right now.</string>
+    <string name="skip_failed">Couldn\'t skip this occurrence. Try again.</string>
 </resources>

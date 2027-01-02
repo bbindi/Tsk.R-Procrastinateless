@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +41,7 @@ fun ReminderDetailScreen(
     onEditTask: (String) -> Unit = {},
     schedulingControls: @Composable () -> Unit = {},
     activityControls: @Composable () -> Unit = {},
+    skipControls: @Composable () -> Unit = {},
     onBack: () -> Unit,
     periodState: com.brixavier.tskr.model.WorkPeriodState? = null,
     periodSchedule: com.brixavier.tskr.model.WorkPeriodSchedule? = null,
@@ -210,14 +212,17 @@ fun ReminderDetailScreen(
                 tonalElevation = 3.dp,
                 shadowElevation = 8.dp
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = TskRSpacing.ScreenMargin, vertical = 12.dp)
                 ) {
                     if (item.isPending()) {
-                        val useStackedFooter = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+                        val useStackedFooter = LocalDensity.current.fontScale >= 1.3f ||
+                            LocalConfiguration.current.screenWidthDp < 360
                         if (useStackedFooter) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -256,6 +261,7 @@ fun ReminderDetailScreen(
                                 )
                             }
                         }
+                        skipControls()
                     } else {
                         TskRSecondaryButton(
                             text = "Restore Task",

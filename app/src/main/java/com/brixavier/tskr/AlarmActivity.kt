@@ -59,6 +59,10 @@ import com.brixavier.tskr.personality.PersonalityIntensity
 import com.brixavier.tskr.personality.UrgencyLevel
 import com.brixavier.tskr.review.InAppReviewEligibilityEngine
 import androidx.lifecycle.lifecycleScope
+import androidx.activity.viewModels
+import com.brixavier.tskr.bloc.MissionSkipModel
+import com.brixavier.tskr.data.SkipTarget
+import com.brixavier.tskr.ui.SkipAction
 import com.brixavier.tskr.scheduler.AlarmDelivery
 import com.brixavier.tskr.scheduler.ReminderScheduler
 import com.brixavier.tskr.sound.SharedPreferencesSoundStore
@@ -235,6 +239,7 @@ class AlarmActivity : ComponentActivity() {
     
     private val database by lazy { ReminderDatabase.getDatabase(this) }
     private val scheduler by lazy { ReminderScheduler(this) }
+    private val skipModel by viewModels<MissionSkipModel>()
     private val scope = CoroutineScope(Dispatchers.IO)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -252,7 +257,10 @@ class AlarmActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch {
-            if (scheduler.isCurrent(delivery)) showMission(delivery) else finish()
+            if (scheduler.isCurrent(delivery)) showMission(delivery) else {
+                skipModel.controller.state.first { !it.submitting }
+                if (AlarmDelivery.read(intent) == delivery) finish()
+            }
         }
     }
 
@@ -304,7 +312,11 @@ class AlarmActivity : ComponentActivity() {
                 database.invalidationTracker.createFlow("reminder_occurrences").first {
                     database.reminderDao().getOccurrenceById(occurrenceId)?.status == ReminderOccurrence.STATUS_SKIPPED
                 }
-                if (AlarmDelivery.read(intent) == delivery) dismissAlarm()
+                if (AlarmDelivery.read(intent) == delivery) {
+                    stopAlarmSignals()
+                    skipModel.controller.state.first { !it.submitting }
+                    if (AlarmDelivery.read(intent) == delivery) finish()
+                }
             }
         }
 
@@ -384,6 +396,15 @@ class AlarmActivity : ComponentActivity() {
 
                 AlarmScreen(
                     title = reminderTitle,
+                    skipControls = {
+                        val template = occurrence?.templateId
+                        if (template != null && reminder?.isRecurring() == true && !isCompletingState &&
+                            delivery.identity.kind == "occurrence" &&
+                            intent.getStringExtra(ReminderScheduler.EXTRA_ALARM_STAGE) == delivery.identity.purpose.stage
+                        ) {
+                            SkipAction(SkipTarget(occurrenceId, template, delivery), skipModel.controller)
+                        }
+                    },
                     reminder = reminder,
                     occurrence = occurrence,
                     plan = plan,
@@ -742,6 +763,7 @@ fun AlarmScreen(
     isCompleting: Boolean = false,
     onStartNow: () -> Unit,
     onStartActivity: (() -> Unit)? = null,
+    skipControls: @Composable () -> Unit = {},
     snoozeLabel: String = "Give me 5 minutes",
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
@@ -1043,7 +1065,7 @@ fun AlarmScreen(
                     enabled = !isCompleting && !isCompleted,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(64.dp),
+                        .heightIn(min = 64.dp),
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.primaryButtonContainer,
@@ -1082,7 +1104,7 @@ fun AlarmScreen(
                         enabled = !isCompleting,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp),
+                            .heightIn(min = 56.dp),
                         shape = RoundedCornerShape(20.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = secondaryContainer,
@@ -1095,6 +1117,7 @@ fun AlarmScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    skipControls()
                 }
             }
         }

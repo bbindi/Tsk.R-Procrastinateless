@@ -103,6 +103,7 @@ data class ReminderState(
  * Representing all user actions (Events) that can be dispatched to the Bloc.
  */
 sealed class ReminderEvent {
+    internal data class ConfirmSkip(val review: SkipReview) : ReminderEvent()
     data class AddReminder(
         val title: String,
         val date: String,
@@ -177,6 +178,7 @@ class ReminderBloc(
 ) : ViewModel() {
 
     private val reminderDao = database.reminderDao()
+    internal val skips by lazy { SkipController.create(context, database, viewModelScope) }
     private val taskEditor = TaskEditor(database)
     private val editorSave = Mutex()
     private val workPeriodDao = database.workPeriodDao()
@@ -433,6 +435,7 @@ class ReminderBloc(
         }
         viewModelScope.launch {
             when (event) {
+                is ReminderEvent.ConfirmSkip -> skips.confirm(event.review)
                 is ReminderEvent.LoadReminders -> {
                     // Handled automatically by Flow combine in init
                 }
