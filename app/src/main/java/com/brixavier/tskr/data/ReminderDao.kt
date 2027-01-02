@@ -541,6 +541,10 @@ interface ReminderDao {
             afterDateStr = anchor
         ) ?: return null
 
+        return newSuccessor(template, nextDueDateStr)
+    }
+
+    fun newSuccessor(template: Reminder, nextDueDateStr: String): ReminderOccurrence {
         val resetChecklist = resetChecklistFromTemplate(template.subTasksRaw)
 
         return ReminderOccurrence(
