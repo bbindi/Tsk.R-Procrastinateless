@@ -55,13 +55,13 @@ Antigravity's read-only handover reports the following, consistent with Codex's 
 | Public upload signer SHA-256 | `802C044658DBA5B3A7C2EA2D98E5EFE5FCFF1DF41384203C5C53DB0083BFE664` |
 | Final build evidence | 725/725 reported unit tests, zero lint errors, 79 warnings and 3 hints, release R8 bundle success |
 
-Final signed AAB reported in the main Windows checkout:
+The final signed AAB originally came from the main Windows checkout. REC-002 verified the preserved code-17 copy by size and SHA-256 at the following location.
 
 ```text
-C:\Users\Brix\Desktop\R.Suite\Tsk.R-Procrastinateless\app\build\outputs\bundle\release\app-release.aab
+C:\Users\bindi\Dev\R.Suite\Tsk.R-Private\Releases\V3-code-17\app-release.aab
 ```
 
-The Antigravity worktree contains an older code-15 AAB. Do not mistake it for the code-17 candidate. Do not delete or overwrite retained artifacts as part of V4 initialization. Never copy signing secrets or private keys into a roadmap, repository, or agent transcript.
+The pre-reset Antigravity worktree reportedly contained an older code-15 AAB. Do not mistake it for the code-17 candidate. Do not delete or overwrite retained artifacts as part of V4 initialization. Never copy signing secrets or private keys into a roadmap, repository, or agent transcript.
 
 Antigravity continued on `version_three_worktree` rather than advancing `v3-development`. Reported linear history:
 
@@ -299,18 +299,14 @@ No dates, version codes, database schema increases, subscription products, or st
 
 **Owner workflow:** Codex is the primary Tsk.R implementation agent. Antigravity may continue the exact same work when Codex limits are exhausted. Both agents must use the same V4 files, branch, progress record and approved scope. Never assume the other agent's chat memory is available.
 
-### 9.1 Proposed workspace (initialize only on separate explicit instruction)
+### 9.1 Canonical Windows workspace after V4-REC-002
 
-- Repository: existing local Tsk.R checkout, verified against the origin and final source tag.
-- New branch: `v4-development`.
-- New linked worktree, suggested stable agent-neutral location:
-  `C:\Users\Brix\Desktop\R.Suite\Worktrees\Tsk.R-V4`
-- Baseline: exact verified commit `0ed158245fa8c6b97153a14620d2daa07594ae87`, subject to owner V4-00 disposition. If V3 maintenance advances afterward, bring fixes into V4 only via separately scoped reviewed transfer.
-- Check git status, worktree list, existing branch and target directory, tag resolution, ancestry and remote before initialization. Do not overwrite an existing branch or directory, force checkout, reset, stash, prune, pull/merge automatically, or create two linked checkouts of the same branch. If a proposed location/branch conflicts, stop and report.
-- Leave V2/V3 branches, worktrees, main checkout, production artifacts, keystores and Play untouched. No fast-forward of `v3-development`, merge into master, remote branch creation/push, signing provisioning or version config change without separate approval.
-- Suggested command shape **after authorized read-only checks succeed**, not a command to execute from this document automatically:
-  `git worktree add -b v4-development "<approved Windows path>" 0ed158245fa8c6b97153a14620d2daa07594ae87`
+- Both Codex and Antigravity open `C:\Users\bindi\Dev\R.Suite\Tsk.R-V4` on `v4-development`, tracking `origin/v4-development`. Only one agent may edit or build at a time. Stop if the path, branch, status or handoff differs from expectations.
+- The main checkout at `C:\Users\bindi\Dev\R.Suite\Tsk.R-V3` tracks `origin/version_three_worktree` for separately authorized maintenance. The accepted V3 baseline is `0ed158245fa8c6b97153a14620d2daa07594ae87`. Transfer fixes only under separate review and authorization.
+- Keep the Drive recovery tree intact. Keep signing assets outside Git. Do not recreate the branch from V3, force checkout, reset, stash, prune, pull or merge automatically. Leave V2, V3, production artifacts, signing, version configuration and Play untouched unless separately authorized.
 - Open that exact shared folder in Codex and Antigravity; any agent-specific default workspace must be redirected. If an agent cannot use the shared Windows worktree, report the limitation before changing code. Do not silently create an alternate copy.
+
+REC-001 COMPLETE WITH FINDINGS and REC-002 PASS WITH OBSERVATIONS are owner accepted and closed. REC-002 satisfied REC-003 readiness. Owner accepted the canonical R.Suite workspace, reconstructed V3/V4 worktrees, recovered private assets, production AAB and public upload certificate fingerprints, V4 debug compilation and 11/11 representative host tests. Retain session-local DEV placeholders as an observation. Production signing and private-key usability checks remain deferred. Preserve Drive backups. A-01 and A-02 remain accepted and closed. V4-A-03 reauthorized after remote verification of V4-REC-002-C01. Protect Room 23 and backup payload 2.
 
 ### 9.2 Canonical files (minimal)
 
