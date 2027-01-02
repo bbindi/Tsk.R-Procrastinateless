@@ -196,6 +196,14 @@ class ActivityCheckPublicationFailureTest {
 
 @Implements(NotificationManager::class)
 class FailingNotificationManager : ShadowNotificationManager() {
+    var failCancelTag: String? = null
+
+    @Implementation
+    override fun cancel(tag: String?, id: Int) {
+        check(tag == null || tag != failCancelTag) { "Injected notification cancellation failure" }
+        super.cancel(tag, id)
+    }
+
     var failPublication = false
     var successfulPublications = 0
         private set

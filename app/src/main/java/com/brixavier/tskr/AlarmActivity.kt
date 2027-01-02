@@ -71,6 +71,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDateTime
@@ -222,10 +223,12 @@ class AlarmActivity : ComponentActivity() {
         private const val STATE_DEADLINE_ELAPSED_MS = "state_alarm_deadline_elapsed_ms"
         private const val STATE_DEADLINE_DELIVERY_KEY = "state_alarm_deadline_delivery_key"
         private const val ALARM_SIGNAL_TIMEOUT_MS = 60_000L
+        private var vibrationOwner: Any? = null
     }
 
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
+    private val vibrationToken = Any()
     private var alarmTimeoutJob: Job? = null
     private var signalDeadlineElapsedMs: Long? = null
     private var signalDeadlineDeliveryKey: String? = null
@@ -295,6 +298,15 @@ class AlarmActivity : ComponentActivity() {
         val audioOwnedByNotification = intent.getBooleanExtra(EXTRA_AUDIO_OWNED_BY_NOTIFICATION, false)
         val deliveryKey = "${delivery.identity.kind}:${delivery.identity.ownerId}:${delivery.identity.purpose.name}:${delivery.generation}"
         startAlarmSignals(playAudio = !audioOwnedByNotification, deliveryKey = deliveryKey)
+        if (delivery.identity.kind == "occurrence") {
+            lifecycleScope.launch {
+                // Keep watching while obscured. A committed Skip must also silence an open mission.
+                database.invalidationTracker.createFlow("reminder_occurrences").first {
+                    database.reminderDao().getOccurrenceById(occurrenceId)?.status == ReminderOccurrence.STATUS_SKIPPED
+                }
+                if (AlarmDelivery.read(intent) == delivery) dismissAlarm()
+            }
+        }
 
         setContent {
             ReminderAppTheme(darkTheme = isSystemInDarkTheme()) {
@@ -548,6 +560,7 @@ class AlarmActivity : ComponentActivity() {
             vibrator?.vibrate(
                 VibrationEffect.createWaveform(pattern, 0)
             )
+            if (vibrator != null) vibrationOwner = vibrationToken
         }
     }
 
@@ -562,9 +575,11 @@ class AlarmActivity : ComponentActivity() {
             }
         }
         ringtone = null
-        runCatching {
-            vibrator?.cancel()
+        if (vibrationOwner === vibrationToken) {
+            vibrationOwner = null
+            runCatching { vibrator?.cancel() }
         }
+        vibrator = null
     }
 
     private fun dismissAlarm() {

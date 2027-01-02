@@ -27,6 +27,7 @@ import com.brixavier.tskr.model.ChangeActivitySessionResult
 import com.brixavier.tskr.model.futureOccurrenceEpoch
 import com.brixavier.tskr.model.ordinaryAdvanceEpoch
 import com.brixavier.tskr.receiver.AlarmReceiver
+import com.brixavier.tskr.widget.WidgetUpdateWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -132,7 +133,16 @@ class ReminderScheduler(
         val configuration = "${zone().id}:$exact:${ActivityCheckNotification.canPost(context)}:" +
             "${canPostWorkPeriodReminder(context)}:" +
             canPostWorkPeriodReminder(context, WorkPeriodReminderPurpose.END)
-        reconcile(recover = foregroundConfiguration.getAndSet(configuration) != configuration)
+        val recover = foregroundConfiguration.getAndSet(configuration) != configuration
+        if (recover) {
+            // First foreground after process death may follow a commit with no widget callback.
+            try {
+                WidgetUpdateWorker.enqueueRestoreRefresh(context)
+            } catch (failure: Exception) {
+                Log.w(TAG, "Widget recovery deferred to periodic refresh", failure)
+            }
+        }
+        reconcile(recover = recover)
     }
 
     suspend fun requestRecovery() {
@@ -156,7 +166,7 @@ class ReminderScheduler(
 
     suspend fun reconcile(recover: Boolean = false) {
         try {
-            if (!drain(recover)) enqueue()
+            if (!drain(recover, awaitStatus = recover)) enqueue()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -165,7 +175,7 @@ class ReminderScheduler(
         }
     }
 
-    internal suspend fun drain(recover: Boolean = false): Boolean = reconciliation.withLock {
+    internal suspend fun drain(recover: Boolean = false, awaitStatus: Boolean = false): Boolean = reconciliation.withLock {
         if (recover) alarmDao.reapply()
         var cursor: AlarmState? = null
         repeat(8) {
@@ -183,7 +193,10 @@ class ReminderScheduler(
             }
         }
         alarmDao.dirty(1).isEmpty()
-    }.also { ActivityStatusNotification.requestRefresh(context) }
+    }.also {
+        if (awaitStatus) ActivityStatusNotification.refreshCurrent(context)
+        else ActivityStatusNotification.requestRefresh(context)
+    }
 
     private suspend fun applyState(state: AlarmState) {
         val purpose = AlarmPurpose.entries.find { it.period != null && it.name == state.kind }
@@ -646,7 +659,7 @@ internal fun shouldUseAlarmClock(purpose: AlarmPurpose, elapsed: Boolean): Boole
 class AlarmReconciliationWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         return try {
-            if (ReminderScheduler(applicationContext).drain()) Result.success()
+            if (ReminderScheduler(applicationContext).drain(awaitStatus = true)) Result.success()
             else if (runAttemptCount < 5) Result.retry() else Result.failure()
         } catch (e: CancellationException) {
             throw e

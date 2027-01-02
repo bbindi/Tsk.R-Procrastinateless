@@ -123,15 +123,19 @@ internal object ActivityStatusNotification {
     init {
         scope.launch {
             for (context in refreshes) {
-                bestEffort { lock.withLock { refresh(context) } }
+                bestEffort { refreshCurrent(context) }
             }
         }
     }
 
-    // Reconciliation and its callers never wait for notification I/O.
+    // Ordinary changes can coalesce. Skip and recovery await the same serialized refresh.
     fun requestRefresh(context: Context) {
         refreshes.trySend(context.applicationContext)
     }
+
+    // Read the current session under the same lock as publication and dismissal. An older
+    // cleanup must never blindly cancel the shared tag after another session has started.
+    suspend fun refreshCurrent(context: Context) = lock.withLock { refresh(context.applicationContext) }
 
     fun manageIdentity(intent: Intent): ActivityStatusIdentity? =
         readIdentity(intent, MANAGE_ACTION, "manage")
